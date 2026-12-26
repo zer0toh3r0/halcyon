@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GRIDLOCK '02 / HALCYON — Windows</title>
-  <meta name="description" content="A neon open-world night city and The Archive 2002 in one Windows executable. Drive, skate, fight, fly and cross the Archive Line. Free download, source included.">
+  <title>GRIDLOCK '02 / HALCYON / LAST CALL — Windows</title>
+  <meta name="description" content="The voiced Last Call campaign comes to GRIDLOCK '02 / HALCYON: 21 missions, 229 voice cues and a 32-second story trailer in a neon open-world night city and The Archive 2002. Free download.">
   <meta name="theme-color" content="#05080e">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" as="image" href="assets/hero-lantern.jpg">
-  <meta property="og:title" content="GRIDLOCK '02 / HALCYON">
-  <meta property="og:description" content="Two cities. One executable. A neon open-world night city and The Archive 2002.">
+  <meta property="og:title" content="GRIDLOCK '02 / HALCYON / LAST CALL">
+  <meta property="og:description" content="The voiced Last Call campaign: 21 missions, 229 voice cues and one last night in Halcyon.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://zer0toh3r0.github.io/halcyon/">
-  <meta property="og:image" content="https://zer0toh3r0.github.io/halcyon/assets/hero-lantern.jpg">
-  <meta property="og:image:alt" content="Lantern Row in Halcyon, a neon-lit night street">
+  <meta property="og:image" content="https://zer0toh3r0.github.io/halcyon/assets/last-call-title.jpg">
+  <meta property="og:image:alt" content="GRIDLOCK 02: Last Call title screen over a neon city street">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -121,6 +121,8 @@
     }
     .nav a:hover { color: var(--cyan); border-color: var(--cyan); }
     .nav .nav-source { color: var(--cyan); }
+    .nav .nav-hot { color: var(--pink); }
+    .nav .nav-hot:hover { color: var(--cyan); }
     .nav-toggle {
       display: none;
       align-items: center;
@@ -201,6 +203,23 @@
       max-width: 34ch;
     }
     .hero-copy { margin: 0; color: #c5d3df; font-size: 1.02rem; max-width: 58ch; }
+    .hero-release {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 20px 0 0;
+      color: #eff8ff;
+      font: 600 11px/1.5 var(--mono);
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    .hero-release span {
+      padding: 4px 7px;
+      color: #071018;
+      background: var(--pink);
+      font-weight: 800;
+    }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 30px 0 16px; }
     .btn {
       display: inline-flex;
@@ -353,6 +372,62 @@
       letter-spacing: .05em;
       text-transform: uppercase;
     }
+
+    /* Last Call campaign */
+    .campaign-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+      gap: clamp(30px, 5vw, 58px);
+      align-items: center;
+      margin-bottom: 36px;
+    }
+    .campaign-head .section-head { margin-bottom: 0; }
+    .campaign-head .section-head p {
+      margin: 0;
+      color: #c3d0dd;
+      font-size: 1.02rem;
+      max-width: 58ch;
+    }
+    .campaign-keyart { margin: 0; }
+    .campaign-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin: 0 0 30px;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .campaign-stats > div {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 17px 20px;
+      border-left: 1px solid var(--line);
+    }
+    .campaign-stats > div:first-child { border-left: 0; padding-left: 0; }
+    .campaign-stats strong { color: var(--cyan); font: 900 clamp(1.45rem, 2.2vw, 2rem)/1 var(--display); }
+    .campaign-stats span {
+      color: #8fa3b6;
+      font: 600 10px/1.4 var(--mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .video-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+    .video-card { background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+    .video-frame { aspect-ratio: 16 / 9; background: #000; border-bottom: 1px solid var(--line); }
+    .video-frame video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    .video-body { padding: 20px 22px 24px; }
+    .video-label {
+      display: block;
+      margin-bottom: 10px;
+      color: var(--cyan);
+      font: 600 10px/1.4 var(--mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .video-body h3 { margin: 0 0 8px; color: #f5fbff; font: 800 1.4rem/1.15 var(--body); letter-spacing: -.01em; }
+    .video-body p { margin: 0; color: #b9c9d8; font-size: .96rem; }
+    .campaign-gallery { margin-top: 20px; }
+    .campaign-links { margin-top: 22px; }
 
     /* Controls */
     .controls-layout {
@@ -537,6 +612,18 @@
       .download h2 { font-size: clamp(2.6rem, 13vw, 3.7rem); }
       .specs li { grid-template-columns: 82px minmax(0, 1fr); }
     }
+    @media (max-width: 980px) {
+      .campaign-head, .video-grid { grid-template-columns: 1fr; }
+      .campaign-stats { grid-template-columns: repeat(2, 1fr); }
+      .campaign-stats > div { border-left: 0; border-top: 1px solid var(--line); padding: 15px 0; }
+      .campaign-stats > div:nth-child(odd) { border-right: 1px solid var(--line); padding-right: 16px; }
+      .campaign-stats > div:nth-child(even) { padding-left: 16px; }
+      .campaign-stats > div:nth-child(-n+2) { border-top: 0; }
+      .campaign-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 700px) {
+      .campaign-gallery { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body id="top">
@@ -548,6 +635,7 @@
       </a>
       <button class="nav-toggle" type="button" aria-controls="primary-nav" aria-expanded="false">Menu</button>
       <nav class="nav" id="primary-nav" aria-label="Primary">
+        <a class="nav-hot" href="#last-call">Last Call</a>
         <a href="#city">City</a>
         <a href="#archive">Archive</a>
         <a href="#play">Play</a>
@@ -565,10 +653,12 @@
         <p class="eyebrow">Island edition 2087 <span aria-hidden="true">+</span> The Archive 2002</p>
         <h1 id="hero-title">GRIDLOCK <span class="year">'02</span></h1>
         <p class="hero-edition">Halcyon</p>
+        <p class="hero-release"><span>New</span> The Last Call — 21 voiced missions</p>
         <p class="hero-lede">One city that never sees morning. Another that never left 2002.</p>
         <p class="hero-copy">Drive, skate, fight and fly through a rain-slick 2087 island — then cross the Archive Line into a second city, a second skyline, and the same character.</p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-Voiced-Windows-x64.zip">Download Last Call: Voiced <span aria-hidden="true">↓</span></a>
+          <a class="btn btn-ghost" href="#last-call">Watch the campaign</a>
           <a class="btn btn-ghost" href="#city">Explore the city</a>
         </div>
         <p class="hero-meta">Windows 10 / 11 · x86-64 · OpenGL 4.1 · Free</p>
@@ -581,6 +671,71 @@
         <div><strong>12</strong><span>Districts to cross</span></div>
         <div><strong>17</strong><span>Subway stops</span></div>
         <div><strong>7</strong><span>Jets at Quay 87</span></div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="last-call" aria-labelledby="last-call-title">
+      <div class="wrap">
+        <div class="campaign-head">
+          <div class="section-head">
+            <p class="eyebrow">The Last Call / Voiced Edition</p>
+            <h2 id="last-call-title">The last night has a voice.</h2>
+            <p>The Blackout took the morning. The House took the night. Dex needs six crew markers to open the House’s ledger before 4:59 AM. The Last Call is a three-act story of 21 missions and 229 recorded cues across 16 roles, with subtitles, an adjustable voice mix, crew markers, story flights and Night Loop runs.</p>
+          </div>
+          <figure class="frame campaign-keyart">
+            <img src="assets/last-call-title.jpg" alt="GRIDLOCK 02: Last Call title screen over a Halcyon street" width="1600" height="900" loading="lazy" decoding="async">
+            <figcaption>The Last Call — title screen</figcaption>
+          </figure>
+        </div>
+        <div class="campaign-stats">
+          <div><strong>21</strong><span>Story missions</span></div>
+          <div><strong>3</strong><span>Acts</span></div>
+          <div><strong>229</strong><span>Voice cues</span></div>
+          <div><strong>16</strong><span>Roles</span></div>
+        </div>
+        <div class="video-grid">
+          <article class="video-card">
+            <div class="video-frame">
+              <video controls playsinline preload="metadata" poster="assets/last-call-trailer-poster.jpg" aria-label="The Last Call story trailer, 32 seconds">
+                <source src="assets/last-call-story-trailer.mp4" type="video/mp4">
+                Your browser does not support the video tag.
+              </video>
+            </div>
+            <div class="video-body">
+              <span class="video-label">Story trailer / 00:32</span>
+              <h3>One last night in Halcyon.</h3>
+              <p>A 32-second cinematic look at the House, the crews and the last night.</p>
+            </div>
+          </article>
+          <article class="video-card">
+            <div class="video-frame">
+              <video controls playsinline preload="metadata" poster="assets/last-call-gameplay-poster.jpg" aria-label="The Last Call gameplay and voices film, 44 seconds">
+                <source src="assets/last-call-gameplay.mp4" type="video/mp4">
+                Your browser does not support the video tag.
+              </video>
+            </div>
+            <div class="video-body">
+              <span class="video-label">Gameplay and voices / 00:44</span>
+              <h3>Hear the campaign in play.</h3>
+              <p>Story scenes, crew radios and the street HUD with recorded dialogue and subtitles.</p>
+            </div>
+          </article>
+        </div>
+        <div class="gallery campaign-gallery">
+          <a class="shot" href="assets/last-call-sledge.jpg" target="_blank" rel="noopener">
+            <img src="assets/last-call-sledge.jpg" alt="Sledge talking to Dex outside Ironworks in Rustline" width="1600" height="900" loading="lazy" decoding="async">
+            <span>Rustline — Sledge</span>
+          </a>
+          <a class="shot" href="assets/last-call-aurelia.jpg" target="_blank" rel="noopener">
+            <img src="assets/last-call-aurelia.jpg" alt="Aurelia speaking to Dex in Aurum" width="1600" height="900" loading="lazy" decoding="async">
+            <span>Aurum — Aurelia</span>
+          </a>
+          <a class="shot" href="assets/last-call-night-loop.jpg" target="_blank" rel="noopener">
+            <img src="assets/last-call-night-loop.jpg" alt="The Night Loop express during the Dead Air mission" width="1600" height="900" loading="lazy" decoding="async">
+            <span>Night Loop — Dead Air</span>
+          </a>
+        </div>
+        <p class="small-links campaign-links"><a href="#download">Get the voiced edition</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/README.txt" target="_blank" rel="noopener">Campaign guide</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/QA.md" target="_blank" rel="noopener">Voice and test notes</a></p>
       </div>
     </section>
 

@@ -25,6 +25,11 @@ Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponn
 - **Cars, bikes, skateboards and weapons.** Drive, ride, kick the skateboard on with **G**, or go first-person on foot in Halcyon. Street weapons run from fists to the rail gun.
 - **Damage and destruction.** Shoot or blast building fronts to expose interior rooms, and leave bullet marks and blast craters in the streets. [Before/after preview](Preview/Impact.html) · [Shockwave clip](Preview/Shockwave.mp4).
 
+## Watch the Last Call
+
+- [Story trailer](docs/assets/last-call-story-trailer.mp4) — 32 seconds, 1080p.
+- [Gameplay and voices](docs/assets/last-call-gameplay.mp4) — 44 seconds, 1080p.
+
 ## Run the game
 
 1. Download the Windows ZIP and extract it.
