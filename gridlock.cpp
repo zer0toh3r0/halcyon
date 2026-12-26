@@ -2565,6 +2565,46 @@ void shade(){
     film.y=max(film.y,sheet*(id==3?.09:.20));
   }
 #endif
+#ifdef P_GROUND
+  // The cut vertices carry local coordinates. Through lane markings as well
+  // as paving, expose a dark substrate, crushed stone and fissures at the lip.
+  // Pigment and water follow the carved triangles, never a floating quad.
+  int fractureTag=(vId>>8)&255;
+  if(uIndoor<.5 && (fractureTag==252 || fractureTag==253)){
+    bool smallHit=fractureTag==252;
+    vec2 p=vP.xz;
+    float grit=nsl(p*(smallHit?4.7:1.7),.2);
+    float salt=nsl(p*(smallHit?28.:7.4),.15);
+    float q=length(uv)+(grit-.5)*.23+(salt-.5)*.11;
+    float broken=1.-smoothstep(.72,.89,q);
+    float dust=1.-smoothstep(.63,1.29,q);
+    float lip=smoothstep(.43,.69,q)*(1.-smoothstep(.70,.97,q));
+    vec2 stonePos=p*(smallHit?37.:5.2)+(grit-.5)*.41;
+    vec2 blockID=floor(stonePos),cellUV=fract(stonePos);
+    float first=4.,second=4.,tone=0.;
+    for(int zz=-1;zz<=1;++zz)for(int xx=-1;xx<=1;++xx){
+      vec2 b=vec2(xx,zz);
+      vec2 h=h22(blockID+b);
+      vec2 d=b+.15+.70*h-cellUV;
+      float r=dot(d,d);
+      if(r<first){second=first;first=r;tone=h.x;}
+      else second=min(second,r);
+    }
+    float aa=clamp(fg*(smallHit?39.:5.8),.025,.40);
+    float split=(1.-smoothstep(.015,.045+aa,second-first))*(1.-smoothstep(.06,.40,aa));
+    float ray=atan(uv.y,uv.x+.00001)*1.75+(grit-.5)*.24;
+    float crack=(1.-smoothstep(.001,.022+min(fw,.09),abs(fract(ray+.5)-.5)))*smoothstep(.41,.78,q)*(1.-smoothstep(.89,1.39,q));
+    vec3 fill=mix(vec3(.013,.012,.014),vec3(.066,.056,.049),tone)*(.4+.9*salt);
+    fill+=lip*mix(vec3(.025,.025,.024),vec3(.18,.16,.134),tone)*(.3+salt);
+    fill*=mix(.67,1.,smoothstep(.16,.71,q));
+    alb=mix(alb*(1.-.56*dust),fill,broken);
+    alb*=1.-.82*max(crack,split*max(lip,.7*broken));
+    N=normalize(mix(N,Ng,dust*.73));
+    rough=mix(rough,.965,dust);
+    wet*=1.-.88*dust;
+    film*=1.-.88*dust;
+  }
+#endif
   float damp=max(min(wet.x,1.),film.x), mw=0.;
   if(damp>0.){ alb*=mix(1.,.46,damp); alb=desat(alb,1.+.25*damp); rough=mix(rough,mix(.38,.27,film.x),damp*.85); spec=mix(spec,.05,damp); N=normalize(mix(N,vec3(0.,1.,0.),damp*.6+.35*film.y)); }
 #if defined(P_BASE)||defined(P_WALL)
@@ -10267,6 +10307,13 @@ static JetStand jetBerth(int i){
              : JetStand{{-732.5f+23*(i-4),15,986},-2.7f,i&1};
 }
 static int jetAway=-1;
+enum StreetFixture { ST_NONE,ST_QUAY,ST_SIGNAL,ST_CARGO,ST_MARKET,ST_COLUMN,ST_POST,ST_PLANTER,ST_DOME };
+struct FixtureScar {
+  vec3 p;
+  int kind;
+  float wear=0;
+  bool match(vec3 at,int k)const{return k==kind && len2(p-at)<.00001f;}
+};
 struct Solid {
   SolidType t;
   float cx, cz, hx, hz, cs, sn, y0, ya, yb, R;
@@ -10280,6 +10327,8 @@ struct Solid {
   int tile = -1, src = -1;
   float G = 0, F = 0;  // tile: whose it is. src: a piece of a wrecked house, counted as Breach::src. G: top of the lowest storey, F: height of the others, both 0
                        // when nobody said; G below 0: this one does not give way
+  vec3 streetKey{};
+  int streetKind=ST_NONE;
   float edge(float u, float v,
              vec2 *n = nullptr) const {  // poly only: signed distance to the outline, negative inside, and the outward normal of the nearest side
     float d = -1e9f;
@@ -10860,6 +10909,99 @@ static bool halJobClear(float x,float z,float r=0) {
 }
 
 struct Kit {
+  std::vector<FixtureScar> streetScars;
+  std::vector<Solid> streetExtras;
+  bool streetDown(vec3 p,int kind)const{
+    for(const auto &q:streetScars)if(q.match(p,kind))return true;
+    return false;
+  }
+  void streetTag(int id,vec3 p,int kind,bool extra=false) {
+    auto &s=sol[id];
+    s.streetKind=kind;
+    s.streetKey=p;
+    s.G=-1;
+    // Append additional collision after all original building IDs. This
+    // preserves existing save references to houses in the same tile.
+    if(extra){
+      streetExtras.push_back(s);
+      sol.pop_back();
+    }
+  }
+  // Each panel has its own cap, expansion joint and steel reinforcement.
+  // Destroyed parts leave chips at the floor and sheared reinforcement in
+  // the exposed edge. Geometry here never protrudes to block an opening.
+  void streetRemnant(vec3 p,vec3 axis,float span,bool stone) {
+    if(farView)return;
+    MB m=mb();
+    const vec3 side{-axis.z,0,axis.x},up{0,1,0};
+    Rng q(1u+uint32_t(fabsf(p.x*101+p.z*263)));
+    auto dark=S(0x28272a,M_STONE,.87f),cut=S(0x4e5053,M_STONE,.81f),iron=S(0x553f38,M_METAL,.52f,0,.47f);
+    if(stone){
+      for(int j=0;j<10;j++){
+        vec3 a=p+axis*q.r(-span,span)+side*q.r(-.16f,.16f);
+        float h=q.r(.018f,.072f);
+        m.st=j%3?dark:cut;
+        m.cyl(a-up*.01f,a+up*h+axis*q.r(-.05f,.05f),q.r(.05f,.17f),q.r(.023f,.081f),5);
+      }
+    }
+    for(float sign:{-1.f,1.f}){
+      vec3 a=p+axis*(sign*.79f*span)+side*q.r(-.07f,.07f);
+      vec3 b=a+up*q.r(.062f,.15f);
+      m.st=iron;
+      m.cyl(a,b,.018f,.017f,5,false);
+      m.cyl(b,b-axis*(sign*std::min(.17f,span*.7f))+up*.02f,.017f,.015f,5);
+    }
+    if(!stone){
+      m.st=S(0x302f2f,M_STEEL,.44f,0,.52f);
+      m.cyl(p,p+up*.067f,.171f,.139f,8);
+      m.cyl(p+up*.067f,p+up*.161f+axis*.054f,.09f,.074f,7);
+    }
+  }
+  void streetQuay(float a,float b,float c,float d,bool nr,Finish curb) {
+    const vec3 o{(a+b)*.5f,0,(c+d)*.5f},h{(b-a)*.5f,0,(d-c)*.5f};
+    const bool across=h.x>=h.z;
+    const vec3 axis=across?vec3{1,0,0}:vec3{0,0,1};
+    const float span=std::max(h.x,h.z);
+    const int count=std::max(1,int(ceilf(span*2/2.7f)));
+    const float segment=span/count;
+    MB m=mb();
+    m.st=curb;
+    m.bbox({a,-4.1f,c},{b,CURB,d});
+    if(nr)solidBox({a,-4.1f,c},{b,CURB,d},SF_CONCRETE);
+    for(int i=0;i<count;i++){
+      const vec3 p=o+axis*((i*2+1)*segment-span)+vec3{0,CURB,0};
+      const vec3 half=across?vec3{segment,0,h.z}:vec3{h.x,0,segment};
+      if(nr)streetTag(solidBox(p-half,p+half+vec3{0,.86f,0},SF_CONCRETE),p,ST_QUAY,true);
+      if(streetDown(p,ST_QUAY)){
+        streetRemnant(p,axis,segment,true);
+        continue;
+      }
+      vec3 skin=half-axis*std::min(.003f,segment*.1f);
+      m.st=curb;
+      m.box(p+vec3{0,.4f,0},skin+vec3{0,.4f,0});
+      m.st=S(0x253342,M_PLAIN,.29f);
+      m.box(p+vec3{0,.762f,0},skin+vec3{.036f,.06f,.036f}-axis*.036f);
+      m.st=S(0xef9648,M_PLAIN,.40f,.38f);
+      m.box(p+vec3{0,.664f,0},skin+vec3{.014f,.028f,.014f}-axis*.014f);
+    }
+  }
+  // A crushed freight stack leaves buckled ribs and collapsed corrugation.
+  void streetCrate(vec3 p,float w,float h) {
+    MB m=mb();
+    m.st=S(0x3c3939,M_CORRUGATE,.67f,0,.26f);
+    m.box(p+vec3{0,.04f,0},{w,.04f,h});
+    if(farView)return;
+    const vec3 up{0,1,0};
+    for(float side:{-1.f,1.f})for(int j=0;j<7;j++){
+      float x=-w+j*w*2/7;
+      vec3 a=p+vec3{x,.08f,h*side},b=a+vec3{w*2/7,0,0};
+      vec3 bend={.08f,.055f+.09f*sinf(j*13.9f+side),-.28f*side};
+      vec3 u=a+bend+up*.05f,v=b+bend+up*.02f;
+      m.st=S(j%2?0x473632:0x433e3e,M_STEEL,.48f,0,.38f);
+      m.quad(a,b,v,u);m.quad(u,v,b,a);
+      m.cyl(u,v,.027f,.035f,5);
+    }
+  }
   void hAccess(int idx,bool nearDetail) {
     vec3 o=hStopPoint(idx);
     if(nearDetail)station(o-vec3{0,0,.95f},0);
@@ -13000,8 +13142,19 @@ struct Kit {
         box({c.x,4.08f,z-s*3.77f},{16,.08f,.075f},strip(col));
         for(int i=-2;i<=2;i++) {
           float x=c.x+6*i;
-          box({x,1.54f,z+s*1.65f},{2.95f,1.4f,.95f},deck,true);
-          box({x,.71f,z-s*1.1f},{2.81f,.57f,.44f},shell,true);
+          vec3 plinth{x,CURB,z},back{x,1.54f,z+s*1.65f},front{x,.71f,z-s*1.1f};
+          vec3 rearSize{2.95f,1.4f,.95f},frontSize{2.81f,.57f,.44f};
+          if(nearDetail){
+            streetTag(solidBox(back-rearSize,back+rearSize,SF_METAL),plinth,ST_MARKET);
+            streetTag(solidBox(front-frontSize,front+frontSize,SF_METAL),plinth,ST_MARKET);
+          }
+          if(streetDown(plinth,ST_MARKET)){
+            streetCrate(plinth+vec3{0,0,s*1.65f},2.91f,.92f);
+            streetRemnant(plinth+vec3{0,0,-s*1.1f},{1,0,0},2.67f,false);
+            continue;
+          }
+          box(back,rearSize,deck);
+          box(front,frontSize,shell);
           box({x,1.21f,z-s*1.53f},{2.83f,.058f,.034f},strip(col));
           if(nearDetail) {
             for(float q:{-1.f,1.f}) box({x+q*2.85f,2.64f,z},{.07f,1.5f,.07f},plate);
@@ -13104,6 +13257,7 @@ struct Kit {
       bool company=s==&HX_Limo;
       unsigned col=company?ice:amber;
       vec3 o=s->p+(company?vec3{57,0,29}:vec3{-46,0,47});
+      auto frame=beginStructure(wRect(o.x-15,o.x+15,o.z-8,o.z+8),10.4f);
       box(o+vec3{0,4.8f,0},{15,4.8f,8},company?shell:S(0x632f27,M_CORRUGATE,.78f),true);
       box(o+vec3{0,5.6f,-8},{15.8f,.3f,3.8f},plate,true);
       box(o+vec3{0,5.66f,-11.82f},{15.74f,.067f,.059f},strip(col));
@@ -13127,12 +13281,17 @@ struct Kit {
       banner(o+vec3{0,10.6f,-8.78f},4.18f,4);
       light(o+vec3{-7,4.98f,-10.65f},col,13);
       light(o+vec3{7,4.98f,-10.65f},col,13);
+      finishStructure(frame);
       if(nearDetail) {
         vec3 c=s->p+vec3{24.5f,0,0};
         for(int i=-2;i<=2;i++){
           vec3 q=c+vec3{0,0,i*4.f};
-          box(q+vec3{0,1.04f,0},{.22f,1.04f,.36f},shell,true);
-          box(q+vec3{-.23f,1.7f,0},{.012f,.24f,.27f},strip(col));
+          streetTag(solidBox(q-vec3{.22f,0,.36f},q+vec3{.22f,2.08f,.36f},SF_METAL),q,ST_POST);
+          if(streetDown(q,ST_POST))streetRemnant(q,{0,0,1},.29f,false);
+          else{
+            box(q+vec3{0,1.04f,0},{.22f,1.04f,.36f},shell);
+            box(q+vec3{-.23f,1.7f,0},{.012f,.24f,.27f},strip(col));
+          }
           box(q+vec3{-3.56f,.014f,1.95f},{3.6f,.01f,.075f},chalk);
         }
         box(c+vec3{-2.88f,3.7f,0},{4.25f,.19f,9.8f},plate,true);
@@ -13148,10 +13307,12 @@ struct Kit {
         vec3 q=o+vec3{0,0,4.f*i};
         const unsigned paint[]={0x742d22,0x344b4d,0x3e4559,0x8e613b,0x5a6762};
         int n=(i*3)%4+1;
+        if(nearDetail)streetTag(solidBox(q,q+vec3{12.2f,2.6f*n,2.44f},SF_METAL),q,ST_CARGO);
+        if(streetDown(q,ST_CARGO)){streetCrate(q+vec3{6.1f,0,1.22f},6.1f,1.22f);continue;}
         for(int j=0;j<n;j++)
           container(m,q+vec3{0,2.6f*j,0},true,paint[(i+j*2)%5],-1);
         if(nearDetail) {
-          solidBox(q,q+vec3{12.2f,2.6f*n,2.44f},SF_METAL);
+
           for(float dx:{.16f,12.04f}) {
             box(q+vec3{dx,n*1.3f,2.44f},{.081f,n*1.3f,.04f},plate);
             box(q+vec3{dx,n*2.6f,2.44f},{.13f,.069f,.08f},strip(amber));
@@ -13159,7 +13320,9 @@ struct Kit {
         }
       }
       vec3 mast=o+vec3{15.f,0,6.6f};
-      box(mast+vec3{0,6,0},{.18f,6,.18f},plate,true);
+      if(nearDetail)streetTag(solidBox(mast-vec3{.18f,0,.18f},mast+vec3{.18f,12,.18f},SF_METAL),mast,ST_POST);
+      if(streetDown(mast,ST_POST)){streetRemnant(mast,{1,0,0},.23f,false);continue;}
+      box(mast+vec3{0,6,0},{.18f,6,.18f},plate);
       box(mast+vec3{.95f,12,0},{1.4f,.24f,1.12f},shell);
       box(mast+vec3{1.43f,11.76f,0},{.83f,.075f,.96f},strip(0xffcb71));
       light(mast+vec3{2,11,0},amber,26);
@@ -18463,8 +18626,28 @@ struct Kit {
     float y1;
     int s0, s1;
     size_t i0, i1, g0, g1;
+    size_t light0=0,light1=0,emit0=0,emit1=0;
   };
   std::vector<Part> parts;
+  Part beginStructure(const Poly &footprint,float roof) const {
+    return {footprint,CURB+roof,(int)sol.size(),0,mesh.i.size(),0,glass.i.size(),0,lights.size(),0,emit.size(),0};
+  }
+  void finishStructure(Part &p) {
+    p.s1=(int)sol.size();
+    p.i1=mesh.i.size(); p.g1=glass.i.size();
+    p.light1=lights.size(); p.emit1=emit.size();
+    for(int i=p.s0;i<p.s1;i++){
+      const Solid &s=sol[i];
+      if(s.thin || s.prop>=0 || s.yb-s.y0<2.9f || std::min(s.hx,s.hz)<1.9f)continue;
+      if((s.t!=SOL_POLY || s.surf!=SF_CONCRETE) && (s.t!=SOL_BOX || s.surf!=SF_METAL))continue;
+      // The ground floor ends at the transom above the illuminated signs.
+      float base=std::max(CURB,s.y0);
+      float g=base+(s.y0<=CURB+.01f ? 4.82f : 3.55f);
+      float rem=s.yb-g;
+      storeys(i,g,rem>1.f?rem/std::max(1,(int)roundf(rem/3.55f)):3.55f);
+    }
+    parts.push_back(std::move(p));
+  }
   void raise(const Lot &l, int salt) {  // one building
     Part q{l.p, CURB + l.H, (int)sol.size(), 0, mesh.i.size(), 0, glass.i.size(), 0};
     erect(l, salt);
@@ -20119,6 +20302,18 @@ struct Kit {
     std::vector<SignalHead> heads;
     signalHeads(nd,heads);
     for(auto &h:heads){
+      float hh=h.walk?.18f:.48f;
+      streetTag(solid(SOL_BOX,h.p,{.18f,0,.18f},0,h.p.y-hh,h.p.y+hh,h.p.y+hh,SF_METAL,true),h.post,ST_SIGNAL,true);
+      if(!h.walk){
+        vec3 a=h.post+vec3{0,5.88f,0},b=h.p+vec3{0,.60f,0};
+        streetTag(solid(SOL_BOX,(a+b)*.5f,{len(flat(b-a))*.5f,0,.085f},atan2f(b.z-a.z,b.x-a.x),
+                        std::min(a.y,b.y)-.09f,std::max(a.y,b.y)+.09f,std::max(a.y,b.y)+.09f,SF_METAL,true),h.post,ST_SIGNAL,true);
+        streetTag(solid(SOL_CYL,h.post,{.125f,0,.125f},0,0,5.95f,5.95f,SF_METAL,true),h.post,ST_SIGNAL);
+      }
+      if(streetDown(h.post,ST_SIGNAL)){
+        if(!h.walk)streetRemnant(h.post,h.n,.23f,false);
+        continue;
+      }
       if(!h.walk){
         vec3 cap=h.post+vec3{0,5.88f,0},elb=h.p+vec3{0,.60f,0};
         m.st=S(0x414d5d,M_PLAIN,.29f);
@@ -20128,7 +20323,7 @@ struct Kit {
         m.cyl(h.post,h.post+vec3{0,.59f,0},.205f,.159f,7);
         m.st=S(0x76ecfa,M_PLAIN,.27f,.73f);
         m.cyl(h.post+vec3{0,.60f,0},h.post+vec3{0,.65f,0},.115f,.115f,7,false);
-        solid(SOL_CYL,h.post,{.125f,0,.125f},0,0,5.95f,5.95f,SF_METAL,true);
+
       }
       housing(m,h.p,atan2f(h.n.z,h.n.x),h.walk);
     }
@@ -20181,6 +20376,7 @@ struct Kit {
         padPoly({{a,c},{b,c},{b,d},{a,d}},y,foot?paver:tar,curb,foot?CURB:kind==2?.91f:0.f);
         if(nearDetail&&kind)solidBox({a,foot?0.f:-.91f,c},{b,y,d},foot?SF_CONCRETE:SF_ASPHALT,true);
       }else{
+        if(kind==3){streetQuay(a,b,c,d,nearDetail,curb);return;}
         float y=kind==4?-.02f:kind==5?CURB:.94f;
         vec3 o{(a+b)*.5f,0,(c+d)*.5f},h{(b-a)*.5f,0,(d-c)*.5f};
         m.st=curb;
@@ -20356,6 +20552,8 @@ struct Kit {
     }
     halLocal(x0,x1,z0,z1,nearDetail);
     halActivities(x0,x1,z0,z1,nearDetail);
+    sol.insert(sol.end(),streetExtras.begin(),streetExtras.end());
+    streetExtras.clear();
   }
   void blockNear(const Block &b) {
     if (b.special == BK_SKATE) {
@@ -23240,7 +23438,7 @@ struct Kit {
         float u=s*(r-.26f);
         m.st=steel;m.box({u,1.61f,.219f},{.23f,1.6f,.14f},16);
         m.st=lamp;m.box({u,2.49f,.376f},{.129f,.25f,.046f});
-        m.st=S(0xecaf31,M_PAINT,.6f);
+        m.st=S(0xecaf31,M_METAL,.6f);
         for(int j=0;j<4;j++)wBeam(m,{u-.19f,.17f+j*.375f,.38f},{u+.19f,.42f+j*.375f,.38f},.012f,.064f);
       }
       if(d==7)decal(m,{r*.5f,1.06f,.178f},{1.15f,0,0},{0,1.15f,0},hUnit[code%4],.17f);
@@ -23607,7 +23805,23 @@ struct Kit {
   }
   // A glazed arcade is set into the lowest four metres of each podium.
   // Build its relief only for the nearest streaming tier.
-inline static vec4 vArt[10];
+  struct ShopBay {vec3 center,normal;float half;vec4 art;unsigned hue;int style;};
+  std::vector<ShopBay> baysBehind;
+  const ShopBay *shopBehind(vec3 p)const{
+    const ShopBay *best=nullptr;
+    float cost=1e6f;
+    for(const ShopBay &b:baysBehind){
+      vec3 offset=flat(p-b.center);
+      float depth=-dot(b.normal,offset);
+      if(depth<-.07f||depth>6.9f)continue;
+      float w=fabsf(dot(cross(b.normal,vec3{0,1,0}),offset));
+      if(w>b.half+.14f)continue;
+      float k=depth+.23f*w;
+      if(k<cost){best=&b;cost=k;}
+    }
+    return best;
+  }
+  inline static vec4 vArt[10];
   static void venueSigns(Sheet &A){
     for (int i=0;i<10;i++)vArt[i]=A.add(384,80,[&](Paint &p){
       unsigned c=vTone[i];
@@ -23631,6 +23845,7 @@ inline static vec4 vArt[10];
       MB m=wAt(w);m.X=m.X*mTrans({x,0,0});
       float half=bay*.5f-.12f;
       unsigned c=vTone[k];
+      if(nr)baysBehind.push_back({anchor,w.n,bay*.5f,vArt[k],c,k<2?1:districtAt(anchor)});
       auto steel=S(0x172437,M_METAL,.31f,0,.68f),glow=S(c,M_GLOW,.4f,.55f);
       m.st=steel;m.box({0,2.18f,.15f},{half,2.18f,.26f});
       float width=std::min(6.6f,bay-.53f);
@@ -23688,6 +23903,8 @@ inline static vec4 vArt[10];
       if(resident)col=occupant%2?hFill[d]:hKey[d];
       else if(local)col=ndColour(shop+1);
       else col=id%2?hFill[id/2]:hKey[id/2];
+      if(nr)baysBehind.push_back({wPt(w,x,0,0),w.n,bay*.5f,
+        resident?hTenant[occupant]:local?tShop[shop]:hTrade[id],col,resident||local?d:id/2});
       if(lit || !workshop){
         decal(m,{a+.24f,3.04f,.225f},{bay-.48f,0,0},{0,1.28f,0},resident?hTenant[occupant]:local?tShop[shop]:hTrade[id],e);
         if(nr&&lit) lights.push_back({wPt(w,x,3.14f,1.68f),rgb(col)*(club?6.f:4.7f),market?10.7f:9.f,{},0});
@@ -23696,7 +23913,7 @@ inline static vec4 vArt[10];
       if(shutter||workshop){
         m.st=S(workshop?0x5d5960:0x454954,M_CORRUGATE,.49f,0,.4f);
         m.bbox({a+.23f,.12f,-.05f},{b-.23f,3,.12f},16);
-        m.st=S(0xffad48,M_PAINT,.6f);
+        m.st=S(0xffad48,M_METAL,.6f);
         m.box({x,.59f,.14f},{bay*.46f,.047f,.02f});
         if(workshop)for(int j=0;j<4;j++){
           m.st=S(0xffb779,M_GLOW,.5f,.14f);
@@ -23909,6 +24126,7 @@ inline static vec4 vArt[10];
       if(d==11)top*=.72f;
       float base=std::max(8.f,std::min(top,rng.r(11,24)));
       unsigned wall[]={0x354e6c,0x5e243e,0x6a5246,0x623e32,0x956d59,0x55808e,0x385540,0x384459,0x395e66,0x4a4644,0x745345,0x4e5069};
+      auto frame=beginStructure(p,!port && top>base+5?top:base);
       wMass(p,0,base,wStyle(port?3:(d==0||d==5?13:rng.i(6)),wall[d]),id,nr,WM_PLAINTOP);
       for(auto &w:wWalls(p)){
         if(w.w<3.6f)continue;
@@ -23922,12 +24140,14 @@ inline static vec4 vArt[10];
         if(quad && bx-ax>36 && bz-az>32 && id%3!=0){
           MB f=mb();hIndustryRoof(f,c+vec3{0,CURB+base,0},d,id,nr);
         }else hIndustry(c,base,d,id,nr);
+        finishStructure(frame);
         continue;
       }
       if(top>base+5){
         auto tower=hScale(p,d==4?.96f:rng.r(.68f,.9f),d==0?.79f:.85f);
         hTower(tower,d,id,base,top,nr);
       }else if(nr)wRoof(p,base,id,nr);
+      finishStructure(frame);
     }
   }
   void hIndustry(vec3 c,float y,int d,int id,bool nr){
@@ -23957,6 +24177,8 @@ inline static vec4 vArt[10];
       for(int j=-1;j<=1;j++){
         int n=(id+4+j)%3+1;
         vec3 a=c+vec3{0,0,j*4.6f};
+        if(nr)streetTag(solidBox(a-vec3{6,.1f,1.35f},a+vec3{6,2.8f*n,1.35f},SF_METAL),a,ST_CARGO);
+        if(streetDown(a,ST_CARGO)){streetCrate(a,6,1.35f);continue;}
         for(int k=0;k<n;k++){
           vec3 q=a+vec3{0,1.4f+2.8f*k,0};
           m.st=S(k==0?0x365966:k==1?0x963c23:0x9e7235,M_CORRUGATE,.67f,0,.25f);
@@ -23967,14 +24189,21 @@ inline static vec4 vArt[10];
             decal(m,q+vec3{-4,0,1.37f},{4,0,0},{0,.8f,0},hTrade[2*d],.04f);
           }
         }
-        if(nr)solidBox(a-vec3{6,.1f,1.35f},a+vec3{6,2.8f*n,1.35f},SF_METAL);
+
       }
       return;
     }
     for(float side:{-1.f,1.f}){
-      vec3 a=c+vec3{side*6.8f,0,0};m.st=S(0x696b6a,M_STONE,.68f);m.box(a+vec3{0,.32f,0},{1.9f,.32f,8.4f});
-      if(nr)solidBox(a-vec3{1.9f,0,8.4f},a+vec3{1.9f,.64f,8.4f},SF_CONCRETE);
-      m.st=S(hFill[d],M_GLOW,.3f,.26f);m.box(a+vec3{0,.48f,0},{1.93f,.042f,8.43f});
+      vec3 a=c+vec3{side*6.8f,0,0};
+      if(nr)solidBox(a-vec3{1.46f,0,8.4f},a+vec3{1.46f,.64f,8.4f},SF_CONCRETE);
+      m.st=S(0x45473c,M_STONE,.77f);m.box(a+vec3{0,.32f,0},{1.46f,.32f,8.4f});
+      for(float sign:{-1.f,1.f})for(int seg=-2;seg<=2;seg++){
+        vec3 seat=a+vec3{sign*1.68f,0,seg*3.36f};
+        if(nr)streetTag(solidBox(seat-vec3{.22f,0,1.68f},seat+vec3{.22f,.64f,1.68f},SF_CONCRETE),seat,ST_PLANTER,true);
+        if(streetDown(seat,ST_PLANTER)){streetRemnant(seat,{0,0,1},1.66f,true);continue;}
+        m.st=S(0x696b6a,M_STONE,.68f);m.box(seat+vec3{0,.32f,0},{.22f,.32f,1.676f});
+        m.st=S(hFill[d],M_GLOW,.3f,.26f);m.box(seat+vec3{0,.48f,0},{.25f,.042f,1.676f});
+      }
       for(int j=-1;j<=1;j++){
         if(nr)put(PR_TREE_A+(j+1)%3,a.x,a.z+j*6,0,.75f);
         else{m.st=S(0x284837,M_LEAF,.63f);m.ball(a+vec3{0,5,j*6.f},{2.8f,3.8f,2.8f},6,4);}
@@ -24003,7 +24232,19 @@ inline static vec4 vArt[10];
         return c+vec3{r*cosf(a)*cosf(ph),9+r*sinf(ph),r*sinf(a)*cosf(ph)};
       };
       for(int j=0;j<N;j++){
-        auto a=q(j,0);m.st=steel;m.cyl(a-vec3{0,9,0},a,.26f,.26f,6);
+        vec3 a=q(j,0),foot=a-vec3{0,9,0},other=q(j+1,0),chord=other-a;
+        if(nr){
+          if(halJobClear(foot.x,foot.z,1.f))
+            streetTag(solid(SOL_CYL,foot,{.26f,0,.26f},0,foot.y,a.y,a.y,SF_METAL,true),foot,ST_DOME,true);
+          streetTag(solid(SOL_BOX,(a+other)*.5f,{len(flat(chord))*.5f,0,.26f},atan2f(chord.z,chord.x),
+                          a.y-.22f,a.y+.22f,a.y+.22f,SF_METAL,true),foot,ST_DOME,true);
+        }
+        if(streetDown(foot,ST_DOME)){
+          streetRemnant(foot,norm(chord),.26f,false);
+          continue;
+        }
+        m.st=cool;m.cyl(a,other,.22f,.22f,5,false);
+        m.st=steel;m.cyl(foot,a,.26f,.26f,6);
         for(int k=0;k<7;k++){
           vec3 t=q(j,k),b=q(j+1,k),u=q(j,k+1),v=q(j+1,k+1);
           m.st=S((j+k)%3?0x23584a:0x388053,M_METAL,.12f,.09f,.8f);
@@ -24013,14 +24254,16 @@ inline static vec4 vArt[10];
           if(nr){m.st=steel;m.cyl(k%2?t:b,k%2?v:u,.076f,.076f,4,false);}
         }
       }
-      m.st=cool;hRing(m,c+vec3{0,9,0},r+.14f,.22f);
+
       if(nr)for(int j=0;j<6;j++){
         float a=TAU*j/6;
+        if(streetDown(q(j*4,0)-vec3{0,9,0},ST_DOME))continue;
         lights.push_back({c+vec3{cosf(a)*r,5,sinf(a)*r},rgb(hKey[d])*8,15,{},0});
       }
       return true;
     }
     float y=d==2?13:d==7?10:17;
+    auto frame=beginStructure(p,d==0?258:d==1?116:d==5?183:d==4?110:d==11?61:y);
     wMass(p,0,y,wStyle(d==0||d==5?13:2,0x454451),seed,nr,WM_PLAINTOP);
     for(auto &w:wWalls(p)){
       hArcade(w,d,seed+int(w.n.x*4+w.n.z*7),y,nr);
@@ -24098,6 +24341,7 @@ inline static vec4 vArt[10];
         m.cyl(at(0,69,s*11.9f),at(2.6f,72,s*11.9f),.15f,.15f,5);
       }
     }
+    finishStructure(frame);
     return true;
   }
   void hCrane(vec3 o,bool nr){
@@ -24147,6 +24391,7 @@ inline static vec4 vArt[10];
     // Homes above the market and the workshop facing the starter vehicle.
     if(owns(hDoorstep)){
       auto p=wRect(60,92,254,296);
+      auto frame=beginStructure(p,45);
       wMass(p,0,14,wStyle(2,0x645152),832,nr,WM_PLAINTOP);
       hTower(wIn(p,1.f),2,832,14,45,nr);
       for(auto &w:wWalls(p)){
@@ -24162,6 +24407,7 @@ inline static vec4 vArt[10];
         }
       }
       if(nr)lights.push_back({{83,4.7f,299},rgb(0xff9538)*7,15,{},0});
+      finishStructure(frame);
     }
     // The Curve. Double track over the length of the bazaar with a service
     // trough and suspended cable lines. Columns sit on the back of the kerb.
@@ -24186,10 +24432,18 @@ inline static vec4 vArt[10];
       for(float s:{-1.f,1.f}){
         vec3 p{x,CURB,312+s*8.15f};
         if(!halJobClear(p.x,p.z,2.3f)||fabsf(x-79)<14)continue;
+        if(nr)streetTag(solid(SOL_CYL,p,{.55f,0,.55f},0,0,7.5f,7.5f,SF_CONCRETE),p,ST_COLUMN);
+        if(streetDown(p,ST_COLUMN)){
+          streetRemnant(p,{1,0,0},.45f,true);
+          m.st=grey;
+          m.cyl(p+vec3{0,10.48f,-s*4.44f},p+vec3{0,11.45f,-s*5.7f},.66f,.93f,8);
+          m.cyl(p,p+vec3{0,.168f,.054f},.48f,.33f,8);
+          continue;
+        }
         m.st=grey;m.cyl(p,p+vec3{0,7.3f,0},.49f,.65f,10);
         m.cyl(p+vec3{0,7.15f,0},p+vec3{0,11.45f,-s*5.7f},.72f,.93f,8);
         m.st=amber;m.cyl(p+vec3{0,1.04f,0},p+vec3{0,1.12f,0},.56f,.56f,10);
-        if(nr)solid(SOL_CYL,p,{.55f,0,.55f},0,0,7.5f,7.5f,SF_CONCRETE);
+
       }
     }
     // District connectors pass well above road, foot and stunt clearances.
@@ -35502,6 +35756,10 @@ struct Cutter {
     for (int i = 0; i < f.n; i++) {
       const float d = len(vec2{f.q[i].x, f.q[i].y}) / rh, k = b.kind == HK_SAWN ? 1 : lerpM(.30f, 1, smooth(.75f, 1.85f, d));
       for (int e = 0; e < 3; e++) f.v[i].c[e] = (uint8_t)(f.v[i].c[e] * k);
+      if(b.kind==HK_BLAST && d<1.6f){
+        f.v[i].m[2]=(uint8_t)(f.v[i].m[2]*smooth(1.13f,1.6f,d));
+        if(f.v[i].m[0]==M_GLOW && d<1.13f)f.v[i].m[0]=M_METAL;
+      }
     }
   }
   // One triangle: whatever of it survives goes to m. Returns false when it is out of reach and may stay as it is.
@@ -35647,7 +35905,10 @@ struct Ruin {
   std::vector<uint8_t> open;
 
   static bool fits(const Solid &s) {  // what counts as a house: thick, tall and built of brick or boards
-    if (s.thin || s.prop >= 0 || s.G < 0 || (s.t != SOL_BOX && s.t != SOL_POLY) || (s.surf != SF_BRICK && s.surf != SF_WOOD)) return false;
+    if (s.thin || s.prop >= 0 || s.G < 0 || (s.t != SOL_BOX && s.t != SOL_POLY)) return false;
+    if(s.G>0 && s.F>0 && (s.surf==SF_CONCRETE || s.surf==SF_METAL))
+      return std::min(s.hx,s.hz)>1.9f && s.yb-s.y0>2.9f;
+    if(s.surf!=SF_BRICK && s.surf!=SF_WOOD)return false;
     return std::min(s.hx, s.hz) > 2.2f && s.yb - s.y0 > 2.9f;
   }
   static Poly plan(const Solid &s) {
@@ -36006,11 +36267,31 @@ struct Ruin {
     return o;
   }
   // Draws one of them standing on y = 0 around the origin, its face to +z.
-  static void draw(MB &m, int k, Rng &r) {
-    const vec3 h = size(k);
-    static const unsigned cloth[] = {0x7a3a34, 0x3c5a56, 0x8a6a3a, 0x4a4a62, 0x6a6a52, 0x9a7a62}, woods[] = {0x6a4426, 0x4a2e1c, 0x8a6238, 0x3a2820};
-    const Finish wood = S(woods[r.i(4)], M_WOOD, .6f), steel = S(0x9aa0a2, M_METAL, .4f, 0, .6f), white = S(0xd8d6cc, M_PLAIN, .3f);
-    const vec3 fab = rgb(cloth[r.i(6)]);
+  static void draw(MB &m,int k,Rng &r,int ward=2,bool live=true,const Kit::ShopBay *shop=nullptr){
+    if(shop)ward=shop->style;
+    const vec3 h=size(k);
+    const Finish edge=S(0x121823,M_STEEL,.34f,0,.62f);
+    const Finish led=S(hFill[ward],live?M_GLOW:M_METAL,.24f,live?.91f:0.f);
+    const Finish neon=S(shop?shop->hue:hKey[ward],live?M_GLOW:M_METAL,.32f,live?.76f:0.f);
+    auto screen=[&](vec3 at,float a,float b){
+      m.st=edge;m.roundBox(at,{a,b,.027f},.018f);
+      at.z+=.028f;
+      m.st=S(0x041422,M_METAL,.20f,.014f,.38f);
+      m.box(at,{a*.958f,b*.924f,.003f});
+      if(!live)return;
+      m.st=neon;m.box(at+vec3{0,b*.70f,.004f},{a*.85f,b*.055f,.002f});
+      for(int j=0;j<7;j++){
+        float y=b*(.13f+.45f*r.f());
+        m.st=j%3?led:neon;
+        m.box(at+vec3{a*(j*.12f-.78f),y*.5f-.56f*b,.005f},{a*.04f,y*.5f,.002f});
+      }
+      m.st=led;
+      for(int i=0;i<4;i++)m.box(at+vec3{.48f*a,(.27f-.25f*i)*b,.005f},{a*r.r(.12f,.29f),b*.025f,.002f});
+    };
+    static const unsigned cloth[]={0x94234d,0x35384c,0x326468,0xa54a29,0x32405f,0x613451};
+    const Finish wood=S(ward==4?0x50342e:0x2a323f,ward==4?M_WOOD:M_STEEL,.43f,0,.41f);
+    const Finish steel=S(0x9199a2,M_METAL,.30f,0,.66f),white=S(0x929eab,M_PLAIN,.29f);
+    const vec3 fab=rgb(cloth[r.i(6)]);
     switch (k) {
       case IT_SOFA:
         m.st = S(fab, M_CLOTH, .95f);
@@ -36044,22 +36325,17 @@ struct Ruin {
         m.cyl({-.2f, h.y * 2, -.05f}, {-.2f, h.y * 2 + .1f, -.05f}, .035f, .04f, 9);
         break;
       case IT_TV:
-        m.st = wood;
-        m.box({0, .25f, 0}, {h.x, .25f, h.z});
-        m.st = S(0x1c1c1e, M_PLAIN, .4f);
-        m.roundBox({0, .80f, -.02f}, {.40f, .29f, .22f}, .03f);
-        m.st = S(0x20303a, M_PLAIN, .08f, .02f);
-        m.roundBox({-.05f, .81f, .20f}, {.30f, .23f, .012f}, .01f);
-        m.st = steel;
-        m.cyl({.31f, .92f, .2f}, {.31f, .92f, .22f}, .025f, .025f, 8);
-        m.cyl({.31f, .84f, .2f}, {.31f, .84f, .22f}, .025f, .025f, 8);
-        m.cyl({0, 1.08f, -.05f}, {-.22f, 1.42f, -.05f}, .005f, .005f, 4, false);
-        m.cyl({0, 1.08f, -.05f}, {.22f, 1.42f, -.05f}, .005f, .005f, 4, false);
+        m.st=wood;m.roundBox({0,.245f,0},{h.x,.245f,h.z},.042f);
+        m.st=steel;m.box({0,.60f,-.085f},{.16f,.12f,.044f});
+        screen({0,.816f,-.03f},.506f,.282f);
+        m.st=led;m.box({0,.16f,h.z},{.42f,.008f,.009f});
         break;
       case IT_BED:
         m.st = wood;
         m.box({0, .5f, -h.z + .03f}, {h.x, .5f, .03f});
         m.box({0, .15f, 0}, {h.x, .1f, h.z});
+        m.st=neon;m.box({0,.92f,-h.z+.065f},{h.x*.92f,.011f,.008f});
+        m.st=led;m.box({0,.158f,h.z},{h.x-.03f,.006f,.009f});
         m.st = S(0xe6e2d8, M_CLOTH, .95f);
         m.roundBox({0, .36f, .03f}, {h.x - .03f, .13f, h.z - .05f}, .05f);
         m.st = S(fab, M_CLOTH, .95f);
@@ -36166,35 +36442,66 @@ struct Ruin {
         m.st = steel;
         for (float s : {-1.f, 1.f})
           for (float y : {.2f, .42f, .62f}) m.box({s * (h.x - .2f), y, h.z - .03f}, {.05f, .01f, .012f});
-        m.st = S(0xc9c4b0, M_PLAIN, .5f);  // a beige computer, as they all were
-        m.roundBox({-.15f, h.y * 2 + .21f, -.1f}, {.19f, .17f, .19f}, .03f);
-        m.box({-.15f, h.y * 2 + .02f, -.1f}, {.1f, .02f, .1f});
-        m.box({-.15f, h.y * 2 + .012f, .22f}, {.2f, .012f, .07f});
-        m.st = S(0x1c2a30, M_PLAIN, .08f, .03f);
-        m.box({-.15f, h.y * 2 + .22f, .092f}, {.145f, .115f, .004f});
-        for (int i = 0; i < 4; i++) {
-          m.st = S(0xe8e6da, M_PLAIN, .9f);
-          m.box({.35f + r.r(-.06f, .06f), h.y * 2 + .006f + i * .01f, r.r(-.1f, .1f)}, {.1f, .005f, .14f});
+        m.st=edge;
+        m.box({-.16f,1.f,-.16f},{.05f,.24f,.033f});
+        screen({-.16f,1.115f,-.115f},.46f,.235f);
+        m.st=edge;m.box({-.16f,.772f,.175f},{.25f,.012f,.093f});
+        for(int i=0;i<4;i++){
+          m.st=i==3?neon:steel;m.box({-.16f,.786f,.106f+i*.042f},{.215f,.002f,.011f});
         }
+        m.st=wood;m.roundBox({.56f,.95f,-.14f},{.129f,.19f,.15f},.018f);
+        m.st=led;m.box({.56f,1.03f,.013f},{.081f,.006f,.004f});
         break;
       case IT_FILES:
-        m.st = S(r.chance(.5f) ? 0x8a8c84 : 0x5a6458, M_METAL, .5f, 0, .1f);
-        m.box({0, h.y, 0}, h);
-        for (int i = 0; i < 4; i++) {
-          m.st = S(r.chance(.5f) ? 0x94968e : 0x646e62, M_METAL, .5f, 0, .1f);
-          m.box({0, .18f + i * .335f, h.z + .008f}, {h.x - .02f, .155f, .008f}, 16);
-          m.st = steel;
-          m.box({0, .22f + i * .335f, h.z + .026f}, {.05f, .01f, .01f});
+        m.st=edge;m.box({0,h.y,0},h);
+        for(int j=0;j<8;j++){
+          float y=.105f+j*.164f;
+          m.st=wood;m.box({0,y,h.z+.006f},{h.x-.015f,.077f,.01f});
+          m.st=edge;m.box({-.05f,y,h.z+.020f},{.117f,.023f,.005f});
+          m.st=j%3?led:neon;m.box({.15f,y,h.z+.019f},{.019f,.007f,.004f});
         }
         break;
       case IT_RACK:
-        m.st = S(0x5a6468, M_METAL, .5f, 0, .2f);
+        m.st=edge;
+        m.box({0,h.y,-h.z+.03f},{h.x,h.y,.03f});
+        if(ward==0||ward==5||ward==8){
+          for(int i=-1;i<=1;i++){
+            float x=i*.551f;
+            m.st=wood;m.roundBox({x,h.y,0},{.263f,h.y,.25f},.023f);
+            for(int j=0;j<10;j++){
+              float y=.165f+j*.191f;
+              m.st=edge;m.box({x,y,.258f},{.231f,.08f,.012f});
+              m.st=steel;m.box({x-.062f,y,.274f},{.113f,.018f,.007f});
+              m.st=j%3?led:neon;m.box({x+.154f,y,.274f},{.025f,.01f,.009f});
+            }
+          }
+          break;
+        }
+        m.st=S(0x5a6468,M_METAL,.5f,0,.2f);
         for (float s : {-1.f, 1.f})
           for (float t : {-1.f, 1.f}) m.box({s * (h.x - .02f), h.y, t * (h.z - .02f)}, {.018f, h.y, .018f});
         for (int f = 0; f < 5; f++) {
           const float y = .1f + f * .47f;
           m.st = S(0x6a7478, M_METAL, .5f, 0, .2f);
           m.box({0, y, 0}, {h.x, .014f, h.z});
+          m.st=f%2?neon:led;m.box({0,y,h.z},{h.x-.066f,.007f,.004f});
+          if(f<4&&ward==1){
+            // Behind the club: smoked glass with shoulder, cap and foil.
+            for(int j=0;j<9;++j){
+              float x=(j-4)*.174f,z=.055f;
+              float top=y+r.r(.197f,.263f);
+              unsigned bottle[]={0x143032,0x522036,0x563119,0x233541};
+              m.st=S(bottle[(f+j/3)%4],M_CARPAINT,.18f,0,.41f);
+              m.cyl({x,y+.011f,z},{x,top,z},.06f,.058f,7);
+              m.cyl({x,top,z},{x,top+.033f,z},.058f,.024f,7,false);
+              m.cyl({x,top+.033f,z},{x,top+.118f,z},.024f,.023f,7,false);
+              m.st=S((j/3+f)%2?0xcea85b:0xb49996,M_METAL,.31f,0,.45f);
+              m.cyl({x,top+.093f,z},{x,top+.122f,z},.026f,.027f,7);
+              m.st=S(j%2?0xbb9477:0x9ba6bc,M_PLAIN,.50f);
+              m.cyl({x,y+.061f,z},{x,y+.146f,z},.061f,.061f,7,false);
+            }
+            continue;
+          }
           for (float x = -h.x + .08f; x < h.x - .12f && f < 4;) {
             const float w = r.r(.05f, .16f), t = r.r(.07f, .18f);
             static const unsigned goods_[] = {0xb08a5a, 0xa87c4c, 0xc8b088, 0xb0342a, 0x2a5a8a, 0xd8b23a, 0x3a7a4a, 0xe0ddd0};
@@ -36210,7 +36517,7 @@ struct Ruin {
       case IT_CRATES:
         for (int i = 0; i < 4; i++) {
           const float s = r.r(.20f, .28f), x = i == 3 ? r.r(-.1f, .1f) : (i - 1) * .4f, y = i == 3 ? .54f : 0;
-          m.st = S(i & 1 ? 0xb08a5a : 0x9a7648, i & 1 ? M_PLAIN : M_WOOD, .85f);
+          m.st = S(i&1?0x333d48:0x654130,M_CORRUGATE,.66f);
           m.box({x, y + s, r.r(-.12f, .12f)}, {.19f, s, .22f});
           m.st = S(0xd8c49a, M_PLAIN, .6f);
           m.box({x, y + 2 * s + .001f, 0}, {.19f, .002f, .025f}, 4);
@@ -36221,22 +36528,28 @@ struct Ruin {
         m.box({0, h.y - .02f, 0}, {h.x - .03f, h.y - .02f, h.z - .03f});
         m.st = S(0x2a2c30, M_STONE, .2f, 0, 1);
         m.box({0, h.y * 2 - .02f, 0}, {h.x, .02f, h.z});
-        m.st = S(0x3a3c40, M_PLAIN, .4f);
-        m.roundBox({.5f, h.y * 2 + .12f, 0}, {.2f, .12f, .18f}, .02f);
-        m.st = S(0x4aa86a, M_GLOW, .4f, .12f);
-        m.box({.5f, h.y * 2 + .29f, -.06f}, {.1f, .035f, .02f});
-        m.st = S(0xd83a2a, M_PLAIN, .3f);
-        m.cyl({-.6f, h.y * 2, 0}, {-.6f, h.y * 2 + .22f, 0}, .08f, .09f, 10);
+        m.st=edge;
+        m.box({0,.566f,h.z-.006f},{h.x-.08f,.287f,.032f});
+        m.st=led;m.box({0,.908f,h.z},{h.x-.072f,.011f,.021f});
+        m.st=neon;m.box({0,.163f,h.z},{h.x-.072f,.012f,.021f});
+        Kit::decal(m,{-.94f,.388f,h.z+.028f},{1.88f,0,0},{0,.353f,0},shop?shop->art:Kit::hTenant[2*ward],live?.51f:0.f);
+        m.st=edge;m.cyl({.47f,1.03f,0},{.47f,1.26f,0},.038f,.032f,8);
+        screen({.47f,1.325f,.053f},.249f,.146f);
+        for(int i=0;i<3;i++){
+          float x=-.785f+.133f*i;
+          m.st=steel;m.cyl({x,1.04f,0},{x,1.223f,0},.052f,.05f,10);
+          m.st=i?led:neon;m.cyl({x,1.17f,0},{x,1.185f,0},.051f,.051f,10,false);
+        }
         break;
       case IT_LAMP:
-        m.st = S(0x8a6a3a, M_METAL, .3f, 0, .8f);
-        m.cyl({0, 0, 0}, {0, .02f, 0}, .13f, .12f, 12);
-        m.cyl({0, .02f, 0}, {0, 1.32f, 0}, .012f, .012f, 6, false);
-        m.st = S(0xf0dcae, M_CLOTH, .9f, .12f);
-        m.cyl({0, 1.28f, 0}, {0, 1.58f, 0}, .2f, .12f, 14, false);
+        m.st=edge;m.cyl({0,0,0},{0,.07f,0},.17f,.134f,14);
+        m.cyl({0,.07f,0},{0,1.58f,0},.046f,.038f,8);
+        for(float x:{-.055f,.055f}){
+          m.st=x>0?led:neon;m.cyl({x,.14f,0},{x,1.5f,0},.016f,.016f,8);
+        }
         break;
       default:
-        m.st = S(0xa4583a, M_STONE, .8f, 0, .5f);
+        m.st = S(0x353a43,M_STEEL,.57f,0,.47f);
         m.cyl({0, 0, 0}, {0, .3f, 0}, .12f, .17f, 10);
         for (int i = 0; i < 9; i++) {
           const float a = i * 2.4f, l = r.r(.35f, .7f);
@@ -36264,8 +36577,18 @@ struct Wrecker {
     const mat4 keep = m.X;
     const float q = r.f(), dim = r.r(.55f, 1.f);
     m.X = m.X * mTrans(c) * mQuat(qmul(qaxis({0, 1, 0}, r.r(0, TAU)), qaxis(norm(vec3{r.r(-1, 1), .2f, r.r(-1, 1)}), r.r(0, q < .84f ? .8f : .12f))));  // long things lie flat
-    const bool br_ = b.mat == M_BRICK || b.mat == M_FACADE;
-    if (q < (br_ ? .56f : .16f)) {  // bricks, single or still stuck together
+    const bool br_ = b.mat==M_BRICK;
+    if(!br_ && q<.26f){
+      int d=districtAt(b.c);
+      m.st=S(r.chance(.5f)?0x324556:0x19232b,M_METAL,.265f,0,.68f);
+      clod(m,{s*1.33f,s*.096f,s*.78f},.33f,r);
+      m.st=S(0x585d64,M_STEEL,.28f,0,.62f);
+      m.box({0,s*.14f,s*.45f},{s*1.29f,s*.085f,s*.07f});
+      if(s>.145f && r.chance(.46f)){
+        m.st=S(hKey[d],M_GLOW,.31f,.42f);
+        m.box({-.14f*s,s*.24f,s*.45f},{s*.83f,s*.022f,s*.039f});
+      }
+    }else if (q < (br_ ? .56f : .16f)) {  // bricks, single or still stuck together
       m.st = S(lerpM(b.col, vec3{.46f, .24f, .17f}, .5f) * dim, M_BRICK, .95f, 0, .5f);
       if (s < .13f)
         m.box({0, 0, 0}, {.105f, .034f, .05f});
@@ -36287,7 +36610,7 @@ struct Wrecker {
         for (int i = 0; i < 2; i++) m.tube({{s * .5f, 0, s * (i * .5f - .2f)}, {s * 1.5f, s * r.r(-.1f, .3f), s * (i * .5f - .2f)}, {s * 1.9f, s * r.r(.2f, .8f), s * r.r(-.4f, .4f)}}, .011f, 4);
       }
     } else if (q < .95f) {  // a joist
-      m.st = S(vec3{.40f, .28f, .17f} * dim, M_WOOD, .9f);
+      m.st=S(vec3{.34f,.38f,.46f}*dim,M_STEEL,.47f,0,.6f);
       m.box({0, s * .2f, 0}, {s * 2.4f, .035f, .055f});
     } else {
       m.st = S(0x4a5054, M_METAL, .6f, 0, .5f);
@@ -36330,7 +36653,7 @@ struct Wrecker {
     vec2 h[RAYS];
     outline(b, h);
     const vec3 U = b.U(), V = b.V();
-    const bool brick = (b.mat == M_BRICK || b.mat == M_FACADE) && !b.level() && !b.in, saw = b.kind == HK_SAWN;
+    const bool brick = b.mat==M_BRICK && !b.level() && !b.in, saw = b.kind == HK_SAWN;
     const float z0 = b.in ? .085f : b.level() ? .01f : .012f, z1 = b.in ? -.085f : b.level() ? -Ruin::DECK - .02f : -Ruin::WALL - .02f;
     Rng r(b.seed + 3);
     auto at = [&](vec2 q, float z) { return b.c + U * q.x + V * q.y + b.n * z; };
@@ -36363,6 +36686,16 @@ struct Wrecker {
           m.box({in.x * w * .5f, 0, 0}, {.10f, .032f, .048f});
           m.X = keep;
         }
+      if(!b.in && L>.16f && a.y>.10f && r.chance(.25f)){
+        // Severed feeder pairs hang from the upper half of the breach.
+        const vec2 root=(a+c)*.50f;
+        const float reach=std::min(b.r*.33f,r.r(.18f,.66f));
+        vec3 start=at(root-in*.14f,zm),end=at(root+in*.14f,zm+.27f)-vec3{0,reach,0};
+        vec3 elbow=lerpM(start,end,.56f)+b.n*.069f;
+        m.st=S(0x141920,M_PLAIN,.56f);m.tube({start,elbow,end},.022f,6);
+        m.st=S(hFill[districtAt(b.c)],M_GLOW,.42f,.71f);
+        m.cyl(end,end-vec3{0,.031f,0},.015f,.015f,6);
+      }
       if (!b.in && r.chance(brick ? .18f : .55f)) {  // bars
         const vec2 q = a + e * (L * .5f);
         const float z = r.r(z1 + .06f, z0 - .06f), g = r.r(.25f, .7f);
@@ -36371,16 +36704,21 @@ struct Wrecker {
       }
     }
   }
-  static vec3 tone(Rng &r, int use) {
-    static const unsigned home[] = {0xc9b48a, 0x9db0a0, 0xc08a78, 0xa8b4c4, 0xd0c4a0, 0xb49ab0, 0x8aa49a, 0xd8b890};
-    return rgb(use == 4 ? 0xc4d4d0 : use == 5 ? 0xc8c6ba : use == 6 ? 0x9a968c : use == 0 ? 0xd4cebc : home[r.i(8)]);
-  }
-  // Floor, ceiling, paper, skirting and furniture of a room that has been opened.
+  // Fit the exposed rooms with the materials and signage of their own district.
   void room(Kit &o, const Ruin::Room &q) const {
     Rng r(ru.mark(q) + 9);
     MB m(&o.mesh);
     const int use = ru.use(q);
-    const vec3 wall = tone(r, use);
+    const int ward=districtAt({ru.p.front().x,q.y0,ru.p.front().y});
+    vec3 hub{};
+    for(vec2 v:q.p)hub+=vec3{v.x,0,v.y}*(1.f/q.p.size());
+    const Kit::ShopBay *shop=q.y0<1.f?k.shopBehind(hub):nullptr;
+    const vec3 accent=rgb(shop?shop->hue:hKey[ward]), secondary=rgb(hFill[shop?shop->style:ward]);
+    const bool yard=ward==3||ward==7||ward==10||use==6;
+    const vec3 wall=lerpM(rgb(yard?0x51515a:ward==1?0x492c48:ward==4?0x76665f:0x526071),accent,.061f);
+    bool out=r.chance(.21f);
+    for(const Breach &hit:br)out|=hit.level()&&fabsf(hit.c.y-q.y1)<.45f;
+    const vec3 trim=rgb(0x2d353d);
     const vec2 deepest = ru.w;
     const float f0 = ru.w0 + q.j * ru.dw;
     auto dim = [&](vec2 p) { return lerpM(1.f, .60f, sat((dot(p, deepest) - f0) / (ru.dw * 1.2f))); };
@@ -36394,8 +36732,7 @@ struct Wrecker {
     if (in.size() < 3) return;
     const float y0 = q.y0 + .016f, y1 = q.y1;
     // floor
-    static const unsigned boards[] = {0x8a6238, 0x6e4a2a, 0x9a7444};
-    const Finish fl = use == 4 || use == 3 ? S(r.chance(.5f) ? 0xc8c4b4 : 0x9aa89a, M_PAVER, .35f) : use == 5 ? S(0x5a6068, M_CLOTH, .98f) : use == 0 ? S(0xa49c8a, M_STONE, .4f, 0, 1) : use == 6 ? S(0x7c7a74, M_STONE, .9f) : S(boards[r.i(3)], M_WOOD, .5f);
+    const Finish fl=yard?S(0x555962,M_CONCRETE,.77f):S(ward==4?0x564133:0x343d49,ward==4?M_WOOD:M_STONE,.38f,0,.41f);
     auto sheet = [&](float y, bool up, Finish s) {
       const uint32_t b = (uint32_t)o.mesh.v.size();
       for (vec2 p : in) {
@@ -36407,86 +36744,106 @@ struct Wrecker {
       for (uint32_t i = 2; i < in.size(); i++) m.tri(b, b + i - 1, b + i);
     };
     sheet(y0, true, fl);
-    sheet(y1, false, S(use == 5 ? 0xd0cec4 : 0xc4bcaa, M_PLAIN, .95f));
-    const vec3 trim = use == 5 || use == 0 ? vec3{.34f, .33f, .31f} : vec3{.80f, .77f, .70f};
-    const bool stripes = use == 1 || use == 2, tiles = use == 3 || use == 4;
+    sheet(y1,false,S(0x2d3540,M_STEEL,.45f));
     for (size_t e = 0; e < in.size(); e++) {
       const vec2 A = in[e], B = in[(e + 1) % in.size()], d = norm(B - A);
       const float L = len(B - A);
       if (L < .05f) continue;
-      MB g = o.facade({B.x, y0, B.y}, {-d.x, 0, -d.y}, cross(vec3{-d.x, 0, -d.y}, vec3{0, 1, 0}));  // seen from inside the room
+      MB g = o.facade({A.x,y0,A.y},{d.x,0,d.y},{-d.y,0,d.x});  // seen from inside the room
       const float H = y1 - y0;
       auto panel = [&](float x0, float x1, float a, float b, float z, vec3 c, Mat mat, float rough) {
         const uint32_t v = (uint32_t)o.mesh.v.size();
         for (int i = 0; i < 4; i++) {
           const float x = i == 1 || i == 2 ? x1 : x0, y = i > 1 ? b : a;
-          g.st = S(c * dim(B - d * x) * (y > H * .8f ? .86f : 1.f), mat, rough);
+          g.st = S(c * dim(A + d * x) * (y > H * .8f ? .86f : 1.f), mat, rough);
           g.vert({x, y, z}, {0, 0, 1}, {x, y});
         }
         g.tri(v, v + 1, v + 2);
         g.tri(v, v + 2, v + 3);
       };
-      panel(0, L, 0, H, 0, wall, M_PLAIN, .92f);
-      if (stripes)
-        for (float x = .14f; x < L - .1f; x += .42f) panel(x, std::min(L, x + .15f), 0, H, .003f, wall * .86f, M_PLAIN, .92f);
-      if (tiles) {
-        panel(0, L, 0, 1.35f, .006f, vec3{.82f, .84f, .80f}, M_PLAIN, .25f);
-        for (float y = .27f; y < 1.4f; y += .27f) panel(0, L, y - .006f, y + .006f, .009f, vec3{.50f, .52f, .50f}, M_PLAIN, .7f);
-        panel(0, L, 1.35f, 1.42f, .012f, vec3{.16f, .30f, .32f}, M_PLAIN, .25f);
+      // The service raceway follows the interior outline. It is cut by
+      // the same volume as the wall, including the edge of a second hit.
+      panel(0,L,0,H,0,wall*.52f,M_STEEL,.63f);
+      const int spans=std::max(1,(int)roundf(L/1.26f));
+      const float step=L/spans;
+      const float rail=std::min(H*.35f,1.08f);
+      for(int j=0;j<spans;++j){
+        float a=j*step+.014f,b=(j+1)*step-.014f;
+        if(b-a<.025f)continue;
+        panel(a,b,.14f,rail-.035f,.008f,trim,M_STEEL,.52f);
+        panel(a,b,rail+.016f,H-.20f,.009f,wall*(j&1?.93f:1.f),yard?M_CORRUGATE:M_CONCRETE,.58f);
+        if(step<.42f)continue;
+        g.st=S(0x171d24,M_METAL,.42f,0,.62f);
+        g.box({a+.032f,H*.5f,.024f},{.025f,H*.5f,.021f});
+        if((j+e)%3==0){
+          for(int k=0;k<4;k++)g.box({a+.22f,.24f+k*.049f,.019f},{.10f,.011f,.009f});
+          g.st=S(secondary,M_GLOW,.4f,.42f);
+          g.box({a+.22f,.48f,.024f},{.071f,.01f,.009f});
+        }
       }
-      g.st = S(trim * dim((A + B) * .5f), M_PLAIN, .6f);
-      g.bbox({0, 0, 0}, {L, .13f, .022f}, 16 | 1 | 2 | 4);
-      if (use != 6) g.bbox({0, H - .09f, 0}, {L, H, .05f}, 16 | 1 | 2 | 8);
-      if (use == 5 || use == 0) continue;
-      const vec2 mid = (A + B) * .5f;
-      if (L > 2.4f && r.chance(.62f)) {  // something on the wall
-        const float x = r.r(.7f, L - .7f), w = r.r(.18f, .42f), h = r.r(.18f, .34f), y = r.r(1.5f, 1.75f);
-        g.st = S(r.chance(.5f) ? vec3{.36f, .24f, .12f} : vec3{.12f, .12f, .12f}, M_WOOD, .5f);
-        g.bbox({x - w - .03f, y - h - .03f, 0}, {x + w + .03f, y + h + .03f, .025f}, 16);
-        g.st = S(vec3{r.r(.3f, .8f), r.r(.3f, .7f), r.r(.3f, .7f)} * dim(mid), M_PLAIN, .4f);
-        g.quad({x - w, y - h, .027f}, {x + w, y - h, .027f}, {x + w, y + h * .1f, .027f}, {x - w, y + h * .1f, .027f});
-        g.st = S(vec3{r.r(.5f, .9f), r.r(.6f, .9f), r.r(.6f, .95f)} * dim(mid), M_PLAIN, .4f);
-        g.quad({x - w, y + h * .1f, .027f}, {x + w, y + h * .1f, .027f}, {x + w, y + h, .027f}, {x - w, y + h, .027f});
+      g.st=S(0x161b22,M_STEEL,.47f);
+      g.box({L*.5f,.07f,.033f},{L*.5f,.07f,.032f});
+      g.box({L*.5f,H-.11f,.068f},{L*.5f,.11f,.07f});
+      g.st=S(accent,M_GLOW,.3f,.62f);
+      g.box({L*.5f,.144f,.054f},{L*.496f,.011f,.012f});
+      if(L>1.1f){
+        g.st=S(0x10151c,M_STEEL,.36f);
+        g.box({L*.5f,H-.218f,.067f},{L*.5f,.034f,.07f});
+        if(!out||e%2){
+          g.st=S(secondary,M_GLOW,.28f,.91f);
+          g.box({L*.50f,H-.227f,.14f},{L*.44f,.013f,.009f});
+        }
+        // Exposed conduit, saddles and a pair of steel trunk lines.
+        if(yard||H>3.32f){
+          for(int k=0;k<2;k++){
+            float y=H-.32f-k*.12f;
+            g.st=S(k?0x646873:0x242b31,M_STEEL,.34f,0,.55f);
+            g.cyl({0,y,.09f},{L,y,.09f},.047f,.047f,8);
+            for(float x=.31f;x<L-.07f;x+=1.1f){
+              g.st=S(k?0x242932:0x94613c,M_METAL,.42f,0,.69f);
+              g.cyl({x,y,.09f},{x+.042f,y,.09f},.061f,.061f,8,false);
+            }
+          }
+        }
+      }
+      // Use the district signage atlas on the back of the room.
+      if(L>2.65f && H>2.98f && dot(d,ru.u)>.75f){
+        float length=std::min(3.0f,L-.35f);
+        float y=H>3.6f?H-1.11f:2.19f;
+        float offset=(L-length)*.5f;
+        g.st=S(0x13181f,M_METAL,.46f,0,.58f);
+        g.box({L*.5f,y+length*.094f,.052f},{.5f*length+.045f,length*.094f+.043f,.043f});
+        Kit::decal(g,{offset,y,.096f},{length,0,0},{0,length*.188f,0},Kit::hZone[ward],.54f);
       }
     }
-    // a lamp on a wire, still swinging or not
-    vec2 c{0, 0};
-    for (vec2 p : in) c = c + p * (1.f / in.size());
-    const vec3 lamp{c.x, y1 - (use == 5 ? .02f : .55f), c.y};
-    bool out = r.chance(.35f);
-    for (const Breach &b : br) out |= b.kind != HK_FELL && len(b.c - lamp) < b.r * .9f;
-    if (use == 5 || use == 0) {
-      m.X = mTrans({c.x, y1, c.y}) * mQuat(qbasis({ru.u.x, 0, ru.u.y}, {0, 1, 0}));
-      m.st = S(0xd8d8d0, M_METAL, .5f);
-      m.box({0, -.03f, 0}, {.62f, .03f, .16f}, 8);
-      m.st = S(0xf4f8ec, out ? M_PLAIN : M_GLOW, .5f, out ? 0 : .5f);
-      m.box({0, -.064f, 0}, {.58f, .004f, .12f}, 8);
-      m.X = mat4();
-    } else {
-      m.st = S(0x201c18, M_PLAIN, .8f);
-      m.cyl({c.x, y1, c.y}, lamp, .006f, .006f, 4, false);
-      m.st = S(out ? 0x8a8478 : 0xffe2b0, out ? M_PLAIN : M_GLOW, .5f, out ? 0 : .7f);
-      m.ball(lamp, {.05f, .06f, .05f}, 9, 6);
-      m.st = S(0x3a5a4a, M_METAL, .5f);
-      m.cyl(lamp + vec3{0, .05f, 0}, lamp + vec3{0, .15f, 0}, .17f, .04f, 12, false);
+    // Suspended light rail with independent battery strips at the edges.
+    vec2 c{0,0};
+    for(vec2 v:in)c=c+v*(1.f/in.size());
+    const vec3 lamp{c.x,y1-.175f,c.y};
+    if(ru.inside(c,.82f)){
+      m.X=mTrans({c.x,y1,c.y})*mQuat(qbasis({ru.u.x,0,ru.u.y},{0,1,0}));
+      float w=std::min(.89f,.26f*ru.du);
+      m.st=S(0x171b23,M_STEEL,.34f,0,.48f);
+      for(float x:{-w*.68f,w*.68f})m.cyl({x,0,0},{x,-.15f,0},.016f,.016f,6);
+      m.box({0,-.157f,0},{w,.046f,.185f});
+      for(int k=-1;k<=1;k++){
+        m.st=out&&k!=1?S(0x404550,M_PLAIN,.54f):S(k?secondary:vec3{.85f,.94f,1},M_GLOW,.33f,k?.67f:1.f);
+        m.box({0,-.206f,.119f*k},{w-.042f,.006f,k?.016f:.04f});
+      }
+      m.X=mat4();
     }
-    if (!out) o.lights.push_back({lamp + vec3{0, -.2f, 0}, vec3{1.5f, 1.15f, .72f}, 6.5f, {}, 0, {}, false});
-    if (use == 1 || use == 2) {  // a rug
-      const float a = std::min(1.3f, ru.du * .28f), b = std::min(.95f, ru.dw * .24f);
-      const vec3 rc{r.r(.35f, .6f), r.r(.14f, .3f), r.r(.14f, .3f)};
-      m.X = mTrans({c.x, y0, c.y}) * mQuat(qbasis({ru.u.x, 0, ru.u.y}, {0, 1, 0}));
-      m.st = S(rc, M_CLOTH, .98f);
-      m.box({0, .006f, 0}, {a, .006f, b}, 4);
-      m.st = S(rc * 1.5f, M_CLOTH, .98f);
-      m.box({0, .008f, 0}, {a * .86f, .006f, b * .82f}, 4);
-      m.st = S(rc * .7f, M_CLOTH, .98f);
-      m.box({0, .010f, 0}, {a * .76f, .006f, b * .68f}, 4);
-      m.X = mat4();
+    vec3 fill=lerpM(secondary,vec3{.78f,.86f,1.f},.44f);
+    o.lights.push_back({lamp-vec3{0,.23f,0},fill*(out?.60f:2.2f),5.9f,{},0,{},false});
+    if(!out && (use==0||use==5||yard)){
+      vec3 back=lamp+vec3{deepest.x*ru.dw*.27f,-std::min(2.1f,(y1-y0)*.44f),deepest.y*ru.dw*.27f};
+      o.lights.push_back({back,accent*1.63f,3.8f,{},0,{},false});
     }
+
+
     for (const Ruin::Item &t : ru.goods(q, br)) {
       m.X = mTrans({t.c.x, y0, t.c.z}) * mQuat(qmul(qbasis({ru.u.x, 0, ru.u.y}, {0, 1, 0}), qaxis({0, 1, 0}, t.turn * PI / 2)));
       Rng g(ru.mark(q) + t.kind * 3 + 1);
-      Ruin::draw(m, t.kind, g);
+      Ruin::draw(m,t.kind,g,ward,true,shop);
     }
     m.X = mat4();
   }
@@ -36505,14 +36862,14 @@ struct Wrecker {
         m.X = mTrans(b.c + U * (x + g * .5f) + vec3{0, y, 0}) * mQuat(qmul(qbasis(U, {0, 1, 0}), qaxis({1, 0, 0}, r.r(-.05f, .16f))));
         m.st = S(vec3{.55f, .52f, .48f} * r.r(.5f, .85f), M_STONE, .95f, 0, .4f);
         m.bbox({-g * .5f, -Ruin::DECK, -Ruin::WALL - .75f}, {g * .5f, -.045f, z});
-        m.st = S(vec3{.48f, .33f, .19f} * r.r(.6f, 1.f), M_WOOD, .7f);
+        m.st=S(0x313d4c,M_STEEL,.46f,0,.44f);
         m.bbox({-g * .48f, -.045f, -Ruin::WALL - .75f}, {g * .48f, .014f, z + r.r(-.12f, .16f)});
         if (r.chance(.6f)) {
           m.st = S(0x5c3a26, M_METAL, .8f, 0, .35f);
           m.tube({{0, -.15f, z - .1f}, {r.r(-.05f, .05f), -.16f, z + r.r(.1f, .3f)}, {r.r(-.1f, .1f), r.r(-.5f, -.2f), z + r.r(.25f, .5f)}}, .010f, 5);
         }
         if (r.chance(.4f)) {
-          m.st = S(vec3{.38f, .26f, .16f} * r.r(.6f, 1.f), M_WOOD, .85f);
+          m.st=S(0x353b47,M_STEEL,.56f,0,.44f);
           m.bbox({-.045f, -Ruin::DECK - .17f, -Ruin::WALL - .8f}, {.045f, -Ruin::DECK, z + r.r(-.3f, .2f)});
         }
         m.X = keep;
@@ -36525,15 +36882,21 @@ struct Wrecker {
     ru.lay(sk, br[0].n, br[0].seed);
     for (const Breach &b : br) ru.hit(b);
     for (const Breach &b : br) {
-      Cutter c(b, b.in ? .45f : b.level() ? .5f : 1.25f, b.in ? .45f : b.level() ? 1.2f : 2.1f);
+      Cutter c(b, b.in ? .45f : b.level() ? .5f : 1.25f, b.in ? .45f : b.level() ? 1.2f : 4.15f);
       c.run(k.mesh);
       c.run(k.glass, true);
+      if(!b.in && b.kind==HK_BLAST){
+        k.lights.erase(std::remove_if(k.lights.begin(),k.lights.end(),[&](const Light &l){
+          vec3 a=c.to(l.p);
+          return a.z>-.95f && a.z<4.2f && a.x*a.x+a.y*a.y<(b.r+.58f)*(b.r+.58f);
+        }),k.lights.end());
+      }
     }
     Kit in;
     for (const Ruin::Room &q : ru.rooms()) {
       room(in, q);
       MB m(&in.mesh);
-      m.st = S(0xa89a84, M_STONE, .95f, 0, .3f);
+      m.st = S(0x434a55,M_CONCRETE,.92f,0,.3f);
       for (size_t e = 0; e < q.p.size(); e++) {  // the plaster and laths between two rooms, seen where the front has come off
         const vec2 A = q.p[e], B = q.p[(e + 1) % q.p.size()], d = norm(B - A), n{d.y, -d.x}, c = (A + B) * .5f;
         int o = 0;
@@ -36567,7 +36930,7 @@ struct Wrecker {
   // The same from afar: the hole and a dark place behind it.
   void openFar() {
     for (const Breach &b : br) {
-      Cutter(b, 1.25f, 1.2f).run(k.mesh);
+      Cutter(b, 1.25f, b.in||b.level()?1.2f:4.15f).run(k.mesh);
       if (b.in || b.level()) continue;
       MB m(&k.mesh);
       vec2 h[RAYS];
@@ -36606,7 +36969,7 @@ struct Wreckage {
     half = 1e9f;
     for (size_t e = 0; e < p.size(); e++) half = std::min(half, -off((int)e, mid));
     half = std::max(1.f, half);
-    top = clampf(.55f + .075f * (H - base), 1.f, 2.7f);
+    top=clampf(.55f+.119f*(H-base),1.1f,std::min(5.2f,1.3f+half*.27f));
   }
   vec2 dir(int e) const { return norm(p[(e + 1) % p.size()] - p[e]); }
   float off(int e, vec2 q) const {
@@ -36635,7 +36998,7 @@ struct Wreckage {
   }
   float hill(vec2 q) const {
     const float d = inset(q), n = .5f + .5f * sinf(q.x * 1.9f + seed % 7) * cosf(q.y * 1.7f + seed % 11);
-    return base + .03f + top * smooth(-.2f, half * .95f, d) * (.80f + .34f * n) + .16f * n * sat(d);
+    return base + .03f + top * smooth(-.2f, half * .95f, d) * (.89f + .19f * n) + .16f * n * sat(d);
   }
   std::vector<Solid> solids() const {
     std::vector<Solid> o;
@@ -36716,7 +37079,7 @@ struct Wreckage {
   void draw(Mesh &o) const {
     MB m(&o);
     Rng r(seed + 40);
-    const vec3 brick = lerpM(col, vec3{.46f, .24f, .17f}, .55f);
+    const vec3 brick = lerpM(col,vec3{.27f,.30f,.35f},.66f);
     for (int e = 0; e < (int)p.size(); e++) {  // the inside and the broken top of the walls
       const std::vector<float> h = teeth(e);
       const vec2 A = p[e], d = dir(e), n{d.y, -d.x};
@@ -36768,11 +37131,11 @@ struct Wreckage {
         m.tri(k, k + R + 2, k + R + 1);
       }
     Breach b;
-    b.col = col;
-    b.seed = seed;
+    b.col=col;b.mat=M_CONCRETE;b.c={mid.x,base,mid.y};
+    b.seed=seed;
     vec2 lo{1e9f, 1e9f}, hi{-1e9f, -1e9f};
     for (vec2 q : p) lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)}, hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)};
-    const int n = (int)clampf(fabsf(polyArea(p)) * 1.5f, 140, 420);
+    const int n=(int)clampf(fabsf(polyArea(p))*.67f,140,960);
     for (int i = 0; i < n; i++) {
       const vec2 q{r.r(lo.x - 2.4f, hi.x + 2.4f), r.r(lo.y - 2.4f, hi.y + 2.4f)};
       const float d = inset(q);
@@ -36794,7 +37157,7 @@ struct Wreckage {
         const vec3 h{r.r(.7f, 1.7f), .10f, r.r(.6f, 1.2f)};
         m.st = S(vec3{.60f, .58f, .54f} * r.r(.6f, .95f), M_STONE, .95f, 0, .4f);
         Wrecker::clod(m, h, .3f, r);
-        m.st = S(vec3{.50f, .34f, .20f} * r.r(.6f, 1.f), M_WOOD, .7f);
+        m.st=S(0x303743,M_STEEL,.53f,0,.42f);
         m.box({0, h.y + .012f, 0}, {h.x * .62f, .016f, h.z * .62f}, 4);
         for (int k = 0; k < 4; k++) {
           m.st = S(0x5c3a26, M_METAL, .8f, 0, .35f);
@@ -36802,6 +37165,17 @@ struct Wreckage {
           m.tube({{h.x * .7f, 0, z}, {h.x * 1.15f, r.r(0, .15f), z}, {h.x * 1.35f, r.r(.1f, .55f), z + r.r(-.2f, .2f)}}, .012f, 4);
         }
       }
+    // Torn curtain panels and their blackened steel window frames.
+    for(int i=0;i<2+n/53;++i)if(lie(.075f,.57f)){
+      float a=r.r(.65f,1.78f),b=r.r(.38f,.94f);
+      m.st=S(0x282b30,M_STEEL,.41f,0,.68f);
+      for(float k:{-1.f,1.f})m.box({0,.07f,k*b},{a,.047f,.043f});
+      for(float k:{-1.f,0.f,1.f})m.box({a*k,.07f,0},{.035f,.055f,b+.04f});
+      m.st=S(r.chance(.62f)?0x324650:0x454954,M_METAL,.24f,0,.73f);
+      m.box({-.5f*a,.065f,0},{a*.48f,.012f,b*.96f});
+      m.st=S(0x756455,M_METAL,.56f,0,.54f);
+      m.tube({{a,.093f,-b},{a+.22f,.16f,-b},{a+.40f,.32f,-b+.08f}},.023f,5);
+    }
     for (int i = 0; i < 4 + n / 90; i++)  // beams
       if (lie(.25f, .7f)) {
         const float L = r.r(1.4f, 2.8f);
@@ -36813,7 +37187,7 @@ struct Wreckage {
     for (int i = 0; i < 7; i++)  // and what people had in there
       if (lie(-.18f, .9f)) {
         static const int k[] = {Ruin::IT_SOFA, Ruin::IT_FRIDGE, Ruin::IT_TUB, Ruin::IT_TV, Ruin::IT_TOILET, Ruin::IT_BED, Ruin::IT_STOVE, Ruin::IT_CHAIR, Ruin::IT_WARDROBE};
-        Ruin::draw(m, k[(i + seed) % 9], r);
+        Ruin::draw(m,k[(i+seed)%9],r,districtAt(b.c),false);
       }
     m.X = mat4();
   }
@@ -36862,94 +37236,97 @@ struct Slab {
 };
 // Breaks the triangles of a house into slabs of a few metres. m: only those, with the holes already in them.
 static void shatter(const Wreckage &w, const Mesh &m, vec3 from, std::vector<Slab> &out) {
-  const float round = [&] {
-    float a = 0;
-    for (size_t e = 0; e < w.p.size(); e++) a += len(w.p[(e + 1) % w.p.size()] - w.p[e]);
-    return a;
-  }();
-  const float cell = std::max(2.6f, sqrtf(round * w.H / 84));
-  std::map<int, Mesh> bin;
-  for (size_t k = 0; k + 2 < m.i.size(); k += 3) {
-    const Vtx &A = m.v[m.i[k]], &B = m.v[m.i[k + 1]], &C = m.v[m.i[k + 2]];
-    const vec3 c = (A.p + B.p + C.p) / 3;
-    const int e = w.wall(c);
-    if (famOf(A.m[0]) == FM_GROUND || c.y < w.base + .3f) continue;
-    if (c.y > w.H + 9) continue;
-    if (w.off(e, {c.x, c.z}) < -.9f) {  // the roof and what stands on it
-      const int a = (int)floorf(c.x / cell), b = (int)floorf(c.z / cell);
-      Cutter::Frag f = w.frag(m, (uint32_t)k, e);
-      const float area = len(cross(B.p - A.p, C.p - A.p));
-      if (area > cell * cell) continue;  // too big to come down in one: the dust hides it
-      Cutter::put(bin[1000000 + (a & 255) * 256 + (b & 255)], f);
-      continue;
-    }
-    const Cutter::Frag f = w.frag(m, (uint32_t)k, e);
-    float y0 = 1e9f, y1 = -1e9f;
-    for (int i = 0; i < 3; i++) y0 = std::min(y0, f.q[i].y), y1 = std::max(y1, f.q[i].y);
-    for (int j = std::max(0, (int)floorf(y0 / cell)); j <= (int)floorf(y1 / cell); j++) {
-      Cutter::Frag a, b;
-      Cutter::split(f, {0, 1, 0}, j * cell, &a, nullptr);
-      Cutter::split(a, {0, 1, 0}, (j + 1) * cell, nullptr, &b);
-      if (b.n < 3) continue;
-      const float sh = j & 1 ? cell * .5f : 0;  // laid like bricks
-      float s0 = 1e9f, s1 = -1e9f;
-      for (int i = 0; i < b.n; i++) s0 = std::min(s0, b.q[i].x + sh), s1 = std::max(s1, b.q[i].x + sh);
-      for (int i = (int)floorf(s0 / cell); i <= (int)floorf(s1 / cell); i++) {
-        Cutter::Frag p, q;
-        Cutter::split(b, {1, 0, 0}, i * cell - sh, &p, nullptr);
-        Cutter::split(p, {1, 0, 0}, (i + 1) * cell - sh, nullptr, &q);
-        if (q.n > 2) Cutter::put(bin[e * 65536 + (j & 255) * 256 + (i & 255)], q);
-      }
-    }
+  if(m.i.empty())return;
+  vec3 low{1e9f,1e9f,1e9f},high{-1e9f,-1e9f,-1e9f};
+  for(auto idx:m.i){
+    vec3 p=m.v[idx].p;
+    low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
+    high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
   }
-  Rng r(w.seed + 71);
-  for (auto &it : bin) {
-    Mesh &b = it.second;
-    if (b.i.empty() || out.size() >= 130) continue;
-    vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
-    for (const Vtx &v : b.v) {
-      lo = {std::min(lo.x, v.p.x), std::min(lo.y, v.p.y), std::min(lo.z, v.p.z)};
-      hi = {std::max(hi.x, v.p.x), std::max(hi.y, v.p.y), std::max(hi.z, v.p.z)};
+  const vec3 span=high-low;
+  int ny=Kit::clampi((int)roundf(.70f*sqrtf(span.y)),2,11);
+  int cap=128/ny;
+  int nx=Kit::clampi((int)roundf(sqrtf(cap*span.x/std::max(span.z,1.f))),2,cap/2);
+  nx=std::min(nx,std::max(2,(int)(span.x/2.5f)));
+  int nz=std::min(cap/nx,std::max(2,(int)(span.z/2.5f)));
+  std::vector<Mesh> bin(nx*ny*nz);
+  // Lower panels fracture more finely. Stagger the seams between floors.
+  auto row=[&](int i){float t=float(i)/ny;return low.y+span.y*(.55f*t+.45f*t*t);};
+  auto slice=[&](auto &self,const Cutter::Frag &f,int axis,int first,int end,int rowID,int cell)->void{
+    if(f.n<3)return;
+    if(first+1==end){
+      if(axis==0)self(self,f,1,0,nx,first,first*nx*nz);
+      else if(axis==1)self(self,f,2,0,nz,rowID,cell+first*nz);
+      else Cutter::put(bin[cell+first],f);
+      return;
+    }
+    int pivot=(first+end)/2;
+    float shift=rowID%2?.17f:-.17f;
+    float at=axis==0?row(pivot):axis==1?low.x+span.x*(pivot+shift)/nx:low.z+span.z*(pivot-shift)/nz;
+    vec3 n=axis==0?vec3{0,1,0}:axis==1?vec3{1,0,0}:vec3{0,0,1};
+    bool below=false,above=false;
+    for(int k=0;k<f.n;k++){
+      float d=dot(f.q[k],n)-at;
+      below|=d<0; above|=d>0;
+    }
+    if(!above)self(self,f,axis,first,pivot,rowID,cell);
+    else if(!below)self(self,f,axis,pivot,end,rowID,cell);
+    else {
+      Cutter::Frag plus,minus;
+      Cutter::split(f,n,at,&plus,&minus);
+      self(self,minus,axis,first,pivot,rowID,cell);
+      self(self,plus,axis,pivot,end,rowID,cell);
+    }
+  };
+  for(size_t k=0;k+2<m.i.size();k+=3){
+    Cutter::Frag f; f.n=3;
+    for(int i=0;i<3;i++){
+      Vtx &v=f.v[i]=m.v[m.i[k+i]];
+      f.q[i]=v.p;
+      v.m[2]=0;
+      if(v.m[0]==M_GLOW || v.m[0]==M_WINDOW)v.m[0]=M_METAL;
+    }
+    if(famOf(f.v[0].m[0])==FM_GROUND || std::max({f.q[0].y,f.q[1].y,f.q[2].y})<=w.base+.18f)continue;
+    slice(slice,f,0,0,ny,0,0);
+  }
+  Rng r(w.seed+71);
+  for(auto &b:bin){
+    if(b.i.empty())continue;
+    vec3 lo{1e9f,1e9f,1e9f},hi{-1e9f,-1e9f,-1e9f};
+    for(auto &v:b.v){
+      lo={std::min(lo.x,v.p.x),std::min(lo.y,v.p.y),std::min(lo.z,v.p.z)};
+      hi={std::max(hi.x,v.p.x),std::max(hi.y,v.p.y),std::max(hi.z,v.p.z)};
     }
     Slab s;
-    s.c = (lo + hi) * .5f;
-    s.half = (hi - lo) * .5f;
-    s.half.y = std::max(s.half.y, .12f);
-    s.col = w.col;
-    if (it.first < 1000000) {  // a wall has a back to it
-      const int e = it.first / 65536;
-      const vec2 d = w.dir(e), n{d.y, -d.x}, a{s.c.x, s.c.z};
-      s.yaw = atan2f(d.y, d.x);
-      float x0 = 1e9f, x1 = -1e9f;
-      s.half.x = 0;
-      for (const Vtx &v : b.v) s.half.x = std::max(s.half.x, fabsf(dot(vec2{v.p.x, v.p.z} - a, d)));
-      s.half.z = .22f;
-      for (const Vtx &v : b.v)
-        if (fabsf(w.off(e, {v.p.x, v.p.z})) < .3f) {
-          const float x = dot(vec2{v.p.x, v.p.z} - a, d);
-          x0 = std::min(x0, x), x1 = std::max(x1, x);
-        }
-      if (x1 > x0) {
-        MB q(&b);
-        const vec2 o = a - n * (w.off(e, a) + .16f);
-        q.X = mTrans({o.x, s.c.y, o.y}) * mYaw(atan2f(d.y, d.x));
-        q.st = S(lerpM(w.col, vec3{.46f, .24f, .17f}, .5f) * .7f, M_BRICK, .95f, 0, .5f);
-        const float t = (hi.y - lo.y) * .5f;
-        for (int k = 0; k < 5; k++) {
-          const float g = r.r(.86f, 1.04f), u = lerpM(x0, x1, k / 5.f), v = lerpM(x0, x1, (k + 1) / 5.f);
-          q.bbox({u, -t * g, -.13f}, {v, t * r.r(.86f, 1.04f), .13f});
-        }
+    s.c=(lo+hi)*.5f;
+    s.col=w.col;
+    vec3 ext=(hi-lo)*.5f;
+    // Thin glass curtain walls have a torn backing of concrete and steel.
+    if(ext.y>.48f && std::min(ext.x,ext.z)<1.9f && std::max(ext.x,ext.z)>.65f){
+      MB rib(&b);
+      vec3 n=ext.z<ext.x?vec3{0,0,s.c.z>w.mid.y?1.f:-1.f}:vec3{s.c.x>w.mid.x?1.f:-1.f,0,0};
+      vec3 t{n.z,0,-n.x};
+      float len=std::max(ext.z,ext.x),depth=std::min(ext.x,ext.z);
+      rib.X=mTrans(s.c-n*(depth+.10f))*mYaw(atan2f(t.z,t.x));
+      for(int strip=0;strip<4;++strip){
+        float u=len*(-1.f+.5f*strip);
+        rib.st=S(lerpM(w.col,vec3{.37f,.36f,.34f},.78f)*r.r(.66f,.96f),M_CONCRETE,.93f);
+        rib.bbox({u,-ext.y*r.r(.82f,1.f),-.11f},{u+len*.5f,ext.y*r.r(.82f,1.f),.11f});
       }
     }
+    // A broad roof bay can be tens of metres across. Bound the collision
+    // proxy to keep fragments from launching traffic beyond the site.
+    s.half={clampf(ext.x,.15f,6.f),clampf(ext.y,.14f,7.f),clampf(ext.z,.15f,6.f)};
     for (Vtx &v : b.v) v.p -= s.c;
     const float h = s.c.y - w.base;
     const vec2 o = vec2{s.c.x, s.c.z} - w.mid;
     const vec3 out_ = norm(vec3{o.x, 0, o.y});
     const float side = len(flat(s.c - from));  // it gives way where it was hit
-    s.wait = .10f + .030f * side + .045f * h + r.r(0, .22f);
-    s.v = out_ * (r.r(-.3f, .55f) + .035f * h * r.r(-.4f, 1.f)) + r.dir() * .3f;
-    s.ax = norm(cross(vec3{0, 1, 0}, out_) + r.dir() * .5f);
-    s.spin = r.r(.15f, .95f) * (r.chance(.3f) ? -1 : 1);
+    s.wait=.06f+std::min(1.45f,.023f*side)+.18f*sqrtf(std::max(0.f,h))+r.r(0,.23f);
+    float size=std::max({s.half.x,s.half.y,s.half.z});
+    s.v=out_*r.r(-.9f,.46f)+r.dir()*.35f;
+    s.ax=norm(cross(vec3{0,1,0},out_)+r.dir()*.55f);
+    s.spin=r.r(.22f,.95f)*(r.chance(.3f)?-1:1)*std::min(1.f,2.4f/size);
     s.land = w.base + .2f + r.r(0, w.top * .8f);
     s.lie = 5.5f + r.r(0, 2.5f);
     s.m = cook(b, 0);
@@ -36982,12 +37359,23 @@ static void ravage(Kit &k, const std::vector<Breach> &all, bool far, const Doom 
     const Wreckage w(q, d.second->seed, d.second->col);
     Mesh left;
     w.stump(k.mesh, q.i0, q.i1, left);
+    for(Vtx &v:left.v){
+      v.m[2]=0;
+      if(v.m[0]==M_GLOW || v.m[0]==M_WINDOW)v.m[0]=M_METAL;
+    }
     if (slabs && doom && doom->b.seed == d.second->seed && doom->b.src == d.second->src) {
       Mesh m;
-      m.v = k.mesh.v;
-      m.i.assign(k.mesh.i.begin() + q.i0, k.mesh.i.begin() + q.i1);
+      // A dense tile can contain a dozen towers. Copy only this one.
+      auto first=k.mesh.i.begin()+q.i0,last=k.mesh.i.begin()+q.i1;
+      if(first!=last){
+        auto bounds=std::minmax_element(first,last);
+        const uint32_t start=*bounds.first;
+        m.v.assign(k.mesh.v.begin()+start,k.mesh.v.begin()+*bounds.second+1);
+        m.i.assign(first,last);
+        for(auto &idx:m.i)idx-=start;
+      }
       for (const Breach &h : doom->holes)
-        if (!h.level() && !h.in) Cutter(h, 1.25f, 2.1f).run(m);
+        if (!h.level() && !h.in) Cutter(h, 1.25f, 4.15f).run(m);
       shatter(w, m, doom->from, *slabs);
     }
     k.mesh.i.erase(k.mesh.i.begin() + q.i0, k.mesh.i.begin() + q.i1);
@@ -37003,9 +37391,10 @@ static void ravage(Kit &k, const std::vector<Breach> &all, bool far, const Doom 
       left = o;
     }
     Wrecker::add(k.mesh, left);
-    auto gone = [&](vec3 p) { return p.y > CURB + 1.5f && w.inset({p.x, p.z}) > -2.2f; };
-    k.lights.erase(std::remove_if(k.lights.begin(), k.lights.end(), [&](const Light &l) { return gone(l.p); }), k.lights.end());
-    k.emit.erase(std::remove_if(k.emit.begin(), k.emit.end(), [&](const Emitter &e) { return e.kind != 6 && gone(e.p); }), k.emit.end());
+    if(q.light0<q.light1 && q.light1<=k.lights.size())
+      k.lights.erase(k.lights.begin()+q.light0,k.lights.begin()+q.light1);
+    if(q.emit0<q.emit1 && q.emit1<=k.emit.size())
+      k.emit.erase(k.emit.begin()+q.emit0,k.emit.begin()+q.emit1);
   }
   std::vector<int> seen;
   for (const Breach &b : all) {
@@ -37075,11 +37464,283 @@ struct Rind {
     return f;
   }
 };
+// The coarse height probes, tyre contacts, and drawable floor share this one
+// profile. Store impacts in world space so streaming a district cannot heal it.
+struct StreetScar {
+  vec3 p;
+  float r,t;
+  uint32_t seed;
+  bool shot() const { return r<.46f; }
+  float reach() const { return 1.53f*r; }
+  float shape(float x,float z) const {
+    float u=(x-p.x)/r,v=(z-p.z)/r;
+    float d=u*u+v*v;
+    if(d>1.54f)return 0;
+    // Lobed perimeters and fractured aggregate. The rim comes up outside
+    // the depression. A second blast cannot leave a ridge across a deeper one.
+    float a=(seed&127)*.049f;
+    float wave=.052f*sinf(9*u+3*v+a)+.041f*sinf(4*u-8*v+a*2)+.034f*cosf(15*u+12*v+a*3);
+    float q=sqrtf(d)*(1.f+wave);
+    float grit=cosf(17*u+13*v+a)*sinf(25*v-5*u-a);
+    float depth=shot()?std::min(.062f,r*.265f):std::min(.184f,r*.09f);
+    float bowl=(1-smooth(.10f,.85f,q))*.61f+(1-smooth(.54f,.80f,q))*.39f;
+    float rim=smooth(.63f,.82f,q)*(1-smooth(.82f,1.065f,q));
+    return depth*(rim*(.17f+.096f*grit)-bowl*(.98f+.045f*grit));
+  }
+};
+static constexpr int STREET_CAP=64;
+static std::vector<StreetScar> gStreetScars;
+static std::array<uint64_t,128*96> streetIndex{};
+static uint32_t streetRevision=1;
+static inline int streetIX(float x){return (int)clampf((x+2048.f)/32,0,127);}
+static inline int streetIZ(float z){return (int)clampf((z+1536.f)/32,0,95);}
+static void indexStreetScars(){
+  streetIndex.fill(0);
+  for(size_t i=0;i<gStreetScars.size();i++){
+    const auto &h=gStreetScars[i];
+    for(int z=streetIZ(h.p.z-h.reach());z<=streetIZ(h.p.z+h.reach());++z)
+      for(int x=streetIX(h.p.x-h.reach());x<=streetIX(h.p.x+h.reach());++x)
+        streetIndex[z*128+x]|=1ull<<i;
+  }
+  ++streetRevision;
+}
+static void resetStreetScars(std::vector<StreetScar> v){
+  if(v.size()>STREET_CAP)v.resize(STREET_CAP);
+  gStreetScars=std::move(v);
+  indexStreetScars();
+}
+static inline float streetBend(float x,float z){
+  if(gStreetScars.empty()) return 0;
+  uint64_t bits=streetIndex[streetIZ(z)*128+streetIX(x)];
+  float y=0;
+  for(;bits;bits&=bits-1){
+    const auto &h=gStreetScars[__builtin_ctzll(bits)];
+    if(gTime<h.t||fabsf(x-h.p.x)>h.reach()||fabsf(z-h.p.z)>h.reach())continue;
+    float k=h.shape(x,z);
+    if(k<0? k<y : (y>=0&&k>y))y=k;
+  }
+  return y;
+}
+
+// Keep a small, independent copy of the ground, its kerbs and paint. A
+// burst only recooks this layer, never the buildings or surrounding blocks.
+struct StreetBed {
+  using Tri=std::array<Vtx,3>;
+  struct Batch {
+    std::vector<Tri> tri;
+    float x0=1e6f,x1=-1e6f,z0=1e6f,z1=-1e6f;
+    void add(const Vtx &v){
+      x0=std::min(x0,v.p.x); x1=std::max(x1,v.p.x);
+      z0=std::min(z0,v.p.z); z1=std::max(z1,v.p.z);
+    }
+  } src,pending;
+  GpuMesh gpu;
+  Rind skin;
+  uint64_t last=0;
+  bool dirty=true;
+  // Only the tile worker writes pending. It is handed off with skinN.
+  void separate(Mesh &m){
+    pending=Batch{};
+    size_t kept=0;
+    for(size_t k=0;k+2<m.i.size();k+=3){
+      const Vtx &a=m.v[m.i[k]],&b=m.v[m.i[k+1]],&c=m.v[m.i[k+2]];
+      uint8_t mat=a.m[0];
+      if((famOf(mat)==FM_GROUND || mat==M_STONE || mat==M_GRASS) &&
+         std::min({a.p.y,b.p.y,c.p.y})>=-.022f &&
+         std::max({a.p.y,b.p.y,c.p.y})<=.18f){
+        pending.add(a);pending.add(b);pending.add(c);
+        pending.tri.push_back(dot(cross(b.p-a.p,c.p-a.p),a.n+b.n+c.n)<0?Tri{a,c,b}:Tri{a,b,c});
+      }else{
+        for(int j=0;j<3;j++)m.i[kept++]=m.i[k+j];
+      }
+    }
+    m.i.resize(kept);
+  }
+  void take(){
+    src=std::move(pending);
+    dirty=true;
+    skin=Rind{};
+  }
+  void clear(){
+    gpu.free();skin=Rind{};src=Batch{};pending=Batch{};dirty=true;
+  }
+  struct Face {
+    Vtx v[10];
+    int n=0;
+    void add(const Vtx &a){
+      if(n<10)v[n++]=a;
+    }
+  };
+  static Vtx interpolate(const Vtx &a,const Vtx &b,float f){
+    auto v=a;
+    v.p=lerpM(a.p,b.p,f);
+    v.n=lerpM(a.n,b.n,f);
+    v.uv=a.uv+(b.uv-a.uv)*f;
+    for(int i=0;i<3;i++)v.c[i]=uint8_t(lerpM(a.c[i],b.c[i],f)+.5f);
+    return v;
+  }
+  static void shard(Mesh &m,vec3 p,float w,uint32_t seed,bool concrete){
+    Rng s(seed);
+    const float spin=s.r(0,TAU);
+    // Chipped flakes of the top course. Dark sides, a narrow exposed
+    // aggregate bevel, and a planar face canted towards one raised edge.
+    float width=s.r(.41f,.84f),tilt=s.chance(.18f)?s.r(.22f,.53f):s.r(-.08f,.13f);
+    vec3 a{cosf(spin)*w,0,sinf(spin)*w},b{-a.z*width,0,a.x*width};
+    int sides=4+s.i(4);
+    float lift=w*(s.r(.095f,.225f)+.52f*fabsf(tilt));
+    vec3 top[7],lip[7],foot[7],root[7];
+    for(int i=0;i<sides;i++){
+      float t=TAU*(i+s.r(-.17f,.17f))/sides;
+      float u=cosf(t)*s.r(.71f,1.34f),v=sinf(t)*s.r(.66f,1.24f);
+      vec3 e=a*u-b*v;
+      float k=s.r(.83f,.97f);
+      top[i]=p+e*k+vec3{0,lift+tilt*w*u*k,0};
+      lip[i]=p+e+vec3{0,lift+w*(tilt*u-s.r(.035f,.12f)),0};
+      foot[i]=p+e*s.r(.90f,1.04f)+vec3{0,w*.036f,0};
+      root[i]=p+e*1.14f-vec3{0,w*.14f,0};
+    }
+    MB mb(&m);
+    vec3 col=(concrete?rgb(0x99938c):rgb(0x585457))*s.r(.71f,1.20f);
+    auto face=[&](vec3 u,vec3 v,vec3 t,float light){
+      vec3 n=norm(cross(v-u,t-u));
+      mb.st=S(col*light,M_STONE,.85f);
+      auto k=mb.vert(u,n,{0,0});mb.vert(v,n,{w,0});mb.vert(t,n,{0,w});
+      mb.tri(k,k+1,k+2);
+    };
+    for(int i=1;i+1<sides;++i)face(top[0],top[i],top[i+1],1.f);
+    for(int i=0;i<sides;i++){
+      int j=(i+1)%sides;
+      float edge=s.r(1.05f,1.36f);
+      face(top[i],lip[i],lip[j],edge);face(top[i],lip[j],top[j],edge);
+      face(lip[i],foot[i],foot[j],.62f);face(lip[i],foot[j],lip[j],.65f);
+      face(foot[i],root[i],root[j],.24f);face(foot[i],root[j],foot[j],.26f);
+    }
+  }
+  // Recursively cut only cells touched by a blast. World-aligned binary
+  // planes give both triangles on a common edge the very same split points,
+  // including when the ground and its zebra stripes belong to different tiles.
+  static int span(float lo,float hi,float inv){
+    return (int)ceilf(hi*inv)-(int)floorf(lo*inv);
+  }
+  static float plane(float lo,float hi,float inv){
+    while(span(lo,hi,inv*.5f)>1 && inv>.002f) inv*=.5f;
+    return (floorf(lo*inv)+1.f)/inv;
+  }
+  static void clip(Mesh &m,const Face &f,uint64_t hits,int depth=0){
+    if(f.n<3)return;
+    float a=f.v[0].p.x,b=a,c=f.v[0].p.z,d=c;
+    for(int i=1;i<f.n;i++){
+      vec3 p=f.v[i].p;
+      a=std::min(a,p.x);b=std::max(b,p.x);c=std::min(c,p.z);d=std::max(d,p.z);
+    }
+    uint64_t local=0;
+    float nearD=1e9f,inv=0;
+    const StreetScar *focus=nullptr;
+    for(;hits;hits&=hits-1){
+      int idx=__builtin_ctzll(hits);
+      const auto &h=gStreetScars[idx];
+      const float x=h.p.x,z=h.p.z,r=h.reach();
+      float u=x-clampf(x,a,b),v=z-clampf(z,c,d);
+      if(u*u+v*v>r*r)continue;
+      local|=1ull<<idx;
+      inv=std::max(inv,h.shot()?(h.r<.21f?32.f:16.f):(h.r<1.6f?8.f:4.f));
+      u=((a+b)*.5f-x)/h.r; v=((c+d)*.5f-z)/h.r;
+      if(u*u+v*v<nearD)focus=&h,nearD=u*u+v*v;
+    }
+    if(local && depth<40){
+      int nx=span(a,b,inv),nz=span(c,d,inv);
+      if(nx>1||nz>1){
+        bool splitX=nx>=nz;
+        float mid=splitX?plane(a,b,inv):plane(c,d,inv);
+        auto off=[&](const Vtx &w){return (splitX?w.p.x:w.p.z)-mid;};
+        Face l,r;
+        for(int i=0;i<f.n;i++){
+          auto &u=f.v[i];auto &v=f.v[(i+1)%f.n];
+          float p=off(u),q=off(v);
+          if(p<=0)l.add(u);
+          if(p>=0)r.add(u);
+          if((p<0&&q>0)||(p>0&&q<0)){
+            Vtx vtx=p<0?interpolate(u,v,p/(p-q)):interpolate(v,u,q/(q-p));
+            if(splitX)vtx.p.x=mid;else vtx.p.z=mid;
+            l.add(vtx);r.add(vtx);
+          }
+        }
+        clip(m,l,local,depth+1);
+        clip(m,r,local,depth+1);
+        return;
+      }
+    }
+    uint32_t start=(uint32_t)m.v.size();
+    for(int i=0;i<f.n;i++){
+      Vtx v=f.v[i];
+      if(focus){
+        const auto &h=*focus;
+        float x=v.p.x,z=v.p.z;
+        float bend=streetBend(x,z);
+        v.p.y+=bend;
+        if(famOf(v.m[0])==FM_GROUND){
+          v.uv={(x-h.p.x)/h.r,(z-h.p.z)/h.r};
+          v.m[3]=h.shot()?252:253;
+        }else{
+          float k=.32f+.68f*smooth(.20f,1.26f,len(vec2{x-h.p.x,z-h.p.z})/h.r);
+          for(int j=0;j<3;j++)v.c[j]=(uint8_t)(v.c[j]*k);
+        }
+      }
+      m.v.push_back(v);
+    }
+    vec3 N{};
+    for(int j=1;j+1<f.n;j++){
+      vec3 n=cross(m.v[start+j].p-m.v[start].p,m.v[start+j+1].p-m.v[start].p);
+      if(dot(n,n)<1e-16f)continue;
+      N+=n;
+      m.i.push_back(start);m.i.push_back(start+j);m.i.push_back(start+j+1);
+    }
+    if(!focus||dot(N,N)<1e-16f)return;
+    N=norm(N);
+    for(int i=0;i<f.n;i++)m.v[start+i].n=norm(m.v[start+i].n*.20f+N*.80f);
+    if(N.y<.56f||nearD<.23f||nearD>1.38f||f.v[0].m[0]==M_PAINT)return;
+    vec3 hub{};
+    for(int i=0;i<f.n;i++)hub+=m.v[start+i].p;
+    hub*=1.f/f.n;
+    uint32_t hash=focus->seed^((uint32_t)(int)floorf(hub.x*117)*2654435761u)^((uint32_t)(int)floorf(hub.z*117)*2246822519u);
+    Rng s(hash);
+    if(s.chance(focus->shot()?.107f:.205f))
+      shard(m,hub,std::min(.165f,1.f/inv)*s.r(.29f,1.15f),hash,f.v[0].m[0]!=M_ASPHALT);
+  }
+  bool refresh(){
+    uint64_t active=0,stamp=0;
+    for(size_t i=0;i<gStreetScars.size();++i){
+      const auto &h=gStreetScars[i];
+      float r=h.reach();
+      if(gTime<h.t || h.p.x+r<src.x0 || h.p.x-r>src.x1 || h.p.z+r<src.z0 || h.p.z-r>src.z1)continue;
+      active|=1ull<<i;
+      stamp=(stamp^(uint64_t(h.seed)+1))*1099511628211ull;
+    }
+    if(!dirty && stamp==last)return false;
+    last=stamp;dirty=false;
+    skin=Rind{};
+    if(src.tri.empty()){gpu.free();return true;}
+    Mesh m;
+    m.v.reserve(src.tri.size()*3);m.i.reserve(src.tri.size()*3);
+    for(auto &t:src.tri){
+      Face f;
+      for(const auto &v:t)f.add(v);
+      clip(m,f,active);
+    }
+    Cooked out=cook(m,16,false);
+    gpu.commit(out);
+    skin.take(out,0);
+    return true;
+  }
+};
 struct Touch {
   vec3 p, n, col{.6f, .57f, .52f};
   uint8_t mat = M_STONE;
 };  // what a bullet, a blade or a rocket has run into
 struct Tile {
+  std::vector<FixtureScar> streetScars,streetWear;
+  std::set<int> lostProps;
+  std::map<int,vec3> streetMute;
   enum State { EMPTY, QUEUED, BUILT, LIVE };
   int id = 0;
   TileKind kind = TK_BLOCK;
@@ -37121,6 +37782,7 @@ struct Tile {
   float since = -9, due = -9;  // since: the first blow the near picture does not show; due: not to be shown before
   Cooked cf;
   Rind skin, skinN;
+  StreetBed bed;
   std::vector<Kit::Part> parts;
   std::vector<Doom> doom;  // at most one: the house that is coming down
   std::vector<Slab> slabs;
@@ -37266,17 +37928,25 @@ struct World {
   // The highest surface at (x, z) that is not above yMax; the land itself when nothing stands there.
   Ground ground(float x, float z, float yMax) const {
     Ground g{terrainY(x, z), terrainN(x, z), inPark(x, z) ? Kit::parkSurf(x, z) : terrainFlat(x, z) ? SF_ASPHALT : SF_DIRT, -1};
+    const float bend=streetBend(x,z);
+    if(g.y==0) g.y+=bend;
     for (int i : cell[cz(z) * GX + cx(x)]) {
       const Solid &s = sol[i];
       float u, v;
       if (!s.local(x, z, u, v)) continue;
       float sl, y = s.top(u, &sl);
+      if(y>=-.022f && y<=.18f && s.prop<0 && (s.surf==SF_CONCRETE || s.surf==SF_ASPHALT)) y+=bend;
       if (y <= yMax && y > g.y && !cone(s)) {
         g.y = y;
         g.surf = s.surf;
         g.id = i;
         g.n = sl != 0 ? norm(vec3{-sl * s.cs, 1, -sl * s.sn}) : vec3{0, 1, 0};
       }
+    }
+    if(bend && fabsf(g.y-bend)<.181f){
+      float dx=streetBend(x+.035f,z)-streetBend(x-.035f,z);
+      float dz=streetBend(x,z+.035f)-streetBend(x,z-.035f);
+      g.n=norm(g.n-vec3{clampf(dx/.07f,-.30f,.30f),0,clampf(dz/.07f,-.30f,.30f)});
     }
     return g;
   }
@@ -37291,7 +37961,10 @@ struct World {
       const Solid &s = sol[i];
       if (i == ignore || s.y0 > p.y + height || s.vacant() || cone(s)) continue;
       float u, v;
-      if (!s.local(p.x, p.z, u, v, r) || s.top(clampf(u, -s.hx, s.hx)) <= p.y + step) continue;
+      if (!s.local(p.x, p.z, u, v, r)) continue;
+      float stand=s.top(clampf(u,-s.hx,s.hx));
+      if(stand>=-.022f && stand<=.18f && s.prop<0 && (s.surf==SF_CONCRETE||s.surf==SF_ASPHALT)) stand+=streetBend(p.x,p.z);
+      if(stand<=p.y+step) continue;
       vec2 w;
       if (!s.push(p.x, p.z, r, w)) continue;
       vec3 q{w.x, 0, w.y};
@@ -37364,13 +38037,104 @@ struct World {
     return L < .01f || ray(a, e / L, L) >= L - .02f;
   }
 
+  // Geometry authored into each tile is regenerated on a worker. Break its
+  // collision immediately, including cached Jolt bodies (which compare y0).
+  // Keep the address of every solid stable through the entire edit.
+  std::map<std::pair<int,int>,float> deadSignals;
+  static std::pair<int,int> signalAddress(vec3 p) {
+    return {int(roundf(p.x*32.f)),int(roundf(p.z*32.f))};
+  }
+  bool darkPost(vec3 p) const {
+    auto it=deadSignals.find(signalAddress(p));
+    return it!=deadSignals.end() && it->second<=gTime;
+  }
+  static void streetMute(Tile &t,int local,Solid &s) {
+    t.streetMute.emplace(local,vec3{s.y0,s.ya,s.yb});
+    s.y0=1.e6f;
+    s.ya=s.yb=-1.e6f;
+  }
+  bool breakStreet(int index) {
+    const Solid &hit=sol[index];
+    if(!hit.streetKind || hit.tile<0 || hit.y0>1.e5f)return false;
+    Tile &t=*tile[hit.tile];
+    if(t.state!=Tile::LIVE)return false;
+    const FixtureScar scar{hit.streetKey,hit.streetKind};
+    {
+      std::lock_guard<std::mutex> l(hurtMx);
+      t.streetScars.push_back(scar);
+    }
+    if(scar.kind==ST_SIGNAL)deadSignals[signalAddress(scar.p)]=gTime;
+    for(int j=0;j<t.nsol;j++){
+      Solid &s=sol[t.sol0+j];
+      if(scar.match(s.streetKey,s.streetKind))streetMute(t,j,s);
+    }
+    stale(t);
+    ++looks;
+    ++version;
+    return true;
+  }
+  // Recover the session's fixtures when a chunk streams back in. The tile
+  // generator always emits the original solids, even for broken art.
+  void streetReturn(Tile &t) {
+    if(!t.streetScars.empty())for(int j=0;j<t.nsol;j++){
+      Solid &s=sol[t.sol0+j];
+      if(!s.streetKind)continue;
+      for(const auto &q:t.streetScars)if(q.match(s.streetKey,s.streetKind)){
+        streetMute(t,j,s);
+        break;
+      }
+    }
+    for(int i:t.lostProps)if(i>=0&&i<t.nprop)breakProp(t.prop0+i,false);
+  }
+  // On load or restart, rebuild only fixtures, without touching saved ruin
+  // slots. A partial set of hits is never allowed to leak into another run.
+  void streetRepair(Tile &t) {
+    if(t.state==Tile::LIVE){
+      for(const auto &st:t.streetMute){
+        Solid &s=sol[t.sol0+st.first];
+        s.y0=st.second.x; s.ya=st.second.y; s.yb=st.second.z;
+      }
+      for(int i:t.lostProps)if(i>=0&&i<t.nprop){
+        Prop &p=props[t.prop0+i];
+        if(!p.broken)continue;
+        std::vector<Solid> so;
+        std::vector<Rail> ra;
+        place(proto[p.kind],p,so,ra,nullptr);
+        if(int(so.size())!=p.nsol || int(ra.size())!=p.nrail)continue;
+        for(int j=0;j<p.nsol;j++){
+          Solid &s=sol[p.sol0+j];
+          s.y0=so[j].y0;s.ya=so[j].ya;s.yb=so[j].yb;
+        }
+        for(int j=0;j<p.nrail;j++){
+          Rail &a=rails[p.rail0+j];
+          if(a.p.size()==ra[j].p.size())for(size_t k=0;k<a.p.size();k++)a.p[k].y=ra[j].p[k].y;
+        }
+        p.broken=false;
+        p.brokenAt=0;
+      }
+    }
+    t.streetMute.clear();
+    t.lostProps.clear();
+    t.streetWear.clear();
+    if(!t.streetScars.empty()){
+      {
+        std::lock_guard<std::mutex> l(hurtMx);
+        t.streetScars.clear();
+      }
+      stale(t);
+    }
+  }
   // ---- props ----
   // Takes a broken prop out of the world; whoever knocked it down spawns the flying piece.
-  void breakProp(int i) {
+  void breakProp(int i,bool record=true) {
     Prop &q = props[i];
     if (q.broken) return;
     q.broken = true;
     q.brokenAt = gTime;
+    if(record && q.nsol && sol[q.sol0].tile>=0){
+      Tile &owner=*tile[sol[q.sol0].tile];
+      if(i>=owner.prop0 && i<owner.prop0+owner.nprop)owner.lostProps.insert(i-owner.prop0);
+    }
     for (int k = 0; k < q.nsol; k++) {
       Solid &s = sol[q.sol0 + k];
       s.y0 = 1e6f;
@@ -37444,11 +38208,13 @@ struct World {
     }
     addTile(TK_WATER,0,0,MAP_X0-1500,MAP_X1+1500,MAP_Z0-1500,MAP_Z1+1500);
   }
-  static void buildNear(const Tile &t,Kit &k){
+  void buildNear(const Tile &t,Kit &k) const {
+    {std::lock_guard<std::mutex> l(hurtMx); k.streetScars=t.streetScars;}
     if(t.kind==TK_BLOCK)k.halChunk(t.a,t.b,true);
     k.edges();k.settle();
   }
-  static void buildFar(const Tile &t,Kit &k){
+  void buildFar(const Tile &t,Kit &k) const {
+    {std::lock_guard<std::mutex> l(hurtMx); k.streetScars=t.streetScars;}
     k.farView=true;
     if(t.kind==TK_BLOCK)k.halChunk(t.a,t.b,false);
     if(t.kind==TK_WATER)k.waterFar();
@@ -37475,6 +38241,7 @@ struct World {
     t.slabs.clear();
     ravage(*k, bad, false, doom, &t.slabs);
     t.bakeN.bake(k->mesh,k->lights);
+    t.bed.separate(k->mesh);
     t.cm = cook(k->mesh, 16);
     t.cg = cook(k->glass, 32);
     t.skinN = Rind();
@@ -37539,6 +38306,7 @@ struct World {
       q.sol0 += t.sol0;
       q.rail0 += t.rail0;
     }
+    streetReturn(t);
     t.lotCars = std::move(k.lotCars);
     t.emit = k.emit;
     t.bake=std::move(t.bakeN);
@@ -37552,7 +38320,7 @@ struct World {
       size_t all = SIZE_MAX;
       arrive(t, all);
     }
-    t.skin = std::move(t.skinN);
+    t.skin = std::move(t.skinN); t.bed.take();
     t.parts = std::move(parts);
     t.state = Tile::LIVE;
     t.going = false;
@@ -37672,6 +38440,7 @@ struct World {
     eachCellOf(r, rcell, f);
   }
   void drop(Tile &t) {
+    t.streetMute.clear();
     if (t.showing) {  // the far look must know of the blow as well
       size_t all = SIZE_MAX;
       show(t, all);
@@ -37689,6 +38458,7 @@ struct World {
     t.old.clear();
     discard(std::make_shared<Rind>(std::move(t.skin)));
     t.skin = Rind();
+    t.bed.clear();
     if (t.coming) {
       t.coming = false;
       t.cm = t.cg = Cooked();
@@ -37735,7 +38505,7 @@ struct World {
   // ---- wrecking ----
   std::vector<Breach> hurt;  // all that has been knocked down so far, oldest first. The workers read it too, so it is only touched under hurtMx
   mutable std::mutex hurtMx;
-  static const int HURT_MAX = 96, HOUSE_MAX = 12;  // so many holes are remembered, so many in one house
+  static const int HURT_MAX = 160, HOUSE_MAX = 24;  // so many holes are remembered, so many in one house
   std::vector<Breach> hurtOf(Tile &t, int &got, Doom *doom = nullptr) const {
     std::lock_guard<std::mutex> l(hurtMx);
     std::vector<Breach> o;
@@ -37973,12 +38743,14 @@ struct World {
     const Kit::Part *q = partOf(t, src);
     if (!q) return 0;
     const float A = fabsf(polyArea(q->p)), land = CURB;
-    if (q->y1 > 34 || A < 40 || A > 760) return 0;
+    if(A<8 || q->p.size()<3)return 0;
     float s = 0;
     for (const Breach &b : hurt)
       if (b.tile == t.id && b.src >= q->s0 && b.src < q->s1 && b.kind != HK_FELL)
         s += b.kind == HK_SAWN ? .30f : b.r * b.r / 6.2f * (b.level() ? .4f : b.c.y < land + 5 ? 1.f : b.c.y < land + 9 ? .7f : .42f);
-    return s / clampf(.65f + A / 130 + q->y1 / 26, 1.9f, 6.f);  // a narrow row house takes three or four rockets down low, a loft building six or seven
+    // More frontage and more storeys mean more supports to take out.
+    float load=1.28f+.031f*sqrtf(A)+.23f*sqrtf(std::max(0.f,q->y1-8.f));
+    return s/clampf(load,1.9f,6.6f);
   }
   // Brings the house down at the moment `when`, or as soon after it as the workers have broken it up. from: where the last blow landed.
   bool fell(int id, int src, vec3 from, float when, uint32_t seed, int by = -1) {
@@ -38074,8 +38846,11 @@ struct World {
     looks++;
   }
   void restore(std::vector<Breach> all) {  // a saved game, or a new one: everything that was broken before is whole, and what the save knows of is broken
+    resetStreetScars({});
     pendingCollapses.clear();
     while (!falls.empty()) freeFall(0);
+    deadSignals.clear();
+    for(auto &t:tile)streetRepair(*t);
     for (auto &p : tile) {
       Tile &t = *p;
       for (Tile::Old &o : t.old) {
@@ -38250,7 +39025,7 @@ struct World {
           t.farMade = t.gotFar;
           if (crash) down(t), t.since = gTime;
           if (full) {
-            t.skin = std::move(t.skinN);
+            t.skin = std::move(t.skinN); t.bed.take();
             t.bake=std::move(t.bakeN);
             t.lights = t.lightsN;
             t.emit = t.emitN;
@@ -38289,10 +39064,11 @@ struct World {
     const Rind::Tri *f = nullptr;
     const vec3 e = o + d * best;
     for (auto &t : tile) {
-      if (t->state != Tile::LIVE || t->skin.tri.empty()) continue;
+      if (t->state != Tile::LIVE) continue;
       const float m = 4;
       if (std::max(o.x, e.x) < t->x0 - m || std::min(o.x, e.x) > t->x1 + m || std::max(o.z, e.z) < t->z0 - m || std::min(o.z, e.z) > t->z1 + m) continue;
       if (const Rind::Tri *h = t->skin.hit(o, d, best)) f = h;
+      if (const Rind::Tri *h = t->bed.skin.hit(o, d, best)) f = h;
     }
     if (!f) return false;
     q.p = o + d * best;
@@ -38500,10 +39276,14 @@ struct World {
             glass = &o.glass;
             break;
           }
+        // Preserve the kerb, lines and tyre track as one connected cross-section.
+        if (t->bed.refresh()) ++looks;
+        if (t->bed.gpu.n) R.statics.push_back(&t->bed.gpu);
         R.statics.push_back(mesh);
         if (float k = (gTime - t->swap) / SWAP; k < 1 && t->far.n) {
           k = t->going ? 1 - sat(k) : sat(k);
           R.fades.push_back({mesh, k, false});
+          if (t->bed.gpu.n) R.fades.push_back({&t->bed.gpu, k, false});
           R.fades.push_back({&t->far, k, true});
         }
         if (glass->n) R.glassy.push_back(glass);
@@ -38573,6 +39353,40 @@ struct World {
   }
 };
 static World W;
+static void fractureGround(vec3 p,float blastRadius=0.f){
+  if(!(fabsf(p.x)<2048 && fabsf(p.z)<1500 && fabsf(p.y)<8))return;
+  const bool shot=blastRadius<=0;
+  const float y=W.ground(p.x,p.z,.23f).y;
+  const float base=y-streetBend(p.x,p.z);
+  if(base<-.03f||base>.18f)return; // open water
+  const float dy=fabsf(p.y-y);
+  if(dy>(shot?.33f:blastRadius*1.18f+.13f)) return;
+  p.y=base;
+  uint32_t seed=uint32_t(int(p.x*1223))*2246822519u^uint32_t(int(p.z*1223))*2654435761u^streetRevision*3266489917u;
+  Rng r(seed);
+  float radius=shot?r.r(.109f,.149f):clampf(blastRadius*(1-.80f*smooth(.28f,1.22f,dy/std::max(.01f,blastRadius))),.55f,3.8f);
+  // Concentrated fire breaks the edges back progressively. Keep separate
+  // budgets so a long burst cannot heal every car blast in the district.
+  int count=0,old=-1;
+  for(int i=0;i<(int)gStreetScars.size();i++){
+    const auto &h=gStreetScars[i];
+    if(h.shot()!=shot)continue;
+    float d=len(flat(h.p-p));
+    if(d<(shot?h.r*.82f:std::max(h.r,radius)*.33f)){
+      radius=std::min(shot?.41f:3.8f,std::max(h.r,radius)*(shot?1.26f:1.13f));
+      p=lerpM(h.p,p,.34f);
+      gStreetScars.erase(gStreetScars.begin()+i);
+      old=-1;count=0;
+      break;
+    }
+    if(old<0)old=i;
+    ++count;
+  }
+  if(count>=(shot?40:24)&&old>=0)gStreetScars.erase(gStreetScars.begin()+old);
+  if(gStreetScars.size()>=STREET_CAP)gStreetScars.erase(gStreetScars.begin());
+  gStreetScars.push_back({p,radius,gTime,seed});
+  indexStreetScars();
+}
 // ---- what just happened ------------------------------------------------------
 // Systems tell each other things through this list. Events raised during one tick can be read by everyone until the end of the next.
 enum EvType {
@@ -38604,12 +39418,13 @@ struct Event {
   vec3 p;
   float mag;
   int who, by;
+  bool causedCrash = true;  // EV_CRASH also reports the victim's side of a collision
 };  // who: vehicle, pedestrian or prop index; by: 0 the player, -1 nobody in particular, else a DriverKind. mag: closing speed, points, seconds or dollars as
     // fits the type
 struct EventBus {
   std::vector<Event> now, last;
-  void push(int t, vec3 p, float mag = 0, int who = -1, int by = -1) {
-    if (now.size() < 256) now.push_back({t, p, mag, who, by});
+  void push(int t, vec3 p, float mag = 0, int who = -1, int by = -1, bool causedCrash = true) {
+    if (now.size() < 256) now.push_back({t, p, mag, who, by, causedCrash});
   }
   void flip() {
     last.swap(now);
@@ -84996,13 +85811,23 @@ static void aftermath(Vehicle &c) {
   if (in > .28f && bang > 11 && c.stuck == 0 && r.chance(c.driver == DR_PLAYER ? .22f : .4f)) c.stuck = r.r(4, 12);
 }
 // After the contacts of a tick: health, parts, sound, sparks and the news.
-static void suffer(Shell &s, int by) {
+static void suffer(Shell &s, int by, const Shell *other) {
   Vehicle &c = *s.c;
   float hard = c.kind == VK_BUS || c.kind == VK_TRUCK ? .55f : 1;
   if (s.work > .02f && !c.wrecked) c.damage(s.work / 760 * hard, by);
   if (s.bang > 1.6f) {
     if (s.bang > 2.4f && c.hitT > .3f) {
-      gEvents.push(EV_CRASH, s.at, s.bang, c.id, by);
+      // Each car emits a crash with the opposite driver as "by". Compare
+      // approach speeds before the impulse, along the horizontal contact
+      // normal. A driver being rear-ended or landing a jump is not ramming.
+      bool caused = true;
+      if (by == DR_PLAYER) {
+        const vec3 axis = flat(s.away);
+        const float own = -dot(s.v0, axis);
+        const float approach = other ? dot(other->v0, axis) : own;
+        caused = approach > 3.f && (!other || approach >= own * .8f);
+      }
+      gEvents.push(EV_CRASH, s.at, s.bang, c.id, by, caused);
       bool big = s.bang > 5;
       if (c.sndT[1] <= 0) {
         noiseAt(big ? SX_CRASH : SX_THUD, s.at, big ? .35f + .85f * sat(s.bang / 24) : .15f + s.bang * .09f,
@@ -85357,7 +86182,7 @@ inline void Garage::solve(float dt) {
     } else
       c.p += s.move;
     if (car && c.soft) bendStep(c, s.turnIn(c.v - s.v0), dt);
-    suffer(s, s.foe >= 0 ? v[s.foe].driver : c.driver);
+    suffer(s, s.foe >= 0 ? v[s.foe].driver : c.driver, s.foe >= 0 ? &crash.sh[s.foe] : nullptr);
   }
 }
 inline void Garage::write(Snap &s) const {
@@ -85641,7 +86466,7 @@ struct BikeSim {  // one tick of one bike
             worst = vn;
             over = o.id;
           }
-          if (vn > 3 && c.driver >= 0) gEvents.push(EV_CRASH, q0, vn, o.id, c.driver);
+          if (vn > 3 && c.driver >= 0) gEvents.push(EV_CRASH, q0, vn, o.id, c.driver, -dot(vel, w2) > 3.f && -dot(vel, w2) >= dot(o.v, w2) * .8f);
           if (vn > 4 && e.cls == VC_CAR) {
             if (o.mode == VM_RAIL) {
               o.lane = -1;
@@ -85688,7 +86513,7 @@ struct BikeSim {  // one tick of one bike
     bikeSfx(c, hit > 4 ? SX_CRASH : SX_THUD, sat(hit / 12) * .8f + .1f);
     if (hit > 2.5f) {
       fx.sparks(c.p + n * -.4f + vec3{0, .5f, 0}, vel, (int)hit);
-      if (c.driver >= 0) gEvents.push(EV_CRASH, c.p, hit, c.id, c.driver);
+      if (c.driver >= 0) gEvents.push(EV_CRASH, c.p, hit, c.id, c.driver, -dot(b.lastV, flat(n)) > 3.f);
       c.health = std::max(.05f, c.health - hit * .006f);
     }
     if (hit > t.wall * (1 + .55f * sat(1 - hit / (len(b.lastV) * .6f + .1f))) && c.driver >= 0) {
@@ -93669,8 +94494,8 @@ struct Squad {  // a car with people in it who act together
   uint32_t gen = 0;
   Pilot pilot;
   float t = 0, still = 0, fire = 2, over = 0, toT = 0;
-  vec3 to, was;  // crew: how many are inside; boots: a Boot Boy's crew; rank: 0 the closest pursuer; foe: vehicle it is after, -1 the player; CROOK: runs from
-                 // the police; ANSWER: somebody has called them to that place. was: velocity a tick ago
+  vec3 to;  // crew: how many are inside; boots: a Boot Boy's crew; rank: 0 the closest pursuer; foe: vehicle it is after, -1 the player; CROOK: runs from
+                 // the police; ANSWER: somebody has called them to that place.
 };
 struct Chopper {
   bool on = false, down = false;
@@ -93698,7 +94523,7 @@ struct Police {
     vec3 p;
   };
   std::vector<Report> calls;
-  vec3 last, heroV;
+  vec3 last;
   float unseen = 0, evade = 0, shown = 0, armed = 0, fought = 0, crimeT[4] = {}, spawnT = 0, blockT = 12, heliT = 0, rankT = 0, crookT = 140, answerT = 0,
         hurtT = 0, hp0 = 1, talkT = 0, beatT = 0;
   uint32_t known = 0;
@@ -93766,6 +94591,7 @@ struct Police {
   void hit(int k, vec3 at, vec3 dv, float dmg);
   void hear();
   void watch(float dt);
+  void footResponse();
   void spotted();
   void bust();
   int witness(vec3 p);
@@ -96007,15 +96833,16 @@ struct Havoc {
   } rk[ROCKET_N];
   Rng r{8402};
 
-  // ---- places that have to stay as they are ----
+  // ---- keep an approach to objectives even after surrounding walls fail ----
   struct Spot {
     vec3 p;
     float r;
   };
-  std::vector<Spot> keep;  // shops, telephones, the door at home and wherever somebody waits with a job: soot, but no holes
+  std::vector<Spot> keep;  // keep a door at the objective, the rest of the facade can still break
   bool kept(vec3 p, float more = 0) const {
     for (const Spot &q : keep)
-      if (len2(flat(q.p - p)) < (q.r + more) * (q.r + more) && fabsf(q.p.y - p.y) < 14) return true;
+      if (len2(flat(q.p - p)) < (std::min(q.r,1.05f)+more)*(std::min(q.r,1.05f)+more) &&
+          fabsf(q.p.y-p.y)<2.65f)return true;
     return false;
   }
   bool keptIn(const Poly &q, float more) const {  // does the ground a house stands on, or the rubble around it, belong to such a place
@@ -96151,18 +96978,43 @@ struct Havoc {
       best.mat = q.mat;
       return best;
     }
-    best.mat = M_BRICK;
-    best.col = {.46f, .27f, .20f};
+    best.mat=M_CONCRETE;
+    best.col={.29f,.33f,.40f};
     return best;
   }
   // Opens a wall. d: the way the blow went. Returns whether anything gave.
   bool open(vec3 p, vec3 n, vec3 d, int sol, float size, int kind, int by) {
     const int src = W.srcOf(sol);
-    if (src < 0 || kept(p)) return false;
-    const int tile = W.sol[sol].tile;
+    if(src<0)return false;
+    const Solid *shell=W.house(sol);
+    if(!shell)return false;
+    const int tile=W.sol[sol].tile;
+    if(!W.tile[tile]->doom.empty() && World::partOf(*W.tile[tile],src)==World::partOf(*W.tile[tile],W.tile[tile]->doom.front().b.src))return false;
+    vec3 surface,face;float sep;
+    if(envelope(*shell,p,1.18f,surface,face,sep)&&sep<.48f &&
+       (fabsf(n.y)<.8f || (p.y<shell->yb-.55f && p.y>shell->y0+.02f))){
+      p=surface;n=face;
+      float foot=std::max(shell->y0,terrainY(shell->cx,shell->cz)+CURB);
+      p.y=clampf(p.y,foot+std::min(.82f,.46f*size),shell->yb-.70f);
+      // A low hit inside the trigger itself can break the adjacent panel.
+      if(kept(p)){
+        if(kind==HK_SAWN)return false;
+        vec3 dx=cross(vec3{0,1,0},n)*(1.23f+size);
+        if(!kept(p+dx))p+=dx;
+        else if(!kept(p-dx))p-=dx;
+      }
+    }
+    if(kept(p))return false;
+    for(const Breach &o:W.hurt)
+      if(o.tile==tile&&o.src==src&&len2(o.c-p)<.49f*o.r*o.r&&dot(o.n,n)>.78f)return false;
     const Touch m = masonry(p, d);
     Breach b;
-    if (!W.breach(p, n, sol, size, kind, m.col, m.mat, (uint32_t)(r.f() * 4e9f), &b)) return false;
+    uint32_t seed=uint32_t(r.f()*4e9f)|1u;
+    if(!W.breach(p,n,sol,size,kind,m.col,m.mat,seed,&b)){
+      // Impacts exactly on a slab edge are still on the same panel.
+      if(kind!=HK_BLAST||fabsf(n.y)>.68f||
+         !W.breach(p-vec3{0,.57f,0},n,sol,size,kind,m.col,m.mat,seed,&b))return false;
+    }
     const float k = kind == HK_SAWN ? .45f : clampf(b.r / 2.3f, .5f, 1.15f);
     fx.wipe(b.c, b.r * 1.5f);
     fx.wreck(b.c, b.n, m.col, k);
@@ -96179,7 +97031,7 @@ struct Havoc {
            r.r(.55f, 1.2f) * (kd == Arms::BRICK ? 1.f : .9f), col);
     }
     noiseAt(SX_RUBBLE, b.c, kind == HK_SAWN ? .7f : 1.1f, r.r(.92f, 1.08f));
-    if (kind == HK_BLAST) {
+    if (kind == HK_BLAST && size>1.3f) {
       ember.push_back({b.c - b.n * .3f, b.n, gTime, gTime});
       if (ember.size() > 8) ember.erase(ember.begin());
     }
@@ -96202,7 +97054,7 @@ struct Havoc {
         if (j.tile == tile && j.s0 == of->s0) s += j.k;
     if (s < .55f || !t.doom.empty()) return;
     const Kit::Part *q = of;
-    if (!q || keptIn(q->p, 5)) return;
+    if (!q || keptIn(q->p, 3.25f)) return;
     vec3 c{0, q->y1 * .5f, 0};
     for (vec2 v : q->p) c += vec3{v.x, 0, v.y} * (1.f / q->p.size());
     const bool goes = s >= 1;
@@ -96221,42 +97073,126 @@ struct Havoc {
     fx.explode(p + n * .3f, 1.15f * power);
     noiseAt(SX_BOOM, p, 1.2f, r.r(.84f, .93f));
     cars.blast(p, 11 * power, power, by, -1);
-    bool gave = sol >= 0 && W.sol[sol].prop < 0 && open(p, n, d, sol, 2.35f * power * r.r(.93f, 1.07f), HK_BLAST, by);
-    if (!gave) {
-      if (len(n) > .5f) fx.pock(p, n, 1.7f * power, .9f, 3);
-      gave = nearby(p, 2.9f * power, 1.9f * power, by) || below(p, d, 2.1f * power, by);
-      if (const int in_ = !gave && sol >= 0 ? W.srcOf(sol) : -1; in_ >= 0 && !kept(p))
-        if (const int tile = W.sol[sol].tile; const Kit::Part *of = World::partOf(*W.tile[tile], in_)) {
-          jolt.push_back({tile, of->s0, .22f * power});
-          if (jolt.size() > 24) jolt.erase(jolt.begin());
-          weigh(tile, in_, p, by);
-        }
-      const Ground g = W.ground(p.x, p.z, p.y + .5f);
-      if (p.y - g.y < 1) {  // a piece of the street goes up
-        const bool soft = g.surf == SF_GRASS || g.surf == SF_DIRT;
-        fx.wreck({p.x, g.y, p.z}, {0, 1, 0}, soft ? vec3{.16f, .12f, .08f} : vec3{.20f, .20f, .20f}, .45f * power);
-        for (int i = 0; i < 9; i++)
-          toss({p.x, g.y + .1f, p.z}, vec3{r.r(-4, 4), r.r(3, 9), r.r(-4, 4)}, Arms::STONE, r.r(.3f, .9f), (soft ? vec3{.17f, .12f, .08f} : vec3{.13f, .13f, .14f}) * r.r(.8f, 1.3f), 40);
-      }
-    }
-    uproot(p, 6.2f * power, by);
+    const int src=W.srcOf(sol),tile=src<0?-1:W.sol[sol].tile;
+    const bool direct=src>=0&&open(p,n,d,sol,2.50f*power*r.r(.94f,1.06f),HK_BLAST,by);
+    if(!direct&&len(n)>.5f)fx.pock(p,n,1.57f*power,.88f,3);
+    const bool other=nearby(p,7.f*power,2.13f*power,by,direct?tile:-1,direct?src:-1);
+    if(!direct&&!other)below(p,d,2.1f*power,by);
+    pavement(p,power);
+    uproot(p,7.3f*power,by);
   }
-  // The wall nearest to something that went off in the open.
-  bool nearby(vec3 p, float reach, float size, int by) {
-    float best = reach;
-    int sol = -1;
-    vec3 dir;
-    const vec3 o = p + vec3{0, .55f, 0};
-    for (int i = 0; i < 12; i++) {
-      const vec3 d = yawDir(i * TAU / 12);
-      int s = -1;
-      const float t = W.ray(o, d, best, false, &s);
-      if (t < best - .01f && s >= 0 && W.house(s)) best = t, sol = s, dir = d;
+  // A collision ray hits the structural envelope. Window mullions and
+  // light boxes have their own normals, which may face along that wall.
+  // Project to the load-bearing face before asking Ruin for a doorway.
+  static bool envelope(const Solid &s,vec3 p,float margin,vec3 &at,vec3 &n,float &dist) {
+    Poly loop=Ruin::plan(s);
+    float best=1e9f;
+    const vec2 x{p.x,p.z};
+    for(size_t i=0;i<loop.size();++i){
+      vec2 a=loop[i],e=loop[(i+1)%loop.size()]-a;
+      const float len_=len(e);
+      if(len_<1.85f)continue;
+      e=e*(1.f/len_);
+      float along=dot(x-a,e);
+      vec2 q=a+e*clampf(along,0,len_);
+      const float delta=len(x-q);
+      if(delta>=best)continue;
+      best=delta;
+      float end=std::min(margin,len_*.48f);
+      q=a+e*clampf(along,end,len_-end);
+      at={q.x,p.y,q.y};
+      n={e.y,0,-e.x};
     }
-    if (sol < 0) return false;
-    const Touch q = masonry(o + dir * best, dir);
-    return open(o + dir * best, q.n, dir, sol, size * (1 - .35f * best / reach), HK_BLAST, by);
+    dist=best;
+    return best<1e8f;
   }
+
+  // Local fatigue accumulates on the same piece of wall. Keep just the
+  // most recent groups. Indices of streamed collision fragments can change.
+  struct ChipSet {int tile,src;vec3 p;float load,time;};
+  std::vector<ChipSet> chips;
+  void wallShot(vec3 p,vec3 n,vec3 d,int sol,float punch,int by,int stuff) {
+    int src=W.srcOf(sol);
+    if(src<0||!W.house(sol))return;
+    const int tile=W.sol[sol].tile;
+    float load=punch;
+    for(size_t i=chips.size();i-->0;){
+      ChipSet &c=chips[i];
+      if(gTime-c.time>35.f || gTime<c.time){chips[i]=chips.back();chips.pop_back();continue;}
+      if(c.tile!=tile || c.src!=src || len2(p-c.p)>1.05f)continue;
+      load+=c.load;
+      chips[i]=chips.back();chips.pop_back();
+      break;
+    }
+    const float limit=stuff==HIT_GLASS?1.95f:stuff==HIT_WOOD?2.45f:3.85f;
+    if(load<limit) {
+      if(chips.size()>=96)chips.erase(chips.begin());
+      chips.push_back({tile,src,p,load,gTime});
+      return;
+    }
+    float radius=punch>=3.8f?1.24f:stuff==HIT_GLASS?1.02f:.82f;
+    if(open(p,n,d,sol,radius,HK_BLAST,by)){
+      if(stuff==HIT_GLASS)fx.shards(p,n*2.7f,21);
+      else fx.dust(p,n*1.6f,.35f);
+    }
+  }
+
+  void shock(int tile,int src,vec3 p,float power,int by) {
+    if(tile<0||src<0)return;
+    const auto *q=World::partOf(*W.tile[tile],src);
+    if(!q||!W.tile[tile]->doom.empty()||W.strain(*W.tile[tile],src)<=0)return;
+    jolt.push_back({tile,q->s0,.42f*power});
+    if(jolt.size()>48)jolt.erase(jolt.begin());
+    weigh(tile,src,p,by);
+  }
+
+  // Resolve the pressure wave against each exposed shell, not a few
+  // compass rays. A lamp or the car that exploded mustn't shield the wall.
+  // Store original indices only. Opening a wall replaces the fragment list.
+  bool nearby(vec3 p,float reach,float size,int by,int skipTile=-1,int skipSrc=-1) {
+    struct Side {int tile,src; vec3 at,n;float dist;};
+    std::vector<Side> sides;
+    for(int id:W.list(p,reach)){
+      const Solid *s=W.house(id);
+      if(!s||p.y<s->y0-1.6f||p.y>s->yb+1.6f)continue;
+      int tile=W.sol[id].tile,src=W.srcOf(id);
+      if(tile==skipTile&&src==skipSrc)continue;
+      bool had=false;
+      for(auto &q:sides)if(tile==q.tile&&src==q.src){had=true;break;}
+      if(had)continue;
+      vec3 at,n;float dist;
+      if(!envelope(*s,p,1.35f,at,n,dist)||dist>reach)continue;
+      at.y=clampf(p.y+.55f,std::max(s->y0,terrainY(s->cx,s->cz)+CURB)+1.15f,s->yb-.65f);
+      if(len2(at-p)>(reach+.3f)*(reach+.3f))continue;
+      sides.push_back({tile,src,at,n,dist});
+    }
+    std::sort(sides.begin(),sides.end(),[](const Side &a,const Side &b){return a.dist<b.dist;});
+    int count=0;
+    for(auto &q:sides){
+      if(count>=3)break;
+      int sol=W.tile[q.tile]->sol0+q.src;
+      const float k=1.f-.57f*smooth(1.f,reach,q.dist);
+      if(open(q.at,q.n,-q.n,sol,size*k,HK_BLAST,by))count++;
+      else shock(q.tile,q.src,q.at,k,by);
+    }
+    return count>0;
+  }
+  void pavement(vec3 p,float power) {
+    Ground g=W.ground(p.x,p.z,p.y+.5f);
+    if(g.y<waterY(p.x,p.z)||p.y-g.y>2.65f*power)return;
+    if(g.id>=0&&(W.house(g.id)||W.sol[g.id].prop>=0))return;
+    fractureGround(p,2.45f*power);
+    if(p.y-g.y>1.9f*power)return;
+    const bool soft=g.surf==SF_GRASS||g.surf==SF_DIRT;
+    vec3 out{p.x,g.y+.10f,p.z};
+    vec3 col=soft?vec3{.17f,.12f,.08f}:g.surf==SF_ASPHALT?vec3{.105f,.11f,.125f}:vec3{.32f,.31f,.29f};
+    fx.wreck(out,g.n,col,.48f*power);
+    for(int i=0;i<11;++i){
+      vec3 e=yawDir(r.r(0,TAU));
+      toss(out+e*r.r(.12f,.67f),e*r.r(1.8f,5.1f)+vec3{0,r.r(3,9),0},Arms::STONE,r.r(.31f,.93f),col*r.r(.75f,1.3f),40);
+    }
+  }
+
   // A blast on a roof or an upper floor that struck something which will not give, the parapet or a chimney: what it stands on opens instead, a step or two back
   // along the way it came.
   bool below(vec3 p, vec3 d, float size, int by) {
@@ -96269,32 +97205,122 @@ struct Havoc {
     }
     return false;
   }
-  // Street furniture and saplings around a blast.
-  void uproot(vec3 p, float R_, int by) {
-    std::vector<int> hit;
-    W.near(p.x, p.z, R_, [&](int, const Solid &s) {
-      if (s.prop >= 0 && !W.props[s.prop].broken && std::find(hit.begin(), hit.end(), s.prop) == hit.end()) hit.push_back(s.prop);
+  // Furniture is instanced, while signals, parapets and stalls are baked
+  // into a tile. Treat both as one target per object rather than per face.
+  static bool streetTarget(const Solid &s) {
+    return s.y0<1.e5f && s.tile>=0 && (s.streetKind || (s.prop>=0 && !W.props[s.prop].broken));
+  }
+  static vec3 streetClosest(const Solid &s,vec3 p) {
+    float x=(p.x-s.cx)*s.cs+(p.z-s.cz)*s.sn;
+    float z=(p.z-s.cz)*s.cs-(p.x-s.cx)*s.sn;
+    if(s.t==SOL_CYL){
+      const float k=std::min(1.f,s.hx/std::max(.0001f,sqrtf(x*x+z*z)));
+      x*=k;z*=k;
+    }else{
+      x=clampf(x,-s.hx,s.hx);
+      z=clampf(z,-s.hz,s.hz);
+    }
+    return {s.cx+x*s.cs-z*s.sn,clampf(p.y,s.y0,std::max(s.yb,s.ya)),s.cz+x*s.sn+z*s.cs};
+  }
+  void fragments(vec3 at,vec3 d,bool stone,bool live,float kick,int by){
+    const vec3 col=stone?vec3{.31f,.32f,.34f}:vec3{.145f,.152f,.171f};
+    const int count=stone?11:7;
+    fx.wreck(at,-d,col,stone?.61f:.34f);
+    if(!stone){
+      fx.sparks(at,d*kick*.35f,live?22:14);
+      if(live)fx.shards(at,d*3.1f,12);
+    }
+    for(int i=0;i<count;i++){
+      const int kind=stone?(i%4?Arms::STONE:Arms::LUMP):(i%3?Arms::PLANK:Arms::STONE);
+      vec3 v=d*r.r(.8f,kick)+r.dir()*2.9f+vec3{0,r.r(1.7f,4.9f),0};
+      toss(at+r.dir()*.19f,v,kind,r.r(.4f,stone?1.13f:.81f),col*r.r(.64f,1.42f),32);
+    }
+    noiseAt(stone?SX_RUBBLE:SX_CRASH,at,.78f,r.r(.91f,1.18f));
+    gEvents.push(EV_PROP,at,6,-1,by);
+  }
+  bool streetBreak(int index,vec3 p,vec3 d,float speed,int by) {
+    const Solid &s=W.sol[index];
+    if(!streetTarget(s))return false;
+    d=norm(flat(d)+vec3{.001f,.14f,0});
+    if(s.prop>=0){
+      const int i=s.prop,kind=W.props[i].kind;
+      if(tree(kind))timber(i,d,by);
+      else if(PROPS[kind].mass>0){
+        // Heavy pieces turn over rather than shooting into orbit.
+        float v=speed*clampf(sqrtf(100.f/PROPS[kind].mass),.46f,1.25f);
+        topple(i,p,-d,v,d*v,by);
+      }else{
+        W.breakProp(i);
+        fragments(p,d,kind==PR_JERSEY,kind==PR_NEWSSTAND||kind==PR_SHELTER,speed*.62f,by);
+      }
+      return true;
+    }
+    if(!W.breakStreet(index))return false;
+    const bool stone=s.streetKind==ST_QUAY||s.streetKind==ST_COLUMN||s.streetKind==ST_PLANTER;
+    const bool live=s.streetKind==ST_SIGNAL||s.streetKind==ST_POST||s.streetKind==ST_MARKET;
+    fragments(p,d,stone,live,speed*.7f,by);
+    if(s.streetKind==ST_DOME)fx.shards(s.streetKey+vec3{0,8.9f,0},d*1.6f,27);
+    if(live){
+      debris.shorted(s.streetKey);
+      if(s.streetKind==ST_SIGNAL){
+        gOutages.push_back({s.streetKey,37.f,gTime+0.12f,gTime+8.5f});
+        if(gOutages.size()>16)gOutages.erase(gOutages.begin());
+      }
+    }
+    return true;
+  }
+  bool streetShot(vec3 p,vec3 n,vec3 d,int index,float punch,int by) {
+    if(index<0||index>=int(W.sol.size())||punch<=0)return false;
+    const Solid &s=W.sol[index];
+    if(!streetTarget(s))return false;
+    const bool prop=s.prop>=0;
+    const int kind=prop?W.props[s.prop].kind:s.streetKind;
+    const FixtureScar target{prop?W.props[s.prop].p:s.streetKey,prop?(-1-kind):kind};
+    // A light housing, glass case or bin is much more vulnerable than a
+    // concrete wall. Sustained small-arms fire can still punch through it.
+    float limit=prop?
+      (tree(kind)?6.f:kind==PR_JERSEY?7.f:kind==PR_HYDRANT?2.f:
+       kind==PR_LAMP||kind==PR_SIGNAL?3.f:PROPS[kind].mass==0?4.f:
+       clampf(1+PROPS[kind].mass*.016f,1.f,4.5f)):
+      (kind==ST_SIGNAL?(p.y>4.f?1.f:3.f):kind==ST_POST?3.f:kind==ST_MARKET?3.f:
+       kind==ST_CARGO?10.f:kind==ST_COLUMN?12.f:6.f);
+    auto &hits=W.tile[s.tile]->streetWear;
+    auto it=std::find_if(hits.begin(),hits.end(),[&](const FixtureScar &q){return q.match(target.p,target.kind);});
+    if(it==hits.end()){
+      hits.push_back(target);it=hits.end()-1;
+    }
+    it->wear+=punch;
+    if(it->wear+.001f>=limit){
+      hits.erase(it);
+      return streetBreak(index,p,d,clampf(4.f+punch*1.65f,4,10),by);
+    }
+    if(s.surf==SF_METAL)fx.sparks(p,n*2.7f,4);
+    else if(s.surf==SF_CONCRETE)fx.wreck(p,n,vec3{.28f,.29f,.30f},.12f);
+    return true;
+  }
+  void uproot(vec3 p,float R_,int by) {
+    if(R_<=.01f)return;
+    std::vector<std::pair<float,int>> hit;
+    W.near(p.x,p.z,R_,[&](int i,const Solid &s){
+      if(!streetTarget(s))return false;
+      const float dist=len(streetClosest(s,p)-p);
+      const float reach=s.streetKind==ST_CARGO||s.streetKind==ST_COLUMN?.57f:
+        s.streetKind==ST_QUAY||s.streetKind==ST_PLANTER?.69f:1.f;
+      if(dist<=R_*reach)hit.push_back({dist,i});
       return false;
     });
-    int n = 0;
-    for (int i : hit) {
-      const Prop &q = W.props[i];
-      const vec3 e = q.p + vec3{0, .6f, 0} - p;
-      const float l = len(e);
-      if (l > R_ || n >= 10) continue;
-      const vec3 a = norm(flat(e) + vec3{.01f, .15f, 0});
-      if (tree(q.kind)) {
-        if (l < R_ * .45f) timber(i, a), n++;
-        continue;
-      }
-      const float v = 17 * (1 - l / R_) + 2;
-      if (!gives(q.kind, v, 1700)) continue;
-      topple(i, q.p + vec3{0, .4f, 0}, -a, v * .55f, a * v, by);
-      n++;
+    std::sort(hit.begin(),hit.end());
+    int n=0;
+    for(const auto &q:hit){
+      const Solid &s=W.sol[q.second];
+      if(!streetTarget(s))continue;
+      vec3 at=streetClosest(s,p),v=at-p;
+      if(len2(flat(v))<.001f)v=vec3{s.cx-p.x+.02f,0,s.cz-p.z};
+      if(streetBreak(q.second,at,v,15.f*(1.f-q.first/R_)+3.f,by)&&++n>=32)break;
     }
   }
   static bool tree(int kind) { return kind >= PR_TREE_A && kind <= PR_TREE_C; }
-  void timber(int i, vec3 to) {  // a tree goes over
+  void timber(int i, vec3 to,int by=0) {  // a tree goes over
     const Prop q = W.props[i];
     W.breakProp(i);
     const quat face = qaxis({0, 1, 0}, -q.yaw);
@@ -96305,7 +97331,7 @@ struct Havoc {
     if (stump.size() > 24) stump.erase(stump.begin());
     noiseAt(SX_SPLINTER, q.p + vec3{0, 1, 0}, 1, .8f);
     fx.burst(q.p + vec3{0, h * .75f, 0}, to * 1.5f, 40, 2.2f, {.42f, .30f, .08f}, 1, .05f, Fx::LEAF, 1.1f, 4);
-    gEvents.push(EV_PROP, q.p, 6, i, 0);
+    gEvents.push(EV_PROP, q.p, 6, i, by);
   }
 
   // ---- rockets ----
@@ -96397,9 +97423,12 @@ struct Havoc {
       if (e.type == EV_EXPLODE) {  // cars and helicopters take a bite out of the nearest wall
         bool own = false;
         for (vec3 &m : mine) own |= len2(m - e.p) < .01f;
-        if (own) continue;
-        nearby(e.p, 3.4f, 1.75f, e.by);
-        uproot(e.p, 4.5f, e.by);
+        if (own && e.who<0) continue;
+        float power=clampf(e.mag,.65f,1.4f);
+        if(e.who>=0&&e.who<VEH_MAX&&cars.v[e.who].on&&cars.v[e.who].s().mass>4000)power*=1.22f;
+        nearby(e.p,7.7f*power,2.28f*power,e.by);
+        pavement(e.p,power);
+        uproot(e.p,7.3f*power,e.by);
       }
     mine.clear();
     if (stumpT -= dt; stumpT < 0) {  // the parks department plants a new one when nobody is looking
@@ -96509,6 +97538,7 @@ struct Havoc {
     down.clear();
     wait.clear();
     stump.clear();
+    chips.clear();
     jolt.clear();
     for (Chunk &c : chunk) c = Chunk();
     mine.clear();
@@ -98145,7 +99175,7 @@ struct Player {
       const float hp = civilian ? life.npc[npc].hp : police.a[npc - NPC_N].hp;
       if (hp > damage) dv = d * (civilian ? .55f : 1.8f);
     }
-    life.hit(npc, at, dv, damage, DR_PLAYER, 0, impact);
+    life.hit(npc, at, dv, damage, by, 0, impact);
     gEvents.push(EV_PED_HIT, at, 6, npc, by);
     noiseAt(SX_PUNCH, at, .5f, .8f);
   }
@@ -98239,7 +99269,7 @@ struct Player {
   }
 
   // A bullet in a wall, a lamp post or the lawn: every stuff answers in its own way, and keeps the mark.
-  void struck_(vec3 at, vec3 d, int sol, float k) {
+  void struck_(vec3 at, vec3 d, int sol, float k, float punch, int by) {
     Touch q;
     q.p = at;
     q.n = -d;
@@ -98274,6 +99304,15 @@ struct Player {
       noiseAt(SX_SPLINTER, at, .30f, r.r(1.3f, 1.7f));
     else
       noiseAt(r.chance(.16f) ? SX_RICO : SX_CHIP, at, .32f, r.r(.85f, 1.25f));
+    if(sol>=0&&W.house(sol)){
+      havoc.wallShot(at,q.n,d,sol,punch,by,s);
+    }else{
+      const Ground below=W.ground(at.x,at.z,at.y+.42f);
+      if(sol<0 || (below.id==sol&&d.y<-.01f&&W.sol[sol].prop<0&&!W.sol[sol].streetKind&&fabsf(at.y-below.y)<.41f&&
+                   std::max(W.sol[sol].hx,W.sol[sol].hz)>1.f && std::min(W.sol[sol].hx,W.sol[sol].hz)>.42f)){
+        fractureGround({at.x,below.y,at.z});
+      }else if(sol>=0)havoc.streetShot(at,q.n,d,sol,punch,by);
+    }
   }
 
   // One bullet from anybody's gun. by is a DriverKind (0 the player), self the pedestrian who fired it, or -1. Returns how far it went.
@@ -98282,6 +99321,27 @@ struct Player {
     int sol = -1, car = -1, npc = -1;
     float t = W.ray(o, d, range, true, &sol);
     if (const float land = W.sight(o, d, t, true); land < t) t = land, sol = -1;
+    // A follow-up round can travel below the pre-blast street plane.
+    if(d.y<-.015f&&t<range&&(sol<0||(!W.house(sol)&&W.sol[sol].prop<0))){
+      const vec3 p=o+d*t;
+      auto g=W.ground(p.x,p.z,p.y+.12f);
+      if(g.id==sol&&p.y-g.y>.012f&&p.y-g.y<.46f){
+        float lo=t,hi=t;
+        for(int it=0;it<32&&hi<range;it++){
+          hi=std::min(hi+.095f,range);
+          vec3 q=o+d*hi;auto floor=W.ground(q.x,q.z,p.y+.12f);
+          if(floor.id!=sol)break;
+          if(q.y<=floor.y){
+            for(int j=0;j<6;j++){
+              float m=(lo+hi)*.5f;vec3 z=o+d*m;
+              (z.y<W.ground(z.x,z.z,p.y+.12f).y?hi:lo)=m;
+            }
+            t=hi;break;
+          }
+          lo=hi;
+        }
+      }
+    }
     int c = -1;
     float u = carsRay(o, d, t, &c);
     if (c >= 0) {
@@ -98339,7 +99399,9 @@ struct Player {
       fx.sparks(at, d * -3, 7);
       noiseAt(SX_RICO, at, .35f, r.r(.9f, 1.2f));
     } else if (t < range - .1f) {
-      struck_(at, d, sol, clampf(dmg * 3, .6f, 1.2f));
+      const float punch=pierced?clampf(dmg*2.42f,2.3f,5.1f):
+          falloff?falloff->power*clampf(dmg/(falloff->dmg*.01f),.34f,1.f):clampf(dmg*2.86f,.42f,2.2f);
+      struck_(at,d,sol,clampf(dmg*3,.6f,1.2f),punch,by);
     }
     return t;
   }
@@ -100849,6 +101911,7 @@ void Police::clear() {
   hero.heat = shown = 0;
   evade = unseen = 0;
   calls.clear();
+  for (float &t : crimeT) t = 0;
   armed = fought = 0;
   gDash.search = false;
   for (int i = 0; i < UNITS; i++)
@@ -100866,7 +101929,7 @@ void Police::clear() {
 }
 void Police::hear() {
   for (auto &e : gEvents.last) {
-    const bool me = e.by == 0;
+    const bool me = e.by == DR_PLAYER;
     const Vehicle *c = e.who >= 0 && e.who < VEH_MAX ? &cars.v[e.who] : nullptr;
     auto once = [&](int k, float t) {
       if (crimeT[k] > 0) return false;
@@ -100888,10 +101951,19 @@ void Police::hear() {
       }
     } else if (e.type == EV_PED_HIT && me && e.who >= 0 && e.who < NPC_N) {
       const bool car = hero.riding();
-      if (car ? e.mag > 2.5f && once(0, .5f) : once(0, .4f)) crime(car ? .5f : armed > 9.5f ? .8f : .35f, armed > 9.5f ? 2 : 1, e.p);
+      // Do not wait for a bystander call after shooting or running down
+      // a pedestrian. The victim may already be down when we read the event.
+      if (car) {
+        if (e.mag > 2.5f && once(0, .5f)) crime(.6f, e.mag > 8 ? 2 : 1, e.p, true);
+      } else if (once(0, .4f)) {
+        const bool shot = armed > 9.5f;
+        crime(shot ? .8f : .35f, shot ? 2 : 1, e.p, shot);
+      }
     } else if (e.type == EV_SHOT && me) {
       armed = 10;
-      if (once(1, 1.5f)) crime(.3f, 2, e.p);
+      // Street gunfire triggers dispatch immediately. A police witness
+      // upgrades the report. One burst counts once, independently of hits.
+      if (once(1, 1.5f)) crime(.45f, witness(e.p) == 2 ? 2 : 1, e.p, true);
       if (heli.on && !heli.down) {
         vec3 d = heli.p - e.p;
         float t = dot(d, player.aimDir);
@@ -100907,18 +101979,23 @@ void Police::hear() {
       if (c && c->kind == VK_POLICE) crime(.5f, 2, e.p, true);
     } else if (e.type == EV_ENTER && me && c && c->kind == VK_POLICE && !c->stolen)
       crime(.5f, 2, e.p);
-    else if (e.type == EV_CRASH && me && c && c->driver == DR_COP && c->id != hero.veh && e.mag > 3) {
-      vec3 cv = c->v;
-      for (auto &q : u)
-        if (q.on && q.car == c->id) cv = q.was;
-      vec3 d = norm(flat(c->p - hero.p) + vec3{1e-3f, 0, 0});
-      const float mine = dot(heroV, d), his = -dot(cv, d);
-      if (mine > 3 && mine > his + 1 && once(2, 1.6f)) crime(e.mag > 9 ? .4f : .22f, 1, e.p, true);
-    } else if (e.type == EV_CRASH && me && c && c->id != hero.veh && e.mag > 7 && once(3, 3) && witness(e.p) == 2)
-      crime(.3f, 1, e.p);
-    else if (e.type == EV_WRECKED && me && c)
-      crime(c->driver == DR_COP || c->siren ? 1.f : .8f, c->driver == DR_COP || c->siren ? 3 : 2, e.p, c->driver == DR_COP);
-    if (e.type == EV_EXPLODE && me && e.who < 0) crime(.9f, 4, e.p);
+    else if (e.type == EV_CRASH && me && c && e.causedCrash) {
+      // A wall reports the player's own vehicle. Do not require a second
+      // driver or a patrol with a clear view of the exact point of impact.
+      if (c->driver == DR_COP && c->id != hero.veh) {
+        if (e.mag > 3 && once(2, 1.6f)) crime(e.mag > 9 ? .6f : .3f, e.mag > 9 ? 2 : 1, e.p, true);
+      } else if (e.mag > 7 && once(3, 1.6f)) {
+        crime(e.mag > 14 ? .75f : .45f, 1, e.p, true);
+      }
+    } else if (e.type == EV_PROP && me && hero.riding() && e.mag >= 5 && once(3, 1.6f)) {
+      // A breakaway fixture can give way without a car-body collision.
+      crime(.45f, 1, e.p, true);
+    } else if (e.type == EV_WRECKED && me && c) {
+      const bool cruiser = c->driver == DR_COP || c->siren;
+      crime(cruiser ? 1.f : .8f, cruiser ? 3 : 2, e.p, true);
+    }
+    // A car explosion already emitted EV_WRECKED. Only charge it once.
+    if (e.type == EV_EXPLODE && me && e.who < 0) crime(.9f, witness(e.p) == 2 ? 4 : 3, e.p, true);
     if (e.type == EV_COLLAPSE && me) crime(1.3f, 5, e.p, true);
     if (e.type == EV_EXPLODE)
       for (int k = 0; k < LAW_N; k++)
@@ -100927,6 +102004,37 @@ void Police::hear() {
           float l = len(d);
           if (l < 8) hit(k, a[k].p + vec3{0, .8f, 0}, norm(d) * (12 - l) + vec3{0, 4, 0}, 1.3f - l * .13f);
         }
+  }
+}
+// The first unit on a dense block can be an officer on the beat. A patrol
+// car on another arterial may spend the entire search waiting at a junction.
+// Only respond to a fresh position, once per pursuit. Sight, combat and
+// escape still use the ordinary officer AI.
+void Police::footResponse() {
+  if (cap < 5 || unseen >= 1.2f || len(flat(hero.v)) > 8 || fabsf(hero.p.y) > 2.f) return;
+  const vec3 target = hero.p + vec3{0, 1.1f, 0};
+  for (const Actor &n : a)
+    if (n.on && !n.out && n.role != AR_THUG && n.job != Actor::BOARD &&
+        len(n.p - hero.p) < 35 && W.clear(eye(n), target)) return;
+  // Look along pavements outside the camera, favouring the other end of
+  // the block. Reject traffic lanes, shop interiors and occupied ground.
+  const float back = atan2f(hero.look.z, hero.look.x) + PI;
+  for (float distance : {34.f, 30.f, 26.f}) {
+    for (int i = 0; i < 29; ++i) {
+      float yaw = back + (i & 1 ? 1.f : -1.f) * ((i + 1) / 2) * (TAU / 48);
+      vec3 p = hero.p + yawDir(yaw) * distance;
+      if (!halLand(p.x, p.z) || !tileReady(p) || !::HAL::unseen(p, 21.f)) continue;
+      const Ground g = W.ground(p.x, p.z, hero.p.y + .8f);
+      if (g.surf != SF_CONCRETE || fabsf(g.y - hero.p.y) > .6f) continue;
+      p.y = g.y;
+      if (!Player::roomAt(p) || !W.clear(p + vec3{0, 1.6f, 0}, target)) continue;
+      bool occupied = false;
+      for (const auto &n : life.npc)
+        if (n.on && len2(n.p - p) < 1.f) { occupied = true; break; }
+      if (occupied) continue;
+      person(AR_COP, p, wrapPi(yaw + PI), WP_PISTOL);
+      return;
+    }
   }
 }
 void Police::watch(float dt) {
@@ -100957,6 +102065,7 @@ void Police::watch(float dt) {
     last = hero.p;
     if (calls.empty() && unseen > 1.3f) unseen = 0;
     evade = 0;
+    footResponse();
   }
   if (st > was) {
     evade = 0;
@@ -101658,7 +102767,7 @@ void Police::crooks() {
 // Somebody has rung up about something that happened at p: a car comes to have a look, the one on patrol nearby or a new one.
 // An occupied carriageway, an outbound lane or a blocked approach isn't
 // a valid dispatch point. Choose the most direct clear approach first.
-static bool responseLane(vec3 site,int side,vec3 &at,float &yaw,vec3 &goal){
+static bool responseLane(vec3 site,int side,vec3 &at,float &yaw,vec3 &goal,bool pursuit=false){
   std::vector<int> lanes;
   gMap.around(site,89,lanes);
   float best=1e6f;
@@ -101675,6 +102784,7 @@ static bool responseLane(vec3 site,int side,vec3 &at,float &yaw,vec3 &goal){
       float miss=len(delta-f*ahead);
       if(miss>22.f)continue;
       float rank=miss*1.6f+fabsf(d-(side==2?28.f:31.f))*1.6f+std::max(0.f,ahead-(l.len-s)-10)*.38f;
+      if (pursuit && (d < 40 || !::HAL::unseen(p, 36) || cars.nearest(p, 5.f) >= 0)) continue;
       if(side!=2&&((f.x+f.z>0)!=(side==0)))rank+=7;
       if(!::HAL::unseen(p,25))rank+=5;
       if(rank>=best||!tileReady(p)||cars.nearest(p,2.88f)>=0)continue;
@@ -101813,10 +102923,15 @@ void Police::dispatch(float dt) {
       float yaw;
       if (adopt())
         spawnT = 1.5f;
-      else if (room() > 1) {
+      else if (room() > (n == 0 ? 0 : 1)) {
         const float hv = hero.riding() ? len(hero.v) : 0;
         const int side = hv < 8 || unseen > 1.2f ? 0 : quick > 0 && r.chance(.5f) ? -1 : 1;
-        if (!spot(side < 0 ? 44 : 75, side < 0 ? 95 : 145, side, p, yaw)) return;
+        // A first unit on a crowded block should approach on an open,
+        // inbound lane before the pedestrian can disappear into a search.
+        // Never place it in view, or use a hidden player's current location.
+        vec3 goal;
+        const bool inbound = n == 0 && hv < 8 && unseen < 1.2f && responseLane(last, 2, p, yaw, goal, true);
+        if (!inbound && !spot(side < 0 ? 44 : 75, side < 0 ? 95 : 145, side, p, yaw)) return;
         int k = van < vans[st] ? VK_VAN : big < suvs[st] ? VK_SUV : VK_POLICE;
         int i = unit(k, p, yaw, k == VK_VAN ? 4 : 2, Squad::CHASE);
         if (i >= 0 && side < 0) {
@@ -102029,9 +103144,6 @@ void Police::step(float dt) {
     if (a[k].on) act(k, dt);
   tyres(dt);
   if (heli.on) fly(dt);
-  heroV = hero.v;
-  for (auto &m : u)
-    if (m.on) m.was = cars.v[m.car].v;
   if (hero.hp < hp0 - 1e-4f) hurtT = 0;
   hurtT += dt;
   hp0 = hero.hp;
@@ -108533,6 +109645,7 @@ inline void Traffic::drawSignals(MB &b, vec3 eye) {
     const float D = len(c - eye);
     if (D > 330 || signalArt.head[id].empty()) continue;
     for (auto &h : signalArt.head[id]) {
+      if(W.darkPost(h.post))continue;
       const vec3 d = h.p - eye;
       if (dot(d, h.n) > 0) continue;
       const Signal s = gMap.light((int)id, h.phase, gTime);
@@ -109723,6 +110836,9 @@ inline void keepPlaces() {
   k.clear();
   for (const Booth &q : SPRAY) k.push_back({q.p, 9});
   for (const Booth &q : STALL) k.push_back({q.p, 5});
+  for(auto &d:venues)k.push_back({d.wall(),1.05f});
+  for(int j=0;j<H_STOP_N;j++)k.push_back({hStopPoint(j),1});
+  k.push_back({transitPoint(),1});
   k.push_back({SAFE.p, 7});
   k.push_back({WANTED.p, 5});
   k.push_back({MOTORS.p, 6});
@@ -110957,7 +112073,9 @@ static bool gStory = true;  // gStory: the first call comes by itself
 void Missions::script(float dt) {
   // How many stars a job may cost, how firmly they hold on to him, and how much of the traffic stays: races, films and errands are left alone, and a chase
   // needs some road.
-  static const float CAP[DEF_N] = {0, 1, 1, 0, 0, 0, 1, 2, 2, 0, 0, 4}, GRIP[DEF_N] = {1, 6, 5, 1, 1, 1, 3, 6, 6, 1, 1, 5},
+  // The skate lesson starts automatically in Lowmarket. It runs in the open
+  // world and must not grant immunity until the player finishes or leaves.
+  static const float CAP[DEF_N] = {5, 1, 1, 0, 0, 0, 1, 2, 2, 0, 0, 4}, GRIP[DEF_N] = {1, 6, 5, 1, 1, 1, 3, 6, 6, 1, 1, 5},
                      EASE[DEF_N] = {1, .45f, .5f, .45f, .4f, 1, 1, .45f, .4f, .35f, 1, .45f};
   police.cap = (cur == 1 && st != 2) || (cur == 2 && (st < 2 || (st == 2 && t < 15))) || (cur == 7 && (st < 5 || num[2] > 0)) ||
                        (cur == 8 && (st < 3 || num[4] > 1)) || (cur == 11 && (st < 2 || (st == 2 && num[5] == 0) || (st == 4 && num[2] > 0)))
@@ -112763,6 +113881,7 @@ void Missions::step(float dt) {
     side(dt);
   else
     idle(dt);
+  if (cur < 0) police.cap = 5;  // A job can end during script() or side().
   if (police.cap <= 0 && hero.heat > 0) police.clear();
   if (face && gDash.goalOn && !talking()) {
     face = false;
@@ -117059,6 +118178,7 @@ struct SaveData {
   long cash = 40;
   long long earned = 0, score = 0, combo = 0;  // sets of small numbers, a bit for each. list: what Lorraine still wants; known: lessons he needs no more
   int weapon = 0, ammo[ARSENAL] = {}, pick = 0, bought = 0, stolen = 0, crashes = 0, wrecks = 0, busts = 0, wipes = 0, told[Hud::L_N] = {}, coach[3] = {};
+  std::vector<StreetScar> pavement;
   std::vector<Breach> ruins;  // what he has knocked down
   std::vector<std::pair<int, unsigned>> rides;
   std::vector<std::string>
@@ -117110,6 +118230,7 @@ struct SaveData {
     v.num("wiped_out", wipes, 0, 9999999);
     v.names("skated", skated);
     v.holes("ruin", ruins);
+    v.scars("dispatch_pavement",pavement);
     v.set("lessons", known, Hud::L_N);
     v.row("told", told, Hud::L_N, 0, 9);
     v.row("coach", coach, 3, 0, 99);
@@ -117219,6 +118340,9 @@ struct SaveOut {
   void names(const char *k, std::vector<std::string> &v) {
     for (auto &q : v) put(k, " " + q);
   }
+  void scars(const char *k,std::vector<StreetScar> &v){
+    for (const auto &a:v) put(k,fmt(" %.4f %.4f %.4f %.4f %u",a.p.x,a.p.y,a.p.z,a.r,a.seed));
+  }
   void holes(const char *k, std::vector<Breach> &v) {
     for (const Breach &b : v)
       put(k, fmt(" %d %d %d %u %d %d %d %.3f %.3f %.3f %.4f %.4f %.4f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f", b.tile, b.src, b.kind, b.seed, (int)b.mat, (int)b.in, (int)b.foot, b.c.x, b.c.y, b.c.z,
@@ -117277,6 +118401,13 @@ struct SaveIn {
     for (; *p && o.size() < 48; p++)
       if (*p >= 32 && *p < 127) o += *p;
     if (!o.empty() && v.size() < 200 && std::find(v.begin(), v.end(), o) == v.end()) v.push_back(o);
+  }
+  void scars(const char *k,std::vector<StreetScar> &v){
+    if (!mine(k) || v.size()>=STREET_CAP) return;
+    double x,y,z,r,seed;
+    if(next(x)&&next(y)&&next(z)&&next(r)&&next(seed)&&fabs(x)<2048&&fabs(y)<.21&&fabs(z)<1500
+         &&r>=.08&&r<=3.81&&seed>=0&&seed<=4294967295.)
+      v.push_back({{float(x),float(y),float(z)},float(r),-1e9f,uint32_t(seed)});
   }
   void holes(const char *k, std::vector<Breach> &v) {
     if (!mine(k)) return;
@@ -119381,6 +120512,7 @@ SaveData Saves::take() const {
   d.combo = sk8.best;
   d.skated = sk8.spots;
   d.ruins = W.hurt;
+  d.pavement = gStreetScars;
   d.hour = replay.on && hour >= 0 ? hour : gEnv.hour;
   d.secs = q.secs;
   std::copy(q.way, q.way + 4, d.way);
@@ -119458,6 +120590,7 @@ void Saves::apply(const SaveData &d) {
   places.rageT = 0;
   places.rageSum = 0;
   police.clear();
+  police.cap = 5;
   hero.dead = hero.busted = false;
   hero.deadT = hero.heat = hero.aim = 0;
   hero.hp = hero.stamina = 1;
@@ -119474,6 +120607,7 @@ void Saves::apply(const SaveData &d) {
   sk8.spots = d.skated;
   sk8.recent.clear();
   resetDamage(d.ruins);
+  resetStreetScars(d.pavement);
   player.loaded = !hero.has[WP_RPG] || hero.ammo[WP_RPG] > 0;
   player.loadT = -1;
 

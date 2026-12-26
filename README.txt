@@ -14,6 +14,49 @@ the supplies and night market are on the same block. Turn north on the
 central boulevard to see the Needle. Take the Tidal Artery west for the Span.
 M opens the map. Use the IFONE to check jobs, offers and locations.
 
+WANTED STARS
+
+Your wanted stars appear under the health bar. The opening skate lesson
+uses the same five-star range as free roam. Later story jobs and side
+activities can still limit the response for their objectives.
+
+Street gunfire gets police attention immediately. Shooting a pedestrian,
+running someone down, ramming a car or smashing into a wall can start a
+pursuit. A hard hit on a police car brings a stronger response. Broken
+street fixtures count too. Light taps and getting rear-ended while
+stopped do not count as ramming.
+
+Officers on foot can arrive before the first patrol car. Repeated
+offences bring more patrols, roadblocks and air support.
+Break line of sight and leave the search circle to lose the police.
+Resprays still clear a pursuit. Other crews can draw police attention
+on their own.
+
+DAMAGE IN HALCYON
+
+From the Lowmarket safehouse, look along the row of neon shop signs.
+Concentrate a few shots on one wall panel or use a rocket. Openings can
+expose furnished rooms. Counter displays and accent lighting follow the
+sign over the bay. A wide breach lets you walk in and fire through it.
+
+Hits low on a building put the most strain on it. If you hear the
+structure groan or get a collapse warning, get clear of the frontage.
+Fragments, falling walls, fires and exploding vehicles can hurt you.
+Some buildings are needed for objectives or entrances. Their walls can
+be damaged, but they stay standing to keep the route open.
+
+Gunfire chips the street. Repeated hits widen the damage. Blasts make
+deeper craters, including under exploding vehicles. The road stays open
+and wheels respond to the uneven surface.
+
+Building damage and road impacts use bounded save histories. Old damage
+can be repaired when they fill up. Damaged street fixtures stay broken
+during that session and reset when a save is loaded. A new game starts
+with clean streets.
+
+Watch Preview\Shockwave.mp4 for a silent in-engine demonstration.
+Open Preview\Impact.html to compare a storefront before and after a hit.
+
 PERMANENT NIGHT
 
 Halcyon cycles from 8 PM to 4:59 AM and skips daylight. Choose Night hour
@@ -60,8 +103,8 @@ send a cyan sedan, Spectres a violet SUV and Acid Kids a lime van.
 Redline send a red muscle car, Blue Shift a blue sports car and Scrappers
 an orange compact. Crew cars can be delayed by traffic or disabled.
 
-Open Preview\Districts.html for all twelve districts, all twelve doorways
-and the map controls. Preview\EndlessNight.mp4 is a silent 30-second tour.
+Open ..\Preview\Districts.html for all twelve districts, all twelve doorways
+and the map controls. ..\Preview\EndlessNight.mp4 is a silent 30-second tour.
 
 
 THE ARCHIVE LINE
@@ -127,7 +170,7 @@ high. Keep to the centre line. The jet handles the last stretch, landing
 gear and braking. Once stopped, press F to step out or accelerate again.
 
 These jets are for free flight. A hard impact resets the jet to the
-carrier. A flight is not saved across sessions. See Preview/Quay87.mp4
+carrier. A flight is not saved across sessions. See ../Preview/Quay87.mp4
 for a short silent in-engine demonstration.
 
 HALCYON NIGHT LOOP
@@ -155,7 +198,7 @@ No import is necessary. This edition uses its own profile folder. Back up
 that whole folder while the game is closed to keep the phone data too.
 The original game and Fleet Refined continue to use their existing folders.
 
-Preview/City.html is the offline photo guide. HALCYON.md contains the city
+../Preview/City.html is the offline photo guide. HALCYON.md contains the city
 survey, technical notes, test scope and limitations. The game itself uses
 only gridlock.exe. Rebuild gridlock.cpp from this directory with MinGW-w64
 POSIX using the command in HALCYON.md. See LICENSE, NOTICE.md and
@@ -163,10 +206,10 @@ THIRD-PARTY-NOTICES.txt for credits and applicable terms.
 
 EXPLORING OFFLINE
 
-Preview/Traffic.html compares the updated roads with the earlier build.
+../Preview/Traffic.html compares the updated roads with the earlier build.
 The Ring now has bend guides. Use the approach arrows to pick a lane.
 
-Open Preview/Loop.html for the street and station map. Pick any district
+Open ../Preview/Loop.html for the street and station map. Pick any district
 or numbered stop to open a matching view from the game. Arrow keys move
 through the photos. Use Index to jump to the underground or the Archive.
 

@@ -22,6 +22,7 @@ Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponn
 - **The Halcyon Night Loop.** Seventeen street entrances, HEADHUNT contracts on the IFONE, waves and trains. Pick up paid work after dark, clear a wave and catch the next train to keep going.
 - **Nightlife and venues.** Step through a lit doorway into Pulse, Velvet, Night Owl, Nest, Eden, Ironworks and more. Dance, rest, eat, train or play the arcade.
 - **Cars, bikes, skateboards and weapons.** Drive, ride, kick the skateboard on with **G**, or go first-person on foot in Halcyon. Street weapons run from fists to the rail gun.
+- **Damage and destruction.** Shoot or blast building fronts to expose interior rooms, and leave bullet marks and blast craters in the streets. [Before/after preview](Preview/Impact.html) · [Shockwave clip](Preview/Shockwave.mp4).
 
 ## Run the game
 

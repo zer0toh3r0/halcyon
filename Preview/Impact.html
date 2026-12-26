@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halcyon 2087 • Lowmarket</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f7f9fa;--ice:#74fbe7;--pink:#ff619a;--pos:48%}
+body{margin:0;color:var(--ink);background:#080b12;font:16px/1.5 system-ui,sans-serif}
+main{width:min(94vw,1430px,160vh);margin:3vh auto}
+header,footer,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between}
+.small,button,a,.flag{font:700 12px/1.4 ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.1em}
+.small{color:var(--ice)}
+h1{margin:.16em 0 .42em;font-size:clamp(26px,4vw,47px);letter-spacing:-.04em;line-height:1.04}
+button,a{cursor:pointer;padding:9px 13px;background:transparent;color:inherit;border:1px solid #394557;text-decoration:none}
+button:hover,a:hover{border-color:var(--ice)}
+button[aria-pressed=true]{color:#091119;background:var(--ice);border-color:var(--ice)}
+button:focus-visible,a:focus-visible{outline:2px solid white;outline-offset:3px}
+nav{justify-content:flex-start;gap:7px;margin:0 0 16px}
+#stage{position:relative;aspect-ratio:16/9;overflow:hidden;isolation:isolate;background:#131821}
+img,video,#split{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+[hidden]{display:none!important}
+#split{user-select:none;touch-action:pan-y}
+#left{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.flag{position:absolute;top:3%;background:#030a11d9;padding:5px 9px;border-left:3px solid var(--ice)}
+.old{left:2%}.new{right:2%;border-color:var(--pink)}
+#bar{position:absolute;left:var(--pos);height:100%;top:0;border-left:2px solid white;filter:drop-shadow(0 1px 5px #071723)}
+#bar:after{content:"◀  ▶";display:grid;place-items:center;position:absolute;white-space:pre;top:50%;width:48px;height:48px;font-size:13px;border-radius:50%;transform:translate(-52%,-50%);background:var(--ink);color:#061b26}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+#split:focus-within #bar:after{outline:4px solid var(--ice)}
+footer{color:#c6d0dc;margin-top:12px;gap:8px}p{margin:0;max-width:76ch}footer a{color:var(--ice)}
+@media(max-width:700px){button,.flag,a{font-size:10px;padding:7px}footer{font-size:14px}#bar:after{width:32px;height:32px;font-size:9px}}
+</style></head>
+<body><main>
+<header><div><div class="small">Halcyon 2087 &nbsp; / &nbsp; Lowmarket</div><h1>After the blast</h1></div>
+<nav aria-label="Scenes"><button aria-pressed="true">Shopfront</button><button>Inside</button><button>Gunfire</button><button>Crater</button><button>Play film ↗</button></nav></header>
+<div id="stage">
+<img id="base" src="Impact/Breach.jpg" alt="Smoke and rubble in the open storefront">
+<div id="split"><img id="left" src="Impact/Front.jpg" alt="Intact illuminated storefronts">
+<div class="flag old">Before</div><div class="flag new">After</div><div id="bar"></div>
+<input aria-label="Amount of intact shopfront to show" type="range" min="0" max="100" value="48" step="0.5">
+</div>
+<video hidden src="Shockwave.mp4" controls muted playsinline preload="metadata"></video></div>
+<footer><p aria-live="polite">Drag the divider to compare the same shopfront before and after a rocket hit.</p><a href="Impact/Breach.jpg">Open original ↗</a></footer>
+</main>
+<script>
+const find=q=>document.querySelector(q),movie=find('video'),cover=find('#split'),photo=find('#base'),slider=find('input');
+const shots=['Breach','Inside','Hits','Surface'];
+const captions=[
+ find('p').textContent,
+ 'Through the opening, Red Kettle keeps its amber counter and Fever Tide its pink bar.',
+ 'A burst of gunfire chips the wet asphalt. Repeated hits widen the damage.',
+ 'An explosion tears up the paving. Feet and tyres follow the new surface.',
+ 'A rocket, gunfire, a taxi explosion and a building collapse. Silent game footage with a scripted camera and slow motion.'
+];
+const buttons=[...document.querySelectorAll('button')];
+function select(i){
+ buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)));
+ movie.pause();
+ cover.hidden=i!==0;photo.hidden=i===4;movie.hidden=i!==4;
+ if(i!==4){photo.src='Impact/'+shots[i]+'.jpg';photo.alt=captions[i]}
+ find('p').textContent=captions[i];
+ find('a').href=i===4?'Shockwave.mp4':photo.src;
+ if(i===4)movie.play().catch(()=>{});
+}
+buttons.forEach((b,i)=>b.onclick=()=>select(i));
+slider.oninput=()=>cover.style.setProperty('--pos',slider.value+'%');
+</script></body></html>

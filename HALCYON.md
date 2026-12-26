@@ -1,20 +1,55 @@
 # GRIDLOCK '02 / HALCYON
 
-[District guide](Preview/Districts.html) · [30-second tour](Preview/EndlessNight.mp4) · [Flight preview](Preview/Quay87.mp4) · [Traffic comparison](Preview/Traffic.html) · [Photo guide](Preview/City.html) · [Night loop and street map](Preview/Loop.html) · [Controls](README.txt) · [Coordinate survey](Anchors.csv)
+[Before and after](Preview/Impact.html) · [Destruction test](Preview/Shockwave.mp4) · [District guide](../Preview/Districts.html) · [30-second tour](../Preview/EndlessNight.mp4) · [Flight preview](../Preview/Quay87.mp4) · [Traffic comparison](../Preview/Traffic.html) · [Photo guide](../Preview/City.html) · [Night loop and street map](../Preview/Loop.html) · [Controls](README.txt) · [Coordinate survey](Anchors.csv)
 
 Start in **Lowmarket at 21:18**. Walk east from the safehouse to find the glow above the station stairs. Drive north to Spire Core, then follow the Tidal Artery west to the bridge. The teal Archive Line gate on the south pavement is across the road from stop 06. Both cities are available from the beginning.
 
-![Lantern Row on a wet night](Preview/districts/District1.jpg)
+![Lantern Row on a wet night](../Preview/districts/District1.jpg)
+
+## Wanted stars
+
+Your wanted stars appear under the health bar. The opening skate lesson uses the same five-star range as free roam. Later story jobs and side activities can still limit the response for their objectives.
+
+Street gunfire gets police attention immediately. Shooting a pedestrian, running someone down, ramming a car or smashing into a wall can start a pursuit. A hard hit on a police car brings a stronger response. Broken street fixtures count too. Light taps and getting rear-ended while stopped do not count as ramming.
+
+Officers on foot can arrive before the first patrol car. Repeated offences bring more patrols, roadblocks and air support. Break line of sight and leave the search circle to lose the police. Resprays still clear a pursuit. Other crews can draw police attention on their own.
+
+## Destruction in Halcyon
+
+[Watch the 25-second street test](Preview/Shockwave.mp4) · [Intact shopfront](Preview/Impact/Front.jpg) · [After the blast](Preview/Impact/Breach.jpg) · [Gunfire on asphalt](Preview/Impact/Hits.jpg)
+
+Shoot the same spot on a storefront, or use a rocket to open a larger breach. The opening cuts the sign, cladding, windows and wall in the existing building. Check the inside for district lighting, shop displays, service conduits and suspended lamps. At street level the counter uses the artwork of the nearest shop bay when available. The exposed rooms are generated from the damaged structure. The 12 public venues still have their separate, enterable interiors.
+
+![Lowmarket shop interior seen through the breach](Preview/Impact/Inside.jpg)
+
+A hit near the foot of the building does more structural damage. The groan and warning give you time to move. A collapsing structure breaks into sections of its own façade. Torn metal, broken floor plates and debris remain on the lot. Walls can be opened in buildings tied to key locations, but the game prevents a complete collapse there. The street entrance remains usable. A doorway trigger, a mission marker, the terrain beneath the road and the main bridge spans are kept in place.
+
+![Broken street surface and falling debris](Preview/Impact/Surface.jpg)
+
+Individual bullet impacts and larger blasts deform paving and asphalt. Repeated hits can widen a crater. Foot and tyre probes use the local profile, which keeps streets passable. Exploding vehicles affect the pavement as well as nearby walls and loose objects. The street system also handles traffic signal heads, harbour parapets, planters, cargo stacks, stalls, support posts and sections of the Greenhollow dome. Traffic logic continues operating if a signal head breaks. Some decorative scenery, including distant skyline details, has no independent damage model.
+
+### Persistence and testing
+
+* The city remembers up to 160 structural records, with a limit of 24 openings per source solid. A collapse replaces the openings of that building with a single record. The oldest eligible damaged structure can be repaired when the shared history fills.
+* Halcyon saves up to 40 groups of bullet marks and 24 larger road impacts. Changes to individual street fixtures are session-only. The Archive keeps its earlier behaviour and profile keys.
+* A diagnostic followed the subway route, sampling 139 loaded tiles. It found 564 ground-level polygonal building shells with at least five metres of height and a minimum half-width of 2.5 metres. All 564 were connected to the damage system, and 552 were eligible for full collapse. This is a sample of geometry registration. It does not represent every asset or a physical demolition of every building.
+* In the direct Lowmarket test a shot travelled 7.00 m to the intact wall, then 9.93 m through the breach. A walking collision probe also cleared the opening. The test reloaded that district and round-tripped the damage through a separate save profile.
+* A 26.5 m building split into 96 large pieces after four ground-floor blasts. A 145.2 m tower broke into 90 after six. The number varies with placement, the footprint, the height and prior damage. Smaller fragments are separate.
+* The preview uses a scripted camera and controlled shots in the game engine. Some impacts play in slow motion. The game itself still uses its usual effects and audio.
+* The exploding taxi opened a hole in a nearby wall and left an 18 cm depression in the pavement. A separate walk-through checked that all 12 public venues could still be entered and exited after a blast at the entrance.
+* The checks also covered the 17 subway stations, 80 travel stops and 72 gameplay tests. The release executable passed the survey of all 356 location markers.
+
+The following sections document previous updates. Measurements and photos in those sections predate this change.
 
 ## City after dark
 
-[Browse the city guide](Preview/Districts.html) · [Watch 30 seconds in Halcyon](Preview/EndlessNight.mp4)
+[Browse the city guide](../Preview/Districts.html) · [Watch 30 seconds in Halcyon](../Preview/EndlessNight.mp4)
 
 Halcyon stays dark. The clock moves from 8 PM to 4:59 AM, then returns to 8 PM. The moonlit sky changes throughout the night. Midnight advances the calendar, weather still changes and the market keeps its hours. Choose **Night hour** in Options for seven starting points. Daytime saves in Halcyon resume at 9:18 PM. Returning from the subway or sleeping at the safehouse also keeps you in nighttime hours.
 
 The street grid and story locations are unchanged. Each neighbourhood has its own shopfronts and architecture. Look for market lanterns under the rail line, tickers above the financial district and illuminated block letters in The Stacks.
 
-![Spire Core trading floor ticker](Preview/districts/District0.jpg)
+![Spire Core trading floor ticker](../Preview/districts/District0.jpg)
 
 ### Go out tonight
 
@@ -24,7 +59,7 @@ The six lists cover districts, venues, activities, services, subway stops and tu
 
 You arrive on foot. Stop a vehicle before travelling. Vehicles stay at the point of departure under normal world rules. Travel is unavailable during pursuits and active jobs or races. Police respond to fighting crews without giving an unaffiliated spectator a wanted level for being nearby. Active offences and joining the fight can still bring the police after you.
 
-![The floor at Pulse](Preview/districts/Room0.jpg)
+![The floor at Pulse](../Preview/districts/Room0.jpg)
 
 | District | Door | Space inside |
 |---|---|---|
@@ -78,15 +113,15 @@ The silent preview combines moving cameras in the game with a map trip, a walk i
 
 ## Quay 87 flight deck
 
-[Watch the flight demonstration](Preview/Quay87.mp4) · [Cockpit](Preview/SkylineSeat.jpg) · [Final approach](Preview/AirFinal.jpg)
+[Watch the flight demonstration](../Preview/Quay87.mp4) · [Cockpit](../Preview/SkylineSeat.jpg) · [Final approach](../Preview/AirFinal.jpg)
 
-![Kite banking over the city at night](Preview/KiteNight.jpg)
+![Kite banking over the city at night](../Preview/KiteNight.jpg)
 
 Take the carrier ramp on Blackwater's southern waterfront. In free roam, walk beside any parked jet and press **F**. The ground crew lines you up on the catapult. Tap the forward key to launch. When the strip reads **FREE FLIGHT**, release the throttle to cruise.
 
 | Kestrel 27 | Kite 09 |
 |---|---|
-| [![Kestrel on the apron](Preview/Kestrel.jpg)](Preview/Kestrel.jpg) | [![Kite on the apron](Preview/Kite.jpg)](Preview/Kite.jpg) |
+| [![Kestrel on the apron](../Preview/Kestrel.jpg)](../Preview/Kestrel.jpg) | [![Kite on the apron](../Preview/Kite.jpg)](../Preview/Kite.jpg) |
 | Twin engine, twin tail, teal markings. Top speed 200 knots. | Single engine, foreplanes, orange markings. Top speed 173 knots. |
 
 Use **W/S** to accelerate or slow down and **A/D** to bank. On AZERTY the same positions are **Z/S** and **Q/D**. Hold **Space** to climb or **Shift** to descend. Move the mouse to look around. **C** or **Y** changes the camera. **Tab** hides the hints during flight. The flight display shows speed in knots, height above the water in metres and the bearing home in amber.
@@ -103,7 +138,7 @@ A second run flew all seven airframes from boarding to dismount, feeding the sim
 
 ## Traffic update
 
-[Compare screenshots and lane paths](Preview/Traffic.html) · [Per-site results](Traffic.csv)
+[Compare screenshots and lane paths](../Preview/Traffic.html) · [Per-site results](Traffic.csv)
 
 All 675 road segments remain. Drivers now follow turns tangent to their approach and exit lanes. The two lanes on the Ring stay in order around bends. New directional arrows and dotted guides make the choices visible. Drivers have to allow room to merge before the stop line, with additional space for the back of a long vehicle. Sidewalk landings, crossings and stop bars use the same survey. Conflicting diagonals receive separate green phases. The Archive, vehicle models, player handling, mission definitions and save format are unchanged.
 
@@ -190,7 +225,7 @@ The shipped island has 675 street segments, 288 blocks and 371 junctions. The Ri
 
 ### Night loop
 
-The first column matches the [printed route](Preview/Loop.html). The debug index is zero-based for GRIDLOCK_STATION. Enter at night with E or pick a paying job from HEADHUNT. The train moves on after a wave. Taking the stairs returns you to the current station's pavement. The two entrances in Drowned Quarter close the loop.
+The first column matches the [printed route](../Preview/Loop.html). The debug index is zero-based for GRIDLOCK_STATION. Enter at night with E or pick a paying job from HEADHUNT. The train moves on after a wave. Taking the stairs returns you to the current station's pavement. The two entrances in Drowned Quarter close the loop.
 
 | Stop | Debug index | Station | District | Stairs x, z |
 |---|---|---|---|---|
@@ -274,14 +309,14 @@ Dismount with G or leave a vehicle with F, then press E at the illuminated gate.
 
 ## M2 · Art and street life
 
-Use [the guide](Preview/City.html) to compare the city at night with daylight and the 2002 Archive. The frames come from the game renderer. Some use a placed camera with the HUD hidden. The gallery also includes the title, a player view, the transfer gate and the zombie platform.
+Use [the guide](../Preview/City.html) to compare the city at night with daylight and the 2002 Archive. The frames come from the game renderer. Some use a placed camera with the HUD hidden. The gallery also includes the title, a player view, the transfer gate and the zombie platform.
 
 * **Downtown** combines setback towers, elevated crossings, traffic overhead and bright shop canopies. Below the tracks in Lowmarket, the market, garage, skate spot, phone work and stairs are within a short walk.
 * **Industry and water** use working yards, freight stacks, cranes, the Weir, a cable-supported causeway and the dry outer sprawl. Follow the water east to the Belfry and the two stops beyond The Stacks.
 * **Lighting** uses the existing material, light grid, shadow, probe, occlusion, reflection and post-processing paths. Sign spill, district palettes, fog and rain tie the windows and practical lights to the wet road. Near and distant tiles continue to use separate detail budgets. Street decoration uses generated meshes and repeated instances.
 * **Vehicles** use the Fleet Refined models and controls in 2087. The 2002 city keeps its original vehicle and pedestrian art. The overhead vehicles and rail traffic in Halcyon are scenery. The playable train is below ground.
 
-![The Harp on the way to Cinderfields](Preview/Harp.jpg)
+![The Harp on the way to Cinderfields](../Preview/Harp.jpg)
 
 ## M3 · Verification
 
@@ -365,7 +400,7 @@ For a location audit, launch the executable with GRIDLOCK_CHECK_ANCHORS=1 in its
 * Night-loop entries and campaign openings were exercised by automation. Freeform chases, replay behavior, all endings and long sessions still need player testing.
 
 **gridlock.cpp** SHA-256  
-9948a3225c5026a0369bc18a12da6ba9240e23bffc29bc976ad1f49631317ae8
+c62fe45f05e5609eb0451fc7397187875af0ab95087a7fe5178a276c09995cc1
 
 **gridlock.exe** SHA-256  
-c386f791a01a90626cd6187f37e1c99cfcf0afbbbfae06f154491765d99857b6
+270d8fd10e51063014669a1b8d369f854ad07bae1ca2749c55355f74c6062598
