@@ -3,7 +3,7 @@
 **Island edition 2087 + The Archive 2002**  
 Windows 10 / 11 · x86-64 · OpenGL 4.1
 
-[Download Last Call: Voiced](https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last%20Call%20-%20Voiced%20-%20Windows%20x64.zip) · [Live site](https://zer0toh3r0.github.io/halcyon/) · [Play guide](README.txt) · [Test notes](QA.md) · [City survey](HALCYON.md)
+[Download Last Call: Voiced](https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-Voiced-Windows-x64.zip) · [Live site](https://zer0toh3r0.github.io/halcyon/) · [Play guide](README.txt) · [Test notes](QA.md) · [City survey](HALCYON.md)
 
 ![Lantern Row at night](docs/assets/hero-lantern.jpg)
 
