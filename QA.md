@@ -1,47 +1,27 @@
-# Last Call · Voiced Edition
+# Last Call · Opening Night
 
-## Voice coverage
+## What runs in the game
 
-The Windows executable contains 229 recorded cues, about 18 minutes and 7 seconds of dialogue across 16 roles. All 21 story missions have voice acting. Volume is adjustable. The voice bus plays from memory, lowers the game mix during dialogue and drives the speaker’s jaw from the recording. The story’s title cards remain silent. The Archive, incidental free-roam messages and separate Neighborhood job chain are outside this recording pass.
+New Game starts a roughly 102-second in-engine prologue. The street scenes use the game’s vehicles, actors, pedestrians, traffic, weather, lighting and city geometry. A separate set dresses Dex’s garage for the opening. The prologue and the route into Furnace Rites run inside gridlock.exe. The preview movie is optional.
 
-The performances use Sound and the two voice references selected for the trailer. The game reuses Dex’s exact trailer reply and parts of Aurelia’s trailer recording. Additional performances use the same corresponding reference for each role. They are generated takes. Some changes in timbre, accent or word emphasis remain audible, especially in early Dex lines and Wrench’s garage scenes. Some takes were retimed or pitch-adjusted. The recollections and PA use additional filtering.
+The original 229 voice records are unchanged. Ten new Dex recordings use the existing Sound voice for Dex. The opening reuses Sledge’s call and the four Ironworks lines from the first mission. A phone-filtered copy of the first call and an original Sound score and effects track bring the total to 241 embedded records, covering 239 distinct dialogue cues. The title cards carry ambience without speech. The voice volume slider controls dialogue and the music setting controls the new score.
 
-Eight Moth lines were rewritten for Eden and its diner handoff after the original take was unavailable. The new scene follows a singing flower and Moth’s memory of her grandmother’s piano. The gameplay and rewards stay the same. The script also restores three phone lines, corrects callout speakers and activates situational dialogue. Source/Cues.tsv is the record of the delivered lines. The original bible is unchanged.
+## New Game and the first job
 
-## Checks on this edition
+- Background tests used a hidden Windows OpenGL target and disposable campaign directories. The playback run went through all 20 beats. The offline game mixer finished all 15 spoken cues naturally. The two chapter cards triggered no voice. The camera, prop shots and actor blocking were sampled across 56 frames.
+- Tested advancing with E, pausing and resuming during a line, holding Space to skip, leaving for the main menu and quitting before the first save. Exiting early left both an empty slot and a previously occupied slot unchanged. Confirmed replacement published a fresh run while retaining the previous files.
+- Both a full play and a skip delivered Dex on foot at Ironworks at 21:18. Checked the mission, crew truce, police cap, objective text, checkpoint, minimap flag, world beacon and Vandal location. The exact free sidewalk position depends on nearby traffic.
+- Reloaded at Lowmarket with the first job active, streamed the car back in, failed and retried, left the job and took it again, and checked that a completed job stayed cleared in the save. The title cards and briefing did not repeat.
 
-- The optimized Windows executable opened the embedded bank with exactly 229 cues. Its Halcyon audit returned zero issues in 381 locations and its two-city save conversion passed.
-- A hidden instrumented build checked 229 distinct runtime speaker and subtitle pairs against that same bank. All 229 resolved. Tests passed for interruption, pause, redraw, skip, retry, the five PA cues, Kestrel radio, the epilogue and subtitle timing.
-- The offline game mixer rendered every clip. Every result produced audible, finite output, moved the jaw signal and stopped. The highest sampled peak stayed below full scale. A per-line comparison of recorded and mixed energy over time found no lost or silent line.
-- The scripted progression run passed through all 21 missions and restored the end state. Venue, flight, truck and train tests ran separately. These checks use scripted movement and encounter shortcuts. They are not a manual playthrough. The mixer test used offline output without controlling the desktop or changing the PC’s audio settings.
-- Both editions share the Last Call profile, including when you start a new game. Game files in Last Call and Halcyon matched their original hashes. The notes below give additional context on testing of the underlying story release.
+## Story and SMS
 
-## Last Call baseline tests
+- Exercised the actual mouse and keyboard event handlers with synthetic events. Checked the opening delay, text preview, position, hover, OPEN, START, F2, quiet interval, 27-second repeat, contact briefing and end-of-campaign suppression. Checked that card clicks did not reach firing controls. Pursuit, police search, aircraft and active mission tests suppressed the prompt.
+- The opening and SMS test executable is built from the same game source with a hidden test entry point in place of the interactive window loop. It has no connection to the player's desktop, sound device or campaign.
+- All 21 story jobs were exercised in a scripted progression test. It checks story transitions, money, markers and save serialization. It simulates travel, encounter results and some objectives, including train and flight completion. It does not measure combat balance or replace a human playthrough.
+- The offline mixer exercised the 239 dialogue cues and the additional telephone version. The release executable passed the embedded bank check, two-city profile check and Halcyon location audit. The original Last Call - Voiced executable and source match their earlier SHA-256 digests.
 
-All play checks ran in the background. The visual tests used OpenGL 4.1 on an RTX 4070 Ti SUPER. This was an automated test pass with in-engine rendering and input. It did not include a human playing all 21 missions consecutively.
+## Save behavior and limitations
 
-| Check | Result |
-| --- | --- |
-| Windows release | Compiled the full two-city source with MinGW-w64 GCC 16.2.0 at -O2. Verified the shipped binary and source against the build output. |
-| Release location audit | 381 of 381 Halcyon locations passed, including the 21 story contacts. All 371 road junctions, 1,829 foot routes and 5,370 driving nodes in the topology check were connected. |
-| Other city | The Archive passed 309 of 310 checks. Its old firehouse chainsaw fails standing clearance. Lott Demolition has a free alternative. |
-| Profile compatibility | The release passed a Halcyon to Archive to Halcyon save conversion with 17 jobs completed, five markers, an updated balance, pollen and Aurora. |
-| Title and save | Tested the empty Load Game option, New Game, confirmation before replacement, the opening message and police deferral. In an isolated test directory, the game wrote the first job autosave. A second process used Load Game and verified the next offer, one completed job and $1,540 including the starting $40. |
-| Campaign | All 21 contacts, briefings, payouts, marker changes and save conversions passed in order. The test received $126,500 in mission pay, checked the six-marker clock, forced a timeout, retried and loaded the end state. |
-| Room interactions | Separate runs checked doorway clearance, timing challenges, rematches, the Lens, pickups, the desk conversations, all six sockets and return to the street. |
-| Transit | Tested both story trains, the ambush, station exits, the recording and early departure. Tested a loaded truck on the ramp, both Kestrel routes, beacon progression, impact recovery and landing. |
-| Crews and Hustle | Checked marker calls, backup vehicles, cooldowns, mission truces and postgame membership. Tested Aurora unlock, crafting, stock protection, delivery, retries and the older save format. |
-| Other city systems | Development builds ran 72 neighborhood checks, 17 station checks and 80 fast-travel arrivals. Also exercised wanted stars, gang fights and police backup, damage to buildings and streets, car impacts and free flight. |
-| Film | In-engine footage with staged cameras, edited timing, captions, titles and a separate soundtrack. Verified 960 frames at 1920 × 1080, 30 fps, 32 seconds, H.264 and 48 kHz stereo AAC. The whole export decoded successfully. |
+Previously started saves keep their existing progress. A pre-prologue campaign that never started the story still has the old free-roam invitation. The prologue requires New Game. Loading a new first-night save restores the initial foundry objective from home. Later jobs keep the campaign’s usual between-job save behavior. Saves do not store the exact street position or live combat. Returning to the main menu starts a fresh game process and can briefly close the window.
 
-## Test boundaries
-
-The baseline location audits and two-city format test ran on the original Last Call release binary. The play tests used instrumented builds of the Halcyon side with a hidden render target and isolated saves. The long progression test moved the player and vehicles between objectives, cleared some enemy encounters directly and supplied room, train and flight success states. Separate tests exercised those mechanics. These tests establish progression, interactions and persistence. They cannot rule out every traffic obstruction or establish combat balance, long-session stability or performance on another PC.
-
-## Edition details
-
-- The old skate lesson is available at Mina’s phone. Starting the story does not require the lesson.
-- Free roam still has five wanted levels. Last Call suppresses player wanted stars for active story jobs. Crew conflict and scripted pursuers remain separate.
-- A legacy sexual interaction that could target child NPCs was removed in both cities of this edition.
-- The story trailer uses its own soundtrack and cinematic camera moves. The spoken campaign is in the game executable.
-- The supplied story bible contains major spoilers. The in-game prompts describe the controls, checkpoints and encounter rules implemented in this build.
+The older Archive map retains the known firehouse chainsaw clearance issue mentioned in the field guide.

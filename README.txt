@@ -1,4 +1,4 @@
-GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   VOICED EDITION
+GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   OPENING NIGHT
 Windows 10 and 11, x86-64   |   Island edition 2087 + The Archive 2002
 
 Double-click gridlock.exe in this folder. Allow time for the first shader
@@ -8,7 +8,7 @@ a lighter render. F3 displays frame times. F11 toggles full screen.
 
 VOICE ACTING
 
-All 21 Last Call missions use recorded dialogue. The 229 cues include
+All 21 Last Call missions use recorded dialogue. The 239 cues include
 briefings, calls, crew chatter, recovered memories, train and aircraft
 sequences, public announcements and the epilogue.
 
@@ -16,34 +16,52 @@ Adjust Voice volume in Options. Its starting level is 90 percent. Master
 volume also affects dialogue. The background mix dips when someone is
 speaking. Subtitles stay on. E advances a line. Hold Space to skip a scene.
 
-This edition shares the Last Call save slot. Choose Load Game to continue.
-New Game asks for confirmation if the slot is occupied. Older Halcyon and
-the original Gridlock have separate profiles. The Archive, neighborhood
-jobs, ordinary street text and chapter cards keep their original format.
+NEW GAME AND LOAD GAME
+
+The game opens at the main menu. New Game highlights the first empty slot.
+Use the mouse or the movement keys and Enter to choose one of five slots.
+Load Game shows your city, mission progress, cash and playtime.
+
+Slot 1 recognizes a previous Last Call save in place. To see the new
+opening and keep that campaign, select New Game and pick an EMPTY slot.
+
+Replacing a used slot requires confirmation. Cancel is highlighted first.
+The old run disappears from the list when the opening ends. Its files
+remain on disk. Unreadable slots are protected. New runs have separate
+phone data. Older Halcyon and the original Gridlock have separate profiles.
 
 FIRST NIGHT    /    FURNACE RITES
 
-Back up your Last Call profile first if you want to keep two separate runs.
+1   Choose New Game to play Dex's prologue. Press E to advance one line
+    or hold Space to skip. Esc pauses. Returning to the main menu or
+    quitting before the opening ends leaves the selected slot unchanged.
 
-1   Spend about 20 seconds in free roam. Watch for Sledge's message.
-    Use F2, select THE LAST CALL on the IFONE, then choose SET ROUTE.
-    You can also set this route as soon as the phone is available.
-
-2   Head to Ironworks in Rustline. For a shortcut, open the map and press
-    T before accepting the job. Pick Venues, then Ironworks. Step off your
-    board with G or leave the car with F. Meet Sledge outside by the gold
-    marker and press E. Starting another job or attracting police can
-    delay the offer until you are clear.
+2   Both the full opening and the skip bring you to Ironworks in Rustline
+    at 21:18. Your first save happens here. Sledge has already briefed you.
+    Mission 01 is active. The gold flag marks the Vandal at the foundry.
+    Loading this checkpoint starts you at home with the job still active.
 
 3   Find the Vandal V8 at the foundry. Board with F, follow the courier
     and ram the blue car until it stops. Keep the shipment intact. Get
     out, deal with the guards, press E at the crate and use the Vandal
     to bring both the car and the Volt back to Ironworks.
 
+BETWEEN JOBS
+
+When you are clear of trouble, look just above Dex's right shoulder.
+Hold LEFT ALT to aim the pointer and click OPEN or the message to see
+the full offer in IFONE. Click START to follow the same route as the
+phone's Set Route button. Travel to the contact for the briefing.
+Ignoring the card does not accept a job. F2 still opens IFONE directly.
+
+Press Esc during gameplay, choose MAIN MENU and confirm to save and
+return. The game reloads its window and world for a clean return to
+the title, like the Archive Line. Allow a moment for the loading screen.
+
 STORY CONTROLS
 
   F2                  Story progress, contacts and crew markers
-  E or Enter          Advance dialogue
+  E                   Advance dialogue
   Hold Space          Skip the current conversation
   E                   Talk, inspect, collect or enter
   Space               Hit a timed prompt in a venue
@@ -58,8 +76,8 @@ person, center the mark and walk within reach.
 
 Progress saves between jobs. Checkpoint retries are available for about
 45 seconds back in free roam. If the prompt has gone, meet the contact
-again. Quitting during a job returns you to the last saved free roam
-state. Let the save indicator finish before closing the game.
+again. After the first job, quitting mid-mission keeps the last
+free-roam save. Let the save indicator finish before closing the game.
 
 There are three acts and 21 missions. Earning a crew marker lets you tap
 that crew on the phone for street backup. Choose a clear road outside
@@ -77,7 +95,7 @@ For the older jobs, choose NEIGHBORHOOD in the IFONE dispatch view.
 
 FIND YOUR WAY
 
-A new game opens at the Lowmarket safehouse at 21:18. Face east along the
+Load a Halcyon save at the Lowmarket safehouse. Face east along the
 market rail. Your garage is by the kerb, the skate spot is west of home, and
 the supplies and night market are on the same block. Turn north on the
 central boulevard to see the Needle. Take the Tidal Artery west for the Span.
@@ -180,7 +198,7 @@ Finish the active job, race, raid or HEADHUNT assignment and lose any pursuit
 before travel. Cars, bikes, garage choices and vehicle damage stay local.
 The crossing writes the save, closes the current window, then starts the
 other city in the same game executable. Give it time to load. If a crossing
-is interrupted after saving, reopen gridlock.exe to complete the arrival.
+is interrupted after saving, use Load Game and choose that slot to arrive.
 
 The two cities share your character, money, equipment, phone, crew, Hustle
 stock, reputation and global records. The Archive uses its original weapon
@@ -253,10 +271,15 @@ your earnings. Leaving a wave early costs one fifth of the payout.
 
 PROFILE AND SOURCE
 
-  %APPDATA%\GRIDLOCK 02 Last Call\save.txt
+  %APPDATA%\GRIDLOCK 02 Last Call\
 
-Back up that whole folder with the game closed to keep your IFONE files
-too. There is no automatic import from other editions.
+Back up the whole folder with the game closed. The original slot 1
+uses save.txt in this folder until it is replaced in the slot picker.
+Each new campaign has its own Slot NN - Run NNNN folder. The small
+slot-NN.txt files select the active runs. Keep the matching folders and
+index files together. The preferences file is shared by all slots.
+Older single-slot editions do not understand these new indexes.
+Avoid playing the same campaign in two copies at once.
 
 The game only needs gridlock.exe. The game code is in gridlock.cpp.
 BUILD.cmd uses MinGW-w64 POSIX for x86-64 and Source\Dialogue.bin to make
@@ -265,14 +288,17 @@ executable. The compiler intermediate gridlock-code.exe has no voice data.
 The release was built with GCC 16.2.0.
 See LICENSE, NOTICE.md and THIRD-PARTY-NOTICES.txt for credits and terms.
 
+  Opening Night.mp4                  In-game opening and first handoff
+  Opening Night - Discord.mp4        Compact 432p capture
   Last Call - Story Trailer.mp4       32 seconds, 1080p, stereo
   Preview\index.html                  Offline cast and mission gallery
   QA.md                               Test coverage and known limitations
+  HALCYON_LAST_CALL_OPENING_SCRIPT.md  Original prologue brief
   HALCYON_LAST_CALL_STORY_BIBLE.md    Story reference with ending spoilers
 
 The story bible is the original reference. Source\Cues.tsv lists the
-spoken script for this edition and includes spoilers. The music score
-recorded for the trailer remains exclusive to the film.
+spoken script for this edition and includes spoilers. The opening has
+its own score, ten new lines from Dex and five returning performances.
 
 One old chainsaw pickup inside the Archive firehouse fails the same
 clearance check as in the original game. Try the free one at Lott

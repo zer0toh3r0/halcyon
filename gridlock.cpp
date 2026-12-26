@@ -2,7 +2,7 @@
 // ============================================================================
 //  GRIDLOCK '02  -  an open-world driving, stealing and skating game in one C++ file
 //
-//  New games begin in Lowmarket at 21:18 in 2087. Take the Archive Line
+//  New games start with a prologue, then Ironworks at 21:18. Take the Archive Line
 //  on foot at The Span to visit the preserved 2002 city. Press E at the
 //  terminal to return. Garages and local progress stay with each city.
 //
@@ -27,8 +27,7 @@
 //
 //  No external game assets. Visuals, music and effects
 //  come from this file. The four recorded voice clips are embedded as RIFF data.
-//  Progress is kept in ~/Library/Application Support/GRIDLOCK 02 Last Call/save.txt (macOS)
-//  or $XDG_DATA_HOME/GRIDLOCK 02 Last Call/save.txt (Linux, defaults to ~/.local/share), or %APPDATA%/GRIDLOCK 02 Last Call/save.txt (Windows).
+//  Five slots in GRIDLOCK 02 Last Call under the user data folder. Slot 1 recognizes the older save.txt.
 //
 //  CONTROLS (always listed at the bottom of the screen; TAB shows all of them)
 //    F2 .............. unfold IFONE or put it away. Mouse to select. ESC to go back.
@@ -455,6 +454,12 @@ void soundStop(void *);
 #include <vector>
 static float gReach=1;
 
+namespace Campaign {
+  constexpr int count=5;
+  // Transfers are scoped to a single child process. A desktop launch always
+  // goes to the main menu, even after an interrupted crossing.
+  static int request=0, active=0, next=0;
+}
 namespace HAL {
 
 
@@ -1140,6 +1145,7 @@ enum Key {
   K_AIM,
   K_PERF,
   K_EYES,
+  K_SMS,
   K_COUNT
 };  // F G H E Q X V T 1-8 RETURN, left mouse (or ctrl), right mouse
 struct Input {
@@ -39436,13 +39442,24 @@ namespace LC {
 static int progress=0,mission=0,markers=0,room=0,sockets=0,roomEpoch=0;
 static bool started=false,lens=false,scene=false,roomDone=false,broker=false,announced=false;
 static void meet(),restore(int done,bool begun),abandon(),pinOffer();
+static bool opening=false;
+static int openingBeat=0;
+static float openingU=0,openingTime=0;
+static void startOpening();
+static void finishOpening(),resumeFurnace();
+static bool openedNight=false;
 static bool harvest(),canVisit(int id),call(int member);
 static int secondsLeft();
 static int page=0;
+static bool smsOpen=false;
+static const char *offerText(int n);
+static void phoneRead();
 static std::string objective;
 struct Line { const char *name,*text; };
 using Lines=std::vector<Line>;
 struct Episode {const char *name,*giver,*where; int venue,crew,pay; Lines open,close,barks; };
+static const Lines firstCards={{"#HALCYON, 2087.","The Blackout took the morning.\nThe House took the night.\nSix crews took the corners.\nDex took the long way home."},
+    {"#ACT ONE   /   RED SHIFT","The House has called its markers.\nThe crews are buying guns.\nThe Span is closed in both directions.\nA man with red eyes wants his car back."}};
 static const Episode ep[22]={{},
 {"FURNACE RITES","SLEDGE","Ironworks / Rustline",6,0,1500,{{"SLEDGE","Somebody lifted a Vandal V8 out of my yard and drove it to the Furnace with a crate of Volt in the boot."},{"SLEDGE","My car doesn't walk. My Volt doesn't travel. Bring both back."},{"DEX","And if the buyer objects?"},{"SLEDGE","Object back. Hard."}},{{"SLEDGE","That's my paint. That's my Volt. That's my good mood back."},{"SLEDGE","Vale's been buying my stims with my own money. Now she's buying my cars. I'm starting to think she has a spreadsheet."}},{{"SLEDGE","There she is. Six hundred horses and a scratch where somebody's been clever."},{"SLEDGE","Careful with the crate! It's glass! It's also a felony!"},{"SLEDGE","You drive like a man who owes the road money. Good."}}},
 {"GRUDGE ON THE SPAN","SLEDGE","Harp Tolls / The Span",-1,0,2000,{{"SLEDGE","Vale's number two called my car a noise complaint with a licence plate."},{"SLEDGE","We're settling it on the Span. Two laps. No guns. No shortcuts. No excuses."},{"DEX","And if I lose?"},{"SLEDGE","Then you find out what a noise complaint sounds like from inside the complaint."}},{{"SLEDGE","They'll be telling this one at the Furnace for a week. Liars."},{"VALE","You cost me a race file, Dex. That's the first expense I've enjoyed."}},{{"SLEDGE","Be smooth. The Span's got a long memory and a short guard rail."},{"BLUE SHIFT","Ms. Vale sends her regards. She also sends her brake lights."},{"SLEDGE","Did you see his face? I've seen happier men win the lottery."}}},
@@ -58924,7 +58941,11 @@ static void sample(float dt){
   float target=VO::active()?sat(VO::mouth()):0;
   aperture=damp(aperture,target,target>aperture?52.f:27.f,dt);
 }
-static bool speaks(const char *role){return (sceneAudio||live)&&speaker==role;}
+static bool speaks(const char *role){
+  const int k=LC::openingBeat;
+  if(LC::opening&&k!=6&&k!=8&&(k<13||k>16))return false;
+  return (sceneAudio||live)&&speaker==role;
+}
 static void perform(Mood &m,float t){
   m.lcClock=t;
   m.talk=recorded?.32f+.68f*aperture:1.f;
@@ -69590,10 +69611,47 @@ struct Channel {
     if (advance) cursor.store((uint64_t(seen) << 32) | (live.phase / PHASES));
   }
 };
+// The score has its own cursor. Follow actual output samples, using the
+// game timeline to seek only after a skip or a long interruption.
+static std::atomic<const int16_t*> reel{nullptr};
+static std::atomic<int> reelEnd{0},reelAt{-1};
+struct Overture {
+  double head=0;
+  float mixIn=0, gain=0, last=0;
+  int wanted=-1;
+  void render(float* wl,float* wr,float* nl,float* nr,int n,bool musicOn){
+    const int dest=reelAt.load();
+    if(dest<0&&mixIn==0)return;
+    const auto *pcm=reel.load();
+    int end=reelEnd.load()-1;
+    if(!pcm||end<1)return;
+    bool held=manualPause.load()||menuPause.load();
+    // A held frame can be an I/O stall during a camera cut. Don't
+    // restart the cue every audio callback while the frame is loading.
+    if(dest>=0&&dest!=wanted&&(wanted<0||fabs(head-dest)>12000))head=dest;
+    wanted=dest;
+    for(int i=0;i<n;++i){
+      mixIn+=((dest>=0?.87f:0.f)-mixIn)*.00072f;
+      gain+=((musicOn&&!held&&dest>=0?1.f:0.f)-gain)*.002f;
+      int j=int(head);float sample=0;
+      if(j>=0&&j<end){
+        sample=(pcm[j]+float(head-j)*(pcm[j+1]-pcm[j]))/32768.f;
+        if(!held)head+=80./147.;
+      }
+      last+=(sample*gain-last)*.64f;
+      wl[i]*=1-mixIn;wr[i]*=1-mixIn;
+      nl[i]=nl[i]*(1-mixIn)+last;nr[i]=nr[i]*(1-mixIn)+last;
+    }
+    if(mixIn<.00001f&&dest<0){mixIn=gain=last=0;}
+  }
+};
+
+
 } // namespace LCVoice
 
 struct Mixer {
   LCVoice::Channel dialogue;
+  LCVoice::Overture openingTrack;
   float handsetDuck = 0;
   static constexpr float SR = 44100;
   enum { CH = 32, VN = 96, QN = 512, RIDES = 7, ECHO = 65536, LINES = 8, HALL = 8192 };
@@ -82213,6 +82271,7 @@ struct Mixer {
       for (int i = 0; i < n; i++) nl[i] += wl[i], nr[i] += wr[i], wl[i] = wr[i] = 0;
       cel.head(in.below, nl, nr, n);
     }
+    openingTrack.render(wl,wr,nl,nr,n,music.load());
     dialogue.mix(wl, wr, nl, nr, n);
     for (Svf &q : rumble) q.set(34, .75f);
     // master: a ceiling at -1 dB that looks 1.4 ms ahead, so that a bang keeps its front. It lets go quickly after a short peak and slowly when it has been
@@ -91650,7 +91709,7 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
       default:
         break;
     }
-  if (n.kit & KT_UMBRELLA && up) {  // eight ribs, tipped a little forward
+  if (n.kit & KT_UMBRELLA && up && len2(j[J_HEAD]-gLens)>2.89f) {  // eight ribs, tipped a little forward
     static const unsigned col[] = {0x17181c, 0x17181c, 0x1c2438, 0x6a1a20, 0x1f3a2c, 0xc8a020, 0x24407a, 0x2a2a2e};
     vec3 ax = norm(U + F * .12f), h = j[ha] - ax * .10f, t = h + ax * .92f;
     if (t.y < j[J_HEAD].y + .30f) t = t + ax * (j[J_HEAD].y + .30f - t.y);
@@ -112377,9 +112436,9 @@ struct Missions {
   bool lost(int k) const { return car[k].i >= 0 && !veh(k); }
   bool aboard(int k) const { return hero.riding() && hero.veh >= 0 && veh(k) && hero.veh == car[k].i; }
   // Puts a mission car in its place as soon as the streets there are loaded. Null until then.
-  Vehicle *need(int k, int kind, vec3 p, float yaw, vec3 col = {-1, 0, 0}) {
+  Vehicle *need(int k, int kind, vec3 p, float yaw, vec3 col = {-1, 0, 0}, float spawnRange=140.f) {
     if (Vehicle *c = veh(k)) return c;
-    if (car[k].i >= 0 || len2(flat(p - hero.p)) > 140 * 140 || !Driver::loaded(p)) return nullptr;
+    if (car[k].i >= 0 || len2(flat(p - hero.p)) > spawnRange*spawnRange || !Driver::loaded(p)) return nullptr;
     p = onLand(p);
     for (auto &c : cars.v)
       if (c.on && c.id != hero.veh && !c.mission && len(c.p - p) < VEH[kind].half.x + c.s().half.x + .6f) cars.remove(c.id);
@@ -117473,6 +117532,19 @@ struct Hud {
     taskT += dt;
     taskA = damp(taskA, gDash.task.empty() ? 0.f : 1.f, 9, dt);
     if (gDash.task.empty() || taskA < .02f) return y;
+    if(LC::mission>=1&&LC::mission<=21){
+      const auto lines=set(18,gDash.task,282);
+      const float x=28-30*(1-taskA),w=322,h=60+lines.size()*22.f;
+      Ink::Dim dim(ink,taskA);
+      ink.box(x,y,w,h,7,C(0x06121e,.91f));
+      ink.box(x,y+6,3,h-12,1,C(0xffcf73));
+      ink.fit(FN_CAPS,13,x+17,y+14,C(0x69edeb),fmt("LAST CALL     /     %02d",LC::mission),140);
+      ink.fit(FN_CAPS,13,x+w-15,y+14,C(0xb9cbd3),LC::ep[LC::mission].giver,138,1);
+      ink.fit(FN_STEN,22,x+16,y+35,C(0xffcf73),LC::ep[LC::mission].name,w-32);
+      ink.box(x+16,y+49,w-32,1,0,C(0xa6c9d8,.22f));
+      for(size_t i=0;i<lines.size();++i)lay(lines[i],x+17,y+65+i*22,18,C(Ink::PAPER));
+      take(x,y,w,h);return y+h+9;
+    }
     const auto l = set(18, gDash.task, 262);
     float w = 0;
     for (auto &q : l) w = std::max(w, lineW(q, 18));
@@ -119169,6 +119241,7 @@ struct MouseSpeed {
 struct SaveData {
   int lc[21]={},lcAct=1,lcMarkers=0;
   bool lcStarted=false,lcBroker=false,lcDone=false;
+  bool lcOpened=false,lcFurnace=false;
   int stories() const {int n=0;while(n<21&&lc[n])++n;return n;}
   // Owned by the current world only. The other chapter stays opaque on disk.
   static constexpr int ARSENAL = 8, CARDS = 3;
@@ -119210,6 +119283,8 @@ struct SaveData {
   void each(V &v) {
     v.set("jobs", jobs, DEF_N);
     v.num("lc.started",lcStarted,0,1);
+    v.num("lc.opened",lcOpened,0,1);
+    v.num("lc.furnace",lcFurnace,0,1);
     v.num("lc.act",lcAct,1,3);
     v.num("lc.markers",lcMarkers,0,63);
     v.num("lc.done",lcDone,0,1);
@@ -119528,12 +119603,198 @@ struct Saves {
     fclose(f);
     return data;
   }
-  static bool startHalcyon() {
-    const std::string dir = folder();
-    if (dir.empty()) return true;
+  // No profile is active on the title screen. All previews are read-only.
+  // A slot points to an entire playthrough, including its private IFONE files.
+  // The original single save is the fallback for slot one, without migration.
+  struct Card {
+    int id=0, generation=0, completed=0, city=1;
+    bool used=false, damaged=false;
+    long cash=0;
+    int seconds=0;
+    std::time_t stamp=0;
+    std::string dir, data;
+    std::string date()const {
+      char tmp[48]={};
+      if(stamp>0)if(auto p=std::localtime(&stamp))std::strftime(tmp,sizeof tmp,"%d %b %Y   %H:%M",p);
+      return tmp;
+    }
+  };
+  static std::string indexName(int id){return fmt("slot-%02d.txt",id);}
+  static std::string runDir(int id,int gen){
+    auto base=folder();
+    if(base.empty()||id<1||id>Campaign::count||gen<0)return {};
+    if(!gen)return id==1?base:std::string();
+    return base+fmt("/Slot %02d - Run %04d",id,gen);
+  }
+  static int status(const std::string &path,std::time_t &stamp){
+#ifdef _WIN32
+    struct _stat64 st;
+    if(_wstat64(plat::utf16(path.c_str()).c_str(),&st))return errno==ENOENT?0:-1;
+#else
+    struct stat st;
+    if(stat(path.c_str(),&st))return errno==ENOENT?0:-1;
+#endif
+    stamp=st.st_mtime;
+    return S_ISREG(st.st_mode)?1:-1;
+  }
+  static Card inspect(int id){
+    Card c;c.id=id;
+    const auto base=folder();
+    if(id<1||id>Campaign::count||base.empty()){c.damaged=true;return c;}
+    auto idx=base+"/"+indexName(id);
+    int h=status(idx,c.stamp);
+    if(h<0){c.damaged=true;return c;}
+    if(h){
+      auto pointer=readBounded(idx);
+      if(pointer.empty()||pointer.size()>8){c.damaged=true;return c;}
+      char *end=nullptr;
+      long v=strtol(pointer.c_str(),&end,10);
+      if(v<=0||v>999999||pointer!=std::to_string(v)+"\n"){c.damaged=true;return c;}
+      c.generation=int(v);
+    }
+    c.dir=runDir(id,c.generation);
+    if(c.dir.empty())return c;
+    auto path=c.dir+"/save.txt";
+    int state=status(path,c.stamp);
+    if(state!=1){c.damaged=state<0||h;return c;}
+    c.data=readBounded(path);
     SaveData d;
-    const auto raw = readBounded(dir + "/save.txt");
-    return raw.empty() || !parse(raw,d) || d.city == 1;
+    if(!parse(c.data,d)){c.damaged=true;return c;}
+    c.used=d.begun()||d.stories()||d.lcStarted||d.arrival;
+    c.completed=d.stories();c.city=d.city;c.cash=d.cash;c.seconds=int(d.secs);
+    c.damaged=!c.used&&h;
+    return c;
+  }
+  std::array<Card,Campaign::count> cards{};
+  Card pendingCard;
+  bool pendingOpening=false,uncommitted=false;
+  bool publishOpening(const SaveData &d){
+    auto bytes=text(d);
+    if(!makeRun(pendingCard,bytes)){
+      lost=true;
+      if(!told)gDash.say("NOT SAVED","Could not create the new save. Check free space.",0xff5a4a,6);
+      told=true;
+      return false;
+    }
+    dir=pendingCard.dir;last=bytes;held=d;
+    pendingCard=Card{};lost=told=uncommitted=false;markT=0;
+    return true;
+  }
+  void saveOpening(){
+    if(!pendingOpening||off||!on)return;
+    pendingOpening=false;uncommitted=true;
+    held=take();held.hour=21.3f;held.secs=std::max(1.,held.secs);
+    publishOpening(held);
+  }
+  int recent=0;
+  void scan(){
+    recent=0;
+    for(int id=1;id<=Campaign::count;++id){
+      auto &c=cards[id-1];c=inspect(id);
+      if(c.used&&(!recent||c.stamp>cards[recent-1].stamp))recent=id;
+    }
+  }
+  int firstEmpty()const{
+    for(auto &c:cards)if(!c.used&&!c.damaged)return c.id;
+    return 0;
+  }
+  // Ordinarily always show the Halcyon title. Only the child of a confirmed
+  // Archive trip or a selected Archive save can enter the second engine.
+  static bool startHalcyon(){
+    if(!Campaign::request)return true;
+    auto c=inspect(Campaign::request);
+    if(!c.used){Campaign::request=0;return true;}
+    return c.city==1;
+  }
+  static bool makeRun(Card &c,const std::string &first){
+    if(c.damaged||first.size()>=PROFILE_BYTES)return false;
+    const auto base=folder();
+    if(base.empty())return false;
+#ifdef _WIN32
+    _wmkdir(plat::utf16(base.c_str()).c_str());
+#else
+    mkdir(base.c_str(),0755);
+#endif
+    // Reserve a new directory exclusively. Never truncate an old run or move
+    // its photos. Publish its number only after the new save has been flushed.
+    for(int gen=c.generation+1;gen<=999999&&gen<=c.generation+128;++gen){
+      auto path=runDir(c.id,gen);
+#ifdef _WIN32
+      int result=_wmkdir(plat::utf16(path.c_str()).c_str());
+#else
+      int result=mkdir(path.c_str(),0755);
+#endif
+      if(result){if(errno==EEXIST)continue;return false;}
+      if(!write(path,"save.txt",first))return false;
+      auto now=inspect(c.id);
+      if(now.damaged||now.generation!=c.generation||now.data!=c.data)return false;
+      if(!write(base,indexName(c.id).c_str(),std::to_string(gen)+"\n"))return false;
+      c.dir=path;c.generation=gen;c.used=true;c.data=first;c.city=1;
+      return true;
+    }
+    return false;
+  }
+  void rememberOptions()const{
+    SaveData config;keep(config);
+    if(!folder().empty())write(folder(),"preferences.txt",text(config));
+  }
+  // This method is called only from a new title instance. Nothing from a
+  // previous session (including the other city) can bleed into a new run.
+  bool begin(Card c,bool fresh){
+    if(c.damaged||on||Campaign::active||transitReboot)return false;
+    SaveData d;
+    if(fresh){
+      keep(d);d.secs=1;d.hour=21.3f;
+      d.guns=0;
+      for(int i=0;i<WP_N;++i){
+        if(hero.has[i])d.guns|=1ull<<i;
+        d.ammo[i]=hero.ammo[i];
+      }
+      d.mend();
+      pendingOpening=true;pendingCard=c;
+    }else{
+      if(!c.used||!parse(c.data,d))return false;
+      if(c.city!=transitHome){
+        rememberOptions();
+        Campaign::next=c.id;
+        transitReboot=true;transitFade=0;
+        off=true;
+        return true;
+      }
+    }
+    Campaign::active=c.id;
+    dir=c.dir;held=d;on=false;lost=told=off=false;ours=true;
+    last=c.data;lastIdle.clear();markT=9;due=-1;t=0;
+    if(fresh){dir.clear();last.clear();anew();LC::startOpening();}
+    else{
+      // Global sound and graphics preferences survive changing campaigns.
+      // The clock, camera and weather still belong to the selected run.
+      int view[]={held.view[0],held.view[1]};int sky=held.sky;
+      keep(held);held.view[0]=view[0];held.view[1]=view[1];held.sky=sky;
+      options();
+      if(held.arrival==2)anew();else resume();
+      held.arrival=0;due=.25f;
+    }
+    return true;
+  }
+  void boot(){
+    scan();
+    held=SaveData();
+    if(recent)parse(cards[recent-1].data,held);
+    else if(!cards[0].damaged&&!cards[0].data.empty())parse(cards[0].data,held);
+    SaveData pref;
+    if(!folder().empty()&&parse(readBounded(folder()+"/preferences.txt"),pref))held=pref;
+    options();held=SaveData();
+    if(Campaign::request){
+      auto &c=cards[Campaign::request-1];
+      if(c.used&&c.city==transitHome&&parse(c.data,held)){
+        dir=c.dir;off=false;ours=true;last=c.data;Campaign::active=c.id;
+        // The profile owns journey-specific state. Preserve the global voice
+        // preference which the Archive side does not serialize.
+        held.voiceVolume=LCVoice::volume();
+        options();
+      }else Campaign::request=0;
+    }
   }
   static std::string text(SaveData d) {
     d.drug.packEden();
@@ -119633,51 +119894,7 @@ struct Saves {
 #endif
     return ok;
   }
-  // At the start: looks for a game to go on with and takes over its options. A file that is no save is put aside, and of one that does not come back word for
-  // word (damaged, edited, from another version) there is a copy.
-  void open(const std::string &d) {
-    off = false;
-    dir = d;
-    held = SaveData();
-    const std::string f = dir + "/save.txt", aside = dir + "/save.bad.txt";
-#ifdef _WIN32
-    struct _stat64 st;
-    const auto path = plat::utf16(f.c_str());
-    const bool exists = !dir.empty() && !_wstat64(path.c_str(), &st);
-    auto readFile = [&]() { return _wfopen(path.c_str(), L"rb"); };
-#else
-    struct stat st;
-    const bool exists = !dir.empty() && !stat(f.c_str(), &st);
-    auto readFile = [&]() { return fopen(f.c_str(), "rb"); };
-#endif
-    if (exists) {
-      std::string s;
-      bool ok = S_ISREG(st.st_mode) && st.st_size >= 0 && st.st_size < PROFILE_BYTES;
-      if (ok) {
-        if (FILE *q = readFile()) {
-          s.resize((size_t)st.st_size);
-          s.resize(fread(&s[0], 1, s.size(), q));
-          fclose(q);
-        } else
-          ok = false;
-      }
-      SaveData q;
-      const bool blank = ok && s.find_first_not_of(" \t\r\n") == std::string::npos;
-      if (!ok || (!blank && !parse(s, q)))
-        replace(f, aside);
-      else if (!blank) {
-        held = q;
-        if (!q.arrival && text(q) != s) write(dir, "save.bad.txt", s);
-      }
-    }
-    ours = !held.begun();
-    on = lost = told = false;
-    due = -1;
-    t = 0;
-    last = text(held);
-    lastIdle.clear();
-    options();
-  }
+
   // Committing the current chapter and the destination is one atomic rename.
   // Stop the asynchronous pen first. On any failure keep playing in this world.
   bool cross(bool fresh = false) {
@@ -119701,6 +119918,7 @@ struct Saves {
       return false;
     }
     // quit() still flushes IFONE, but cannot write the origin over this ticket.
+    Campaign::next=Campaign::active;
     off = transitReboot = true;
     LCVoice::stop();
     transitFade = 0;
@@ -119748,8 +119966,12 @@ struct Saves {
 
   // Hands a new text to the pen unless nothing has changed; false while the pen is still busy. Time that passes is no change.
   bool put(bool loud_) {
-    if (busy||LC::mission) return false;
-    const SaveData d = take();
+    if (pendingOpening||off||!on||busy||LC::mission) return false;
+    SaveData d = take();d.secs=std::max(1.,d.secs);
+    if(uncommitted){
+      // On disk failure, retry on the next save interval, never every frame.
+      publishOpening(d);t=0;return true;
+    }
     SaveData i = d;
     i.secs = 0;
     i.hour = 0;
@@ -119772,6 +119994,8 @@ struct Saves {
   void step(float dt) {
     if (off) return;
     if (!on) start(ours);
+    if(pendingOpening)return;
+    if(transitReboot)return;
     markT += dt;
     if (const int r = result.exchange(0)) {
       lost = r == 2;
@@ -119795,18 +120019,37 @@ struct Saves {
     } else if ((t += dt) > 60)
       t = put(false) ? 0 : 59;
   }
-  // The last word, on every way out. A new game that has hardly begun leaves the old one alone.
-  void quit() {
-    IFone::savePhone();
-    if (off) return;
-    if (pen.joinable()) pen.join();
-    if (result.exchange(0) == 2) last.clear();
-    SaveData d = held;
-    if (on && !LC::mission && (ours || take().secs > 60)) d = take();
+  // Wait for the background writer before switching worlds. An unfinished
+  // story job must never replace its pre-mission free-roam checkpoint.
+  bool flushGame(){
+    if(pendingOpening)return true;
+    if(off||!on)return true;
+    if(pen.joinable())pen.join();
+    if(result.exchange(0)==2)last.clear();
+    SaveData d=held;
+    if(!LC::mission)d=take();
     keep(d);
-    const std::string s = text(d);
-    if (s != last && write(dir, "save.txt", s)) last = s;
-    off = true;
+    d.secs=std::max(1.,d.secs);
+    if(uncommitted)return publishOpening(d);
+    auto bytes=text(d);
+    if(bytes.size()>=PROFILE_BYTES||(bytes!=last&&!write(dir,"save.txt",bytes))){
+      last.clear();lastIdle.clear();lost=true;return false;
+    }
+    held=d;last=bytes;lost=false;return true;
+  }
+  bool toTitle(){
+    if(transitReboot||off||!on||!flushGame())return false;
+    Campaign::next=0;
+    transitFade=0;
+    transitReboot=true;
+    off=true;
+    return true;
+  }
+  void quit(){
+    if(!pendingOpening&&!uncommitted)IFone::savePhone();
+    if(!off)flushGame();
+    if(Campaign::active||!transitReboot)rememberOptions();
+    off=true;
   }
 
   // ---- what the player sees of it ----
@@ -119852,7 +120095,7 @@ static void transitScreen(float alpha, const char *name, float progress) {
   const float x=ink.W*.5f, y=ink.H*.5f, w=std::min(430.f,ink.W*.79f);
   Ink::Dim dim(ink, alpha);
   ink.box(0,0,ink.W,ink.H,0,Ink::C(0x060c18));
-  ink.text(FN_CAPS,16,x,y-46,Ink::C(0x65efda),"ARCHIVE LINE",0);
+  ink.text(FN_CAPS,16,x,y-46,Ink::C(0x65efda),transitReboot&&!Campaign::next?"LAST CALL":"ARCHIVE LINE",0);
   ink.fit(FN_STEN,37,x,y,Ink::C(0xf5f2e7),name,w,0);
   ink.box(x-w*.5f,y+44,w,3,1,Ink::C(0x264452));
   ink.box(x-w*.5f,y+44,w*sat(progress),3,1,Ink::C(0x65efda));
@@ -119860,7 +120103,7 @@ static void transitScreen(float alpha, const char *name, float progress) {
 }
 static void transitHUD(bool play) {
   if (transitReboot) {
-    transitScreen(sat(transitFade*3.5f),transitHome ? "THE ARCHIVE  /  2002" : "HALCYON  /  2087", .12f*sat(transitFade*2.f));
+    transitScreen(sat(transitFade*3.5f),!Campaign::next?"MAIN MENU":transitHome?"THE ARCHIVE  /  2002":"HALCYON  /  2087", .12f*sat(transitFade*2.f));
   } else if (transitArrival > 0) {
     transitScreen(sat(transitArrival*1.65f),transitCity(),1);
   } else if (play && !hero.dead && !hero.busted && transitNear()) {
@@ -119979,7 +120222,7 @@ struct FrameMeter {
 static FrameMeter meter;
 
 struct Front {
-  enum Page { HOME, KEYS, OPTIONS, STATS, CHART, GANG, HUSTLE } page = HOME;
+  enum Page { HOME, KEYS, OPTIONS, STATS, CHART, GANG, HUSTLE, CREATE_RUN, LOAD_RUN } page = HOME;
   enum HTab { HT_LAB, HT_SUPPLY, HT_SELL, HT_RAID, HT_MARKET, HT_GUIDE, HT_N };
   int sel = 0, opt = 0, tab = GU_FOOT, gangSel = 0;
   int hustleTab = 0, hustleSel = 0, hustleQty = 1, hustleGuidePage = 0;
@@ -120181,39 +120424,97 @@ struct Front {
     int id;
   };
   std::vector<Spot> spots;  // spots: what the mouse can hit, as drawn last
-  std::vector<std::pair<const char *, int>> items() const {
-    if (!title && under::run.on())
-      return {{"RESUME", 0}, {"CONTROLS", 2}, {"OPTIONS", 4}, {asked && sel == 3 ? "SURE? STAIRS IT IS" : "WALK OFF THE JOB", 8}, {!asked || sel != 4 ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
-    if (!title && LC::mission)
-      return {{"RESUME",0},{"MAP",1},{"GANGS",9},{"HUSTLE",10},{"CONTROLS",2},{"STATS",3},{"OPTIONS",4},{asked&&sel==7?"CONFIRM EXIT":"LEAVE JOB",11},{asked&&sel==8?"QUIT GAME?":"QUIT",5}};
-    if (!title)
-      return {{"RESUME", 0}, {"MAP", 1},     {"GANGS", 9},   {"HUSTLE", 10}, {"CONTROLS", 2},
-              {"STATS", 3},  {"OPTIONS", 4}, {!asked ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
-    if (saves.held.begun()) return {{"LOAD GAME", 6}, {asked ? "START OVER?" : "NEW GAME", 7}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
-    return {{"NEW GAME", 0}, {"LOAD GAME", 6}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
+  int choice=0;
+  bool replacing=false,acceptReplace=false;
+  std::string slotWarning;
+  void showSlots(bool fresh){
+    go(fresh?CREATE_RUN:LOAD_RUN);saves.scan();
+    choice=std::max(0,(fresh?saves.firstEmpty():saves.recent)-1);
+    replacing=acceptReplace=false;slotWarning.clear();spots.clear();
   }
-  // The small print under an entry of the column.
-  std::string note(int id) const {
-    if (page != HOME) return "";
-    if (id == 6) return saves.held.begun()?fmt("%02d / 21    %s    /    $%s",saves.held.stories(),saves.held.lcBroker?"BROKER OF THE NIGHT":LC::ep[std::min(21,saves.held.stories()+1)].name,commas(saves.held.cash).c_str()):"No Last Call save yet."; 
-    if (!asked) return "";
-    if (id == 7) return "The new game takes the place of the saved one.";
-    if (under::run.on() && id != items()[std::min(sel, 4)].second) return "";
-    if (id == 8) return under::walkOffNote();
-    if (id==11&&sel==7) return "Return to the host to try again.";
-    if (id==5&&LC::mission) return sel==8?"Resume from your last free roam save.":"";
-    if (id == 5 && !title && under::run.on()) {
-      const long cost = under::bank() - under::takeaway();
-      static std::string s;
-      s = cost > 0 ? fmt("Quitting in the middle costs a fifth, this way too: $%s. Next time you start from the street.", commas(cost).c_str())
-                   : "Tonight's pay is yours. Next time you start from the street.";
-      return s;
+  Act slotInput(bool esc,bool ok,int dy,int dx,float wh,bool mv,bool tap,int at){
+    if(esc||(tap&&at==99)){
+      if(replacing)replacing=acceptReplace=false;
+      else go(HOME);
+      spots.clear();tick_();return NOTHING;
     }
-    if (id == 5 && !title)
-      return saves.lost          ? "Could not write the save file on this computer."
-             : missions.cur >= 0 ? "The job you are on starts over next time."
-                                 : "Next time you start at home, with all you have.";
-    return "";
+    auto &cards=saves.cards;
+    bool fresh=page==CREATE_RUN;
+    if(replacing){
+      if(dx||dy){acceptReplace=!acceptReplace;tick_();}
+      if((mv||tap)&&(at==97||at==98))acceptReplace=at==98;
+      if(tap&&(at==97||at==98))ok=true;
+      if(!ok||pageT<.24f)return NOTHING;
+      if(!acceptReplace){replacing=false;spots.clear();tick_();return NOTHING;}
+    }else{
+      if(!dy&&wh)dy=wh<0?1:-1;
+      int next=(choice+dy+Campaign::count)%Campaign::count;
+      if((mv||tap)&&at>=0&&at<Campaign::count)next=at;
+      if(next!=choice){choice=next;slotWarning.clear();tick_();}
+      if(tap&&at>=0&&at<Campaign::count)ok=true;
+      if(!ok||pageT<.16f)return NOTHING;
+    }
+    auto c=Saves::inspect(choice+1);
+    if(c.data!=cards[choice].data||c.generation!=cards[choice].generation||c.damaged!=cards[choice].damaged){
+      saves.scan();replacing=false;slotWarning="This slot changed. Check it before continuing.";spots.clear();return NOTHING;
+    }
+    if(c.damaged||(!fresh&&!c.used)){
+      slotWarning=c.damaged?"Could not read this save. Choose a different slot.":"This slot is empty. Choose New Game to start here.";
+      tick_(.72f);return NOTHING;
+    }
+    if(fresh&&c.used&&!replacing){
+      replacing=true;acceptReplace=false;pageT=0;slotWarning.clear();spots.clear();tick_();return NOTHING;
+    }
+    if(!saves.begin(c,fresh)){
+      replacing=false;slotWarning="Could not open this slot. Check storage and try again.";spots.clear();tick_(.72f);return NOTHING;
+    }
+    snd.play(SX_TAPE,.42f,0,1.3f);
+    if(transitReboot)return NOTHING;
+    go(HOME);sel=0;spots.clear();return RESUME;
+  }
+
+  std::vector<std::pair<const char *,int>> items() const {
+    if(title)return {{"NEW GAME",7},{"LOAD GAME",6},{"CONTROLS",2},{"OPTIONS",4},{"QUIT",5}};
+    std::vector<std::pair<const char *,int>> rows;
+    auto confirm=[&](){return asked&&sel==(int)rows.size();};
+    if(LC::opening){
+      rows={{"RESUME",0},{"CONTROLS",2},{"OPTIONS",4}};
+    }else if(under::run.on()){
+      rows={{"RESUME",0},{"CONTROLS",2},{"OPTIONS",4}};
+      rows.push_back({confirm()?"CONFIRM EXIT":"WALK OFF THE JOB",8});
+    }else{
+      rows={{"RESUME",0},{"MAP",1},{"GANGS",9},{"HUSTLE",10},{"CONTROLS",2},{"STATS",3},{"OPTIONS",4}};
+      if(LC::mission)rows.push_back({confirm()?"CONFIRM EXIT":"LEAVE JOB",11});
+    }
+    rows.push_back({confirm()?"RETURN TO MENU?":"MAIN MENU",12});
+    rows.push_back({confirm()?saves.lost?"QUIT UNSAVED?":LC::mission?"QUIT GAME?":"SAVE AND QUIT?":"QUIT",5});
+    return rows;
+  }
+  std::string note(int id)const{
+    if(page!=HOME)return "";
+    if(title){
+      if(id==7)return saves.firstEmpty()?"Play the opening. Choose a save slot.":"Choose a slot to replace.";
+      if(id==6){
+        if(!saves.recent)return "No saved stories yet.";
+        auto &c=saves.cards[saves.recent-1];
+        return fmt("Slot %02d    /    %02d of 21 complete    /    %s",c.id,c.completed,c.city?"Halcyon":"The Archive");
+      }
+      return "";
+    }
+    if(!asked||sel<0||sel>=(int)items().size()||id!=items()[sel].second)return "";
+    if(id==8)return under::walkOffNote();
+    if(id==11)return "Return to the contact to try again.";
+    if(id!=12&&id!=5)return "";
+    if(saves.lost)return id==12?"Save failed. Check free space and retry, or press Esc to stay.":"Save failed. Quitting may lose unsaved progress.";
+    if(saves.pendingOpening)return "Leave before the opening ends. Your save slot will stay unchanged.";
+    if(LC::openedNight&&LC::mission==1)return "Next time, start at home with Furnace Rites active.";
+    if(LC::mission)return "Leave this job and keep the last free roam save.";
+    if(under::run.on()){
+      long cost=under::bank()-under::takeaway();
+      return cost>0?fmt("Return to the street next time. Leaving costs $%s.",commas(cost).c_str()):"Your pay is saved. Next time you start on the street.";
+    }
+    if(missions.cur>=0)return "Save progress. This job restarts next time.";
+    return fmt("Save to slot %02d. Next time you start at home.",Campaign::active);
   }
   void go(Page p) {
     page = p;
@@ -120290,6 +120591,11 @@ struct Front {
       if (s) snd.play(SX_CLICK, .5f, 0, s == 1 ? 1.2f : .8f);
       return NOTHING;
     }
+    if(page==CREATE_RUN||page==LOAD_RUN){
+      auto result=slotInput(esc,ok,dy,dx,wh,mv,tap,at);
+      if(result==RESUME)in=Input();
+      return result;
+    }
     if (page == HOME) {
       auto it = items();
       int n = (int)it.size();
@@ -120309,6 +120615,7 @@ struct Front {
         sel = at;
         ok = true;
       }
+      if(esc&&asked){asked=false;tick_();return NOTHING;}
       if (esc && !title) return RESUME;
       if (esc) asked = false;
       if (ok) {
@@ -120316,7 +120623,7 @@ struct Front {
         snd.play(SX_TAPE, .35f, 0, 1.5f);
         switch (it[sel].second) {
           case 0:
-            if (title) saves.anew();
+
             act = RESUME;
             break;
           case 1:
@@ -120340,17 +120647,13 @@ struct Front {
           case 10:
             go(HUSTLE);
             break;
-          case 6:
-            if(!saves.held.begun())break;
-            saves.resume();
-            act = RESUME;
+          case 6: case 7:
+            showSlots(it[sel].second==7);
             break;
-          case 7:
-            if (asked) {
-              saves.anew();
-              act = RESUME;
-            }
-            asked = true;
+          case 12:
+            if(!asked)asked=true;
+            else if(saves.toTitle())LCVoice::stop();
+            else saves.lost=true;
             break;
           case 8:
             if (asked) {
@@ -120547,25 +120850,27 @@ struct Front {
   void column(float x, float y, float a) {
     Ink::Dim d(ink, a);
     auto it = items();
+    const float row=title?50.f:std::min(49.f,(ink.H-y-119.f)/(it.size()-1));
+    const float font=std::min(36.f,row*.73f);
     float yy = y;
     for (int i = 0; i < (int)it.size(); i++) {
       const std::string small = note(it[i].second);
       bool on = i == sel && page == HOME, here = i == sel && page != HOME;
-      float w = ink.width(FN_STEN, 36, it[i].first), in = smooth(.03f * i, .18f + .03f * i, title ? t - .7f : pageT + (page == HOME ? 0 : 9)),
+      float w = ink.width(FN_STEN, font, it[i].first), in = smooth(.03f * i, .18f + .03f * i, title ? t - .7f : pageT + (page == HOME ? 0 : 9)),
             xx = x - 36 * (1 - in);
       Ink::Dim q(ink, in);
       if (on) {
-        ink.poly({{xx-29,yy-25},{xx+w+74,yy-25},{xx+w+53,yy+25},{xx-29,yy+25}},C(Ink::CAB));
-        ink.box(xx-39,yy-25,5,50,0,C(Ink::STOP));
-        ink.text(FN_STEN, 38, xx, yy, C(Ink::NIGHT), it[i].first);
+        ink.poly({{xx-29,yy-row*.49f},{xx+w+74,yy-row*.49f},{xx+w+53,yy+row*.49f},{xx-29,yy+row*.49f}},C(Ink::CAB));
+        ink.box(xx-39,yy-row*.49f,5,row*.98f,0,C(Ink::STOP));
+        ink.text(FN_STEN, font+2, xx, yy, C(Ink::NIGHT), it[i].first);
       } else
-        ink.text(FN_STEN, 36, xx, yy, C(here ? Ink::CAB : Ink::PAPER, page == HOME || here ? 1 : .55f), it[i].first, -1, Hud::ol(2.6f, Ink::NIGHT, 2));
-      if (page == HOME) spots.push_back({x - 26, yy - 25, 260, 50, i});
+        ink.text(FN_STEN, font, xx, yy, C(here ? Ink::CAB : Ink::PAPER, page == HOME || here ? 1 : .55f), it[i].first, -1, Hud::ol(2.6f, Ink::NIGHT, 2));
+      if (page == HOME) spots.push_back({x - 26, yy - row*.5f, std::max(290.f,w+60), row, i});
       if (!small.empty()) {
-        ink.fit(FN_BODY, 17, xx, yy + 38, C(Ink::PAPER, .92f), small, ink.W - x - 20, -1, Hud::ol(2));
+        ink.fit(FN_BODY, 17, xx, yy + row*.5f+13, C(Ink::PAPER, .92f), small, ink.W - x - 20, -1, Hud::ol(2));
         yy += 26;
       }
-      yy += 50;
+      yy += row;
     }
   }
   void header(const char *s, float x, float y) {
@@ -121072,9 +121377,70 @@ struct Front {
     ink.fit(FN_TAPE, 13, x + 28, y + h - 16, C(Ink::PAPER, .70f), note, w - 56, -1, Hud::ol(1.2f));
   }
 
+  void drawSlots(){
+    const float h=ink.H,w=std::min(878.f,ink.W-112),x=62,y=std::max(28.f,(h-650)*.36f);
+    const unsigned gold=0xffce65,ice=0x75edff,white=0xf7f5ef,muted=0xa9bbc9,red=0xff748c;
+    bool fresh=page==CREATE_RUN;
+    ink.box(0,0,ink.W,h,0,C(0x030713,.34f));
+    ink.side(0,0,x+w+270,h,C(0x030919,.96f),C(0x060b16,0));
+    ink.text(FN_CAPS,15,x,y+14,C(gold),"LAST CALL     /     HALCYON   2087");
+    ink.text(FN_STEN,52,x,y+56,C(white),fresh?"NEW GAME":"LOAD GAME",-1,Hud::ol(2));
+    ink.box(x+w-116,y+26,116,43,5,C(over()==99?0x35485e:0x101e32,.96f));
+    ink.key(x+w-104,y+47,"ESC",12);ink.text(FN_CAPS,15,x+w-15,y+47,C(white),"BACK",1);
+    spots.push_back({x+w-116,y+26,116,43,99});
+    ink.text(FN_BODY,18,x,y+102,C(white),fresh?"Choose a save slot for a new story.":"Choose a save to continue from your last safe point.",-1,Hud::ol(2));
+    for(auto &c:saves.cards){
+      const bool hot=c.id-1==choice;
+      const float top=y+131+90*(c.id-1);
+      unsigned accent=c.damaged?red:hot?gold:c.used?ice:muted;
+      ink.box(x,top,w,82,5,C(hot?accent:0x627893,hot?.97f:.37f));
+      ink.box(x+1.5f,top+1.5f,w-3,79,4,C(hot?0x192330:0x081020,.984f));
+      ink.box(x,top,5,82,1,C(accent,hot?1:.6f));
+      ink.text(FN_CAPS,12,x+48,top+22,C(accent),"SLOT",0);
+      ink.text(FN_STEN,32,x+48,top+51,C(hot?gold:white),fmt("%02d",c.id),0);
+      ink.box(x+91,top+14,1,54,0,C(accent,.31f));
+      if(c.used){
+        const std::string name=c.completed>=21?"STORY COMPLETE":LC::ep[c.completed+1].name;
+        ink.fit(FN_STEN,24,x+113,top+25,C(white),name,w-537,-1);
+        ink.text(FN_BODY,15,x+113,top+55,C(muted),fmt("%s    /    %dh %02dm    /    $%s",c.city?"Halcyon":"The Archive",c.seconds/3600,c.seconds/60%60,commas(c.cash).c_str()));
+        ink.text(FN_CAPS,15,x+w-386,top+27,C(accent),fmt("%02d / 21   COMPLETE",c.completed));
+        for(int k=0;k<21;++k)ink.box(x+w-386+k*8+4*(k/7),top+49,6,9,1,C(k<c.completed?accent:0x38485c));
+        ink.text(FN_CAPS,14,x+w-20,top+27,C(c.id==saves.recent?ice:muted),c.id==saves.recent?"MOST RECENT":"SAVED",1);
+        ink.fit(FN_BODY,15,x+w-20,top+54,C(white),c.date(),171,1);
+      }else{
+        ink.text(FN_STEN,24,x+113,top+26,C(c.damaged?red:hot?white:muted),c.damaged?"UNAVAILABLE":"EMPTY");
+        ink.text(FN_BODY,16,x+113,top+55,C(muted),c.damaged?"Unreadable save. The original files are protected.":fresh?"Prologue   /   Halcyon, 2087   /   21:18":"No campaign saved here.");
+        if(hot&&fresh&&!c.damaged)ink.text(FN_CAPS,17,x+w-22,top+41,C(gold),"START HERE   >",1);
+      }
+      if(!replacing)spots.push_back({x,top,w,82,c.id-1});
+    }
+    auto &c=saves.cards[choice];
+    std::string hint=fresh?(c.used?"Stored progress stays on disk if you replace a slot.":"Your first save is made after the prologue, when Furnace Rites begins."):"Your story, inventory and phone stay together in each slot.";
+    if(!slotWarning.empty())hint=slotWarning;
+    ink.fit(FN_BODY,17,x,y+607,C(slotWarning.empty()?white:red),hint,w,-1,Hud::ol(1.7f));
+    foot({{"W S","Choose slot"},{"ENTER",fresh?"Select":"Load game"},{"ESC","Back"}});
+    if(replacing){
+      spots.clear();
+      ink.box(0,0,ink.W,h,0,C(0x020610,.83f));
+      const float a=ink.W*.5f-294,b=h*.5f-130;
+      ink.box(a,b,588,260,8,C(0x101b2c));
+      ink.box(a,b,588,4,0,C(gold));
+      ink.text(FN_CAPS,15,a+30,b+35,C(gold),"NEW GAME    /    LAST CALL");
+      ink.text(FN_STEN,36,a+30,b+77,C(white),fmt("REPLACE SLOT %02d?",c.id));
+      ink.text(FN_BODY,18,a+30,b+122,C(white),fmt("This run has %d of 21 missions complete.",c.completed));
+      ink.text(FN_BODY,17,a+30,b+150,C(muted),"The slot changes after the prologue. Old files stay on disk.");
+      for(int k=0;k<2;++k){
+        float xx=a+30+270*k;bool sel=(acceptReplace==bool(k));
+        ink.box(xx,b+183,258,51,4,C(sel?(k?red:gold):0x25354b));
+        ink.text(FN_CAPS,17,xx+129,b+208,C(sel?0x07121c:white),k?"REPLACE SLOT":"CANCEL",0);
+        spots.push_back({xx,b+183,258,51,97+k});
+      }
+    }
+  }
   void draw(const Snap &s, float dt) {
     const float W_ = ink.W, H = ink.H;
     spots.clear();
+    if(page==CREATE_RUN||page==LOAD_RUN){drawSlots();return;}
     if (page == CHART) {
       if(rapid.active)rapid.paint(mouse);else {chart.big(s, dt);CityTravel::launchButton();}
       return;
@@ -121105,10 +121471,11 @@ struct Front {
       column(74, page == HOME ? 356 : 300, 1);
     } else {
       header(page == HOME ? under::run.on() ? "ON BREAK" : "PAUSED" : page == KEYS ? "CONTROLS" : page == STATS ? "STATS" : page == GANG ? "GANGS" : page == HUSTLE ? "HUSTLE" : "OPTIONS", 66, 88);
-      column(74, 200, 1);
+      if(page==HOME)ink.text(FN_CAPS,16,74,151,C(0x75edff),fmt("SAVE SLOT   /   %02d",Campaign::active),-1,Hud::ol(2));
+      column(74, 201, 1);
     }
     if (page == HOME) {
-      foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", under::run.on() ? "Back to work" : "Back to the street"}});
+      foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", asked ? "Cancel" : under::run.on() ? "Back to work" : "Back to the street"}});
       if (W_ < 660) return;
       if (under::run.on())
         under::breakCard(W_ - 340, 200, 296);
@@ -121499,7 +121866,7 @@ void Saves::anew() {
   gangs.reset(-1, GANG_TURF_INIT);
   drugs.reset();
   player.equipStreet();
-  start(!held.begun());
+  start(true);
 }
 std::array<long, 10> Saves::marks() const {
   long w = 0;
@@ -121526,6 +121893,8 @@ SaveData Saves::take() const {
   d.jobs = M.done;
   d.lcStarted=LC::started;d.lcAct=std::min(3,1+LC::progress/7);
   d.lcDone=d.lcBroker=LC::broker;d.lcMarkers=LC::markers;
+  d.lcOpened=LC::openedNight;
+  d.lcFurnace=d.lcOpened&&LC::mission==1;
   for(int i=0;i<LC::progress;i++)d.lc[i]=1;
   d.cash = std::min(CASH_LIMIT, under::takeaway());  // what he has earned below and not yet carried upstairs is his too when he stops for the day
   d.weapon = hero.weapon;
@@ -121750,6 +122119,8 @@ void Saves::apply(const SaveData &d) {
   transitRecallHunt(d);
   player.board = true;
   mcam.yaw = cam.yaw = hero.yaw;
+  LC::openedNight=d.lcOpened||d.lcFurnace;
+  if(d.lcFurnace&&!d.stories()&&!d.arrival)LC::resumeFurnace();
 }
 namespace IFone {
 // ============================================================================
@@ -123263,7 +123634,7 @@ static void lcPhone(){
     txt(LC::broker?"BROKER OF THE NIGHT":e.name,40,248,32,14,PAPER);
     txt(Str(e.giver)+"    /    "+e.where,41,287,18,11,quiet);
     Str note=LC::broker?"You own the night. Call in any marker and the crew will answer.":LC::mission?LC::objective:
-       n==1?"You still drive? Ironworks, Rustline. Don't make me send a map.":e.open.empty()?"Meet your contact.":e.open.front().text;
+       LC::offerText(n);
     para(note,42,330,19,10.5,PAPER,618,25);
     if(!LC::broker){
       rr(40,404,640,48,9,LC::mission?0x22423d:gold);
@@ -131550,7 +131921,14 @@ struct Shell : Host {
       }
       if (!raised) release();
       else cursorVisible = 0;
-      if (raised && (len(hunt.ping) || hunt.pill < 4.5)) {  // a banner is up: that is what he wants to see
+      if(raised)LC::phoneRead();
+      if(raised&&LC::smsOpen){
+        LC::smsOpen=false;
+        if(S.app==A_CAM)camPower(false);
+        openApp(-1);
+        events.clear();S.drawer=0;S.sayT=0;
+        LC::page=1;
+      }else if (raised && (len(hunt.ping) || hunt.pill < 4.5)) {  // a banner is up: that is what he wants to see
         if (hunt.agreed) huntGo(!len(hunt.ping) || hunt.ping[0].offer ? HP_JOBS : HP_TALK);
         hunt.ping.clear();
         hunt.pill = 99;
@@ -228210,12 +228588,26 @@ struct Saves {
     fclose(f);
     return data;
   }
-  static bool startHalcyon() {
-    const std::string dir = folder();
-    if (dir.empty()) return true;
-    SaveData d;
-    const auto raw = readBounded(dir + "/save.txt");
-    return raw.empty() || !parse(raw,d) || d.city == 1;
+  void rememberOptions()const{
+    // Keep Halcyon's voice slider when the player is in the Archive.
+    HAL::SaveData cfg;
+    auto home=folder();
+    if(home.empty())return;
+    HAL::Saves::parse(readBounded(home+"/preferences.txt"),cfg);
+    SaveData d;keep(d);
+    cfg.music=d.music;cfg.shake=d.shake;cfg.volume=d.volume;cfg.flicker=d.flicker;cfg.invert=d.invert;
+    cfg.gain=d.gain;cfg.mouse=d.mouse;cfg.graphics=d.graphics;cfg.hdr=d.hdr;cfg.streaks=d.streaks;cfg.film=d.film;
+    cfg.mute=d.mute;
+    write(home,"preferences.txt",HAL::Saves::text(cfg));
+  }
+  void boot(){
+    if(!Campaign::request)return;
+    auto c=HAL::Saves::inspect(Campaign::request);
+    if(!c.used||c.city!=transitHome||!parse(c.data,held)){
+      Campaign::request=0;transitReboot=true;return;
+    }
+    Campaign::active=c.id;dir=c.dir;off=false;ours=true;last=c.data;
+    options();
   }
   static std::string text(SaveData d) {
     SaveOut o;
@@ -228314,51 +228706,7 @@ struct Saves {
 #endif
     return ok;
   }
-  // At the start: looks for a game to go on with and takes over its options. A file that is no save is put aside, and of one that does not come back word for
-  // word (damaged, edited, from another version) there is a copy.
-  void open(const std::string &d) {
-    off = false;
-    dir = d;
-    held = SaveData();
-    const std::string f = dir + "/save.txt", aside = dir + "/save.bad.txt";
-#ifdef _WIN32
-    struct _stat64 st;
-    const auto path = plat::utf16(f.c_str());
-    const bool exists = !dir.empty() && !_wstat64(path.c_str(), &st);
-    auto readFile = [&]() { return _wfopen(path.c_str(), L"rb"); };
-#else
-    struct stat st;
-    const bool exists = !dir.empty() && !stat(f.c_str(), &st);
-    auto readFile = [&]() { return fopen(f.c_str(), "rb"); };
-#endif
-    if (exists) {
-      std::string s;
-      bool ok = S_ISREG(st.st_mode) && st.st_size >= 0 && st.st_size < PROFILE_BYTES;
-      if (ok) {
-        if (FILE *q = readFile()) {
-          s.resize((size_t)st.st_size);
-          s.resize(fread(&s[0], 1, s.size(), q));
-          fclose(q);
-        } else
-          ok = false;
-      }
-      SaveData q;
-      const bool blank = ok && s.find_first_not_of(" \t\r\n") == std::string::npos;
-      if (!ok || (!blank && !parse(s, q)))
-        replace(f, aside);
-      else if (!blank) {
-        held = q;
-        if (!q.arrival && text(q) != s) write(dir, "save.bad.txt", s);
-      }
-    }
-    ours = !held.begun();
-    on = lost = told = false;
-    due = -1;
-    t = 0;
-    last = text(held);
-    lastIdle.clear();
-    options();
-  }
+
   // Committing the current chapter and the destination is one atomic rename.
   // Stop the asynchronous pen first. On any failure keep playing in this world.
   bool cross(bool fresh = false) {
@@ -228382,6 +228730,7 @@ struct Saves {
       return false;
     }
     // quit() still flushes IFONE, but cannot write the origin over this ticket.
+    Campaign::next=Campaign::active;
     off = transitReboot = true;
     transitFade = 0;
     return true;
@@ -228428,8 +228777,8 @@ struct Saves {
 
   // Hands a new text to the pen unless nothing has changed; false while the pen is still busy. Time that passes is no change.
   bool put(bool loud_) {
-    if (busy) return false;
-    const SaveData d = take();
+    if (off||!on||busy) return false;
+    SaveData d = take();d.secs=std::max(1.,d.secs);
     SaveData i = d;
     i.secs = 0;
     i.hour = 0;
@@ -228452,6 +228801,7 @@ struct Saves {
   void step(float dt) {
     if (off) return;
     if (!on) start(ours);
+    if(transitReboot)return;
     markT += dt;
     if (const int r = result.exchange(0)) {
       lost = r == 2;
@@ -228475,18 +228825,35 @@ struct Saves {
     } else if ((t += dt) > 60)
       t = put(false) ? 0 : 59;
   }
-  // The last word, on every way out. A new game that has hardly begun leaves the old one alone.
-  void quit() {
-    IFone::savePhone();
-    if (off) return;
-    if (pen.joinable()) pen.join();
-    if (result.exchange(0) == 2) last.clear();
-    SaveData d = held;
-    if (on && (ours || take().secs > 60)) d = take();
+  // Wait for the background writer before switching worlds. An unfinished
+  // story job must never replace its pre-mission free-roam checkpoint.
+  bool flushGame(){
+    if(off||!on)return true;
+    if(pen.joinable())pen.join();
+    if(result.exchange(0)==2)last.clear();
+    SaveData d=held;
+    if(!false)d=take();
     keep(d);
-    const std::string s = text(d);
-    if (s != last && write(dir, "save.txt", s)) last = s;
-    off = true;
+    d.secs=std::max(1.,d.secs);
+    auto bytes=text(d);
+    if(bytes.size()>=PROFILE_BYTES||(bytes!=last&&!write(dir,"save.txt",bytes))){
+      last.clear();lastIdle.clear();lost=true;return false;
+    }
+    held=d;last=bytes;lost=false;return true;
+  }
+  bool toTitle(){
+    if(transitReboot||off||!on||!flushGame())return false;
+    Campaign::next=0;
+    transitFade=0;
+    transitReboot=true;
+    off=true;
+    return true;
+  }
+  void quit(){
+    IFone::savePhone();
+    if(!off)flushGame();
+    if(Campaign::active||!transitReboot)rememberOptions();
+    off=true;
   }
 
   // ---- what the player sees of it ----
@@ -228531,7 +228898,7 @@ static void transitScreen(float alpha, const char *name, float progress) {
   const float x=ink.W*.5f, y=ink.H*.5f, w=std::min(430.f,ink.W*.79f);
   Ink::Dim dim(ink, alpha);
   ink.box(0,0,ink.W,ink.H,0,Ink::C(0x060c18));
-  ink.text(FN_CAPS,16,x,y-46,Ink::C(0x65efda),"ARCHIVE LINE",0);
+  ink.text(FN_CAPS,16,x,y-46,Ink::C(0x65efda),transitReboot&&!Campaign::next?"LAST CALL":"ARCHIVE LINE",0);
   ink.fit(FN_STEN,37,x,y,Ink::C(0xf5f2e7),name,w,0);
   ink.box(x-w*.5f,y+44,w,3,1,Ink::C(0x264452));
   ink.box(x-w*.5f,y+44,w*sat(progress),3,1,Ink::C(0x65efda));
@@ -228539,7 +228906,7 @@ static void transitScreen(float alpha, const char *name, float progress) {
 }
 static void transitHUD(bool play) {
   if (transitReboot) {
-    transitScreen(sat(transitFade*3.5f),transitHome ? "THE ARCHIVE  /  2002" : "HALCYON  /  2087", .12f*sat(transitFade*2.f));
+    transitScreen(sat(transitFade*3.5f),!Campaign::next?"MAIN MENU":transitHome?"THE ARCHIVE  /  2002":"HALCYON  /  2087", .12f*sat(transitFade*2.f));
   } else if (transitArrival > 0) {
     transitScreen(sat(transitArrival*1.65f),transitCity(),1);
   } else if (play && !hero.dead && !hero.busted && transitNear()) {
@@ -228853,37 +229220,39 @@ struct Front {
     int id;
   };
   std::vector<Spot> spots;  // spots: what the mouse can hit, as drawn last
-  std::vector<std::pair<const char *, int>> items() const {
-    if (!title && under::run.on())
-      return {{"RESUME", 0}, {"CONTROLS", 2}, {"OPTIONS", 4}, {asked && sel == 3 ? "SURE? STAIRS IT IS" : "WALK OFF THE JOB", 8}, {!asked || sel != 4 ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
-    if (!title)
-      return {{"RESUME", 0}, {"MAP", 1},     {"GANGS", 9},   {"HUSTLE", 10}, {"CONTROLS", 2},
-              {"STATS", 3},  {"OPTIONS", 4}, {!asked ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
-    if (saves.held.begun()) return {{"LOAD GAME", 6}, {asked ? "START OVER?" : "NEW GAME", 7}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
-    return {{"NEW GAME", 0}, {"LOAD GAME", 6}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
-  }
-  // The small print under an entry of the column.
-  std::string note(int id) const {
-    if (page != HOME) return "";
-    if (saves.lost && title && (id == 0 || id == 7))
-      return "Could not save your game. Free some space and try again.";
-    if (id == 6) return saves.held.begun()?Saves::line(saves.held):"No Last Call save yet."; 
-    if (!asked) return "";
-    if (id == 7) return "The new game takes the place of the saved one.";
-    if (under::run.on() && id != items()[std::min(sel, 4)].second) return "";
-    if (id == 8) return under::walkOffNote();
-    if (id == 5 && !title && under::run.on()) {
-      const long cost = under::bank() - under::takeaway();
-      static std::string s;
-      s = cost > 0 ? fmt("Quitting in the middle costs a fifth, this way too: $%s. Next time you start from the street.", commas(cost).c_str())
-                   : "Tonight's pay is yours. Next time you start from the street.";
-      return s;
+  std::vector<std::pair<const char *,int>> items() const {
+    if(title)return {{"NEW GAME",7},{"LOAD GAME",6},{"CONTROLS",2},{"OPTIONS",4},{"QUIT",5}};
+    std::vector<std::pair<const char *,int>> rows;
+    auto confirm=[&](){return asked&&sel==(int)rows.size();};
+    if(under::run.on()){
+      rows={{"RESUME",0},{"CONTROLS",2},{"OPTIONS",4}};
+      rows.push_back({confirm()?"CONFIRM EXIT":"WALK OFF THE JOB",8});
+    }else{
+      rows={{"RESUME",0},{"MAP",1},{"GANGS",9},{"HUSTLE",10},{"CONTROLS",2},{"STATS",3},{"OPTIONS",4}};
+      if(false)rows.push_back({confirm()?"CONFIRM EXIT":"LEAVE JOB",11});
     }
-    if (id == 5 && !title)
-      return saves.lost          ? "Could not write the save file on this computer."
-             : missions.cur >= 0 ? "The job you are on starts over next time."
-                                 : "Next time you start at home, with all you have.";
-    return "";
+    rows.push_back({confirm()?"RETURN TO MENU?":"MAIN MENU",12});
+    rows.push_back({confirm()?saves.lost?"QUIT UNSAVED?":false?"QUIT GAME?":"SAVE AND QUIT?":"QUIT",5});
+    return rows;
+  }
+  std::string note(int id)const{
+    if(page!=HOME)return "";
+    if(title){
+      
+      return "";
+    }
+    if(!asked||sel<0||sel>=(int)items().size()||id!=items()[sel].second)return "";
+    if(id==8)return under::walkOffNote();
+    if(id==11)return "Return to the contact to try again.";
+    if(id!=12&&id!=5)return "";
+    if(saves.lost)return id==12?"Save failed. Check free space and retry, or press Esc to stay.":"Save failed. Quitting may lose unsaved progress.";
+    if(false)return "Leave this job and keep the last free roam save.";
+    if(under::run.on()){
+      long cost=under::bank()-under::takeaway();
+      return cost>0?fmt("Return to the street next time. Leaving costs $%s.",commas(cost).c_str()):"Your pay is saved. Next time you start on the street.";
+    }
+    if(missions.cur>=0)return "Save progress. This job restarts next time.";
+    return fmt("Save to slot %02d. Next time you start at home.",Campaign::active);
   }
   void go(Page p) {
     page = p;
@@ -228954,6 +229323,7 @@ struct Front {
       if (s) snd.play(SX_CLICK, .5f, 0, s == 1 ? 1.2f : .8f);
       return NOTHING;
     }
+    if(title)return NOTHING;
     if (page == HOME) {
       auto it = items();
       int n = (int)it.size();
@@ -228973,6 +229343,7 @@ struct Front {
         sel = at;
         ok = true;
       }
+      if(esc&&asked){asked=false;tick_();return NOTHING;}
       if (esc && !title) return RESUME;
       if (esc) asked = false;
       if (ok) {
@@ -228980,7 +229351,7 @@ struct Front {
         snd.play(SX_TAPE, .35f, 0, 1.5f);
         switch (it[sel].second) {
           case 0:
-            if (title) { saves.cross(true); break; }
+
             act = RESUME;
             break;
           case 1:
@@ -229001,19 +229372,9 @@ struct Front {
           case 10:
             go(HUSTLE);
             break;
-          case 6:
-            if(!saves.held.begun())break;
-            saves.resume();
-            act = RESUME;
-            break;
-          case 7:
-            if (asked) {
-              if (!saves.cross(true)) {
-                asked = false;
-                gDash.say("START OVER","Unable to save. Check free space and try again.",0xff5a4a,4);
-              }
-            }
-            asked = true;
+          case 12:
+            if(!asked)asked=true;
+            else if(!saves.toTitle())saves.lost=true;
             break;
           case 8:
             if (asked) {
@@ -229192,24 +229553,26 @@ struct Front {
   void column(float x, float y, float a) {
     Ink::Dim d(ink, a);
     auto it = items();
+    const float row=title?50.f:std::min(49.f,(ink.H-y-119.f)/(it.size()-1));
+    const float font=std::min(36.f,row*.73f);
     float yy = y;
     for (int i = 0; i < (int)it.size(); i++) {
       const std::string small = note(it[i].second);
       bool on = i == sel && page == HOME, here = i == sel && page != HOME;
-      float w = ink.width(FN_STEN, 36, it[i].first), in = smooth(.03f * i, .18f + .03f * i, title ? t - .7f : pageT + (page == HOME ? 0 : 9)),
+      float w = ink.width(FN_STEN, font, it[i].first), in = smooth(.03f * i, .18f + .03f * i, title ? t - .7f : pageT + (page == HOME ? 0 : 9)),
             xx = x - 36 * (1 - in);
       Ink::Dim q(ink, in);
       if (on) {
-        ink.brush(xx - 88, yy - 28, w + 186, 56, C(Ink::CAB), .13f + i * .17f, .98f);
-        ink.text(FN_STEN, 38, xx, yy, C(Ink::NIGHT), it[i].first);
+        ink.brush(xx - 88, yy - row*.5f, w + 186, row, C(Ink::CAB), .13f + i * .17f, .98f);
+        ink.text(FN_STEN, font+2, xx, yy, C(Ink::NIGHT), it[i].first);
       } else
-        ink.text(FN_STEN, 36, xx, yy, C(here ? Ink::CAB : Ink::PAPER, page == HOME || here ? 1 : .55f), it[i].first, -1, Hud::ol(2.6f, Ink::NIGHT, 2));
-      if (page == HOME) spots.push_back({x - 26, yy - 25, 260, 50, i});
+        ink.text(FN_STEN, font, xx, yy, C(here ? Ink::CAB : Ink::PAPER, page == HOME || here ? 1 : .55f), it[i].first, -1, Hud::ol(2.6f, Ink::NIGHT, 2));
+      if (page == HOME) spots.push_back({x - 26, yy - row*.5f, std::max(290.f,w+60), row, i});
       if (!small.empty()) {
-        ink.fit(FN_BODY, 17, xx, yy + 38, C(Ink::PAPER, .92f), small, ink.W - x - 20, -1, Hud::ol(2));
+        ink.fit(FN_BODY, 17, xx, yy + row*.5f+13, C(Ink::PAPER, .92f), small, ink.W - x - 20, -1, Hud::ol(2));
         yy += 26;
       }
-      yy += 50;
+      yy += row;
     }
   }
   void header(const char *s, float x, float y) {
@@ -229693,10 +230056,11 @@ struct Front {
       column(74, page == HOME ? 356 : 300, 1);
     } else {
       header(page == HOME ? under::run.on() ? "ON BREAK" : "PAUSED" : page == KEYS ? "CONTROLS" : page == STATS ? "STATS" : page == GANG ? "GANGS" : page == HUSTLE ? "HUSTLE" : "OPTIONS", 66, 88);
-      column(74, 200, 1);
+      if(page==HOME)ink.text(FN_CAPS,16,74,151,C(0x75edff),fmt("SAVE SLOT   /   %02d",Campaign::active),-1,Hud::ol(2));
+      column(74, 201, 1);
     }
     if (page == HOME) {
-      foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", under::run.on() ? "Back to work" : "Back to the street"}});
+      foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", asked ? "Cancel" : under::run.on() ? "Back to work" : "Back to the street"}});
       if (W_ < 660) return;
       if (under::run.on())
         under::breakCard(W_ - 340, 200, 296);
@@ -298013,8 +298377,182 @@ static bool ready(){
 static bool nearHost(){
   return !mission&&announced&&progress<21&&progress!=6&&progress!=20&&close(host(progress+1),2.85f);
 }
+// BETWEEN JOBS. Transient state belongs to this free-roam interval, never to a save.
+static const char *offerText(int n) {
+  if(n==1) return "You still drive? Ironworks, Rustline. Don't make me send a map.";
+  return ep[n].open.empty() ? "Meet your contact." : ep[n].open.front().text;
+}
+struct StorySMS {
+  static constexpr float w=156,h=112,bar=74,button=31,split=78;
+  float age=0,x=0,y=0,mx=42,my=90,scale=1,lastHealth=-1;
+  bool shown=false,dismissed=false,held=false,pointed=false,press=false,pinged=false;
+  std::string route;
+  void sleep() {
+    age=0; shown=held=pointed=press=false; scale=1;
+  }
+  void dismiss() { sleep(); dismissed=true; }
+  void reset() {
+    if(!route.empty()&&gDash.task==route)gDash.task.clear();
+    *this=StorySMS();
+    smsOpen=false;
+  }
+  bool freeRoam() const {
+    return started && progress<21 && !broker && !mission && !scene && !dismissed && ready()
+      && (hero.mode==PM_FOOT||hero.mode==PM_BOARD||hero.riding())
+      && !IFone::phone.active() && !visitHall.active() && !rapid.active && rapid.fade<=0
+      && !hud.help && hud.helpA<.05f && missions.roll<0 && hero.aim<.15f
+      && !speechBus::front();  // Ambient dispatch subtitles use the reserved bottom band.
+  }
+  bool inside() const { return mx>=0&&mx<w&&my>=0&&my<h; }
+  bool start() const { return mx>=split+3&&mx<w-6&&my>=bar&&my<bar+button; }
+  // With capture disabled, use the actual client pointer, including the pop-in transform.
+  bool point(float u,float v,bool click) {
+    if(!shown||held||press)return false;
+    mx=w*.5f+(u*ink.W-x-w*.5f)/scale;
+    my=h*.5f+(v*ink.H-y-h*.5f)/scale;
+    pointed=inside();
+    press=pointed&&click;
+    return pointed;
+  }
+  void input(Input &in,float dt) {
+    // A real F2 open, even between repeats or before the first ping, reads this offer.
+    if(started&&!mission&&progress<21&&IFone::phone.active())dismiss();
+    if(!freeRoam()){sleep();return;}
+    const float hp=hero.hp+hero.armor;
+    bool hurt=lastHealth>=0&&hp+.0001f<lastHealth;
+    lastHealth=hp;
+    bool click=press;press=false;
+    const bool mouse=shown&&(in.down[K_SMS]||in.hit[K_SMS]||click);
+    if(mouse){
+      if(!pointed&&!held){mx=42;my=90;}
+      held=!pointed;
+      if(held){
+        mx=clampf(mx+in.mx*gReach*ink.px/scale,-12.f,w+12);
+        my=clampf(my+in.my*gReach*ink.px/scale,-12.f,h+12);
+      }
+      // Never dispatch either mouse button to a gun, the look camera or a phone just opened.
+      in.mx=in.my=0;
+      for(Key k:{K_FIRE,K_AIM,K_KICK,K_HEEL}){
+        in.down[k]=in.hit[k]=in.rel[k]=false;
+      }
+    }else held=false;
+    if(hurt||in.hit[K_PHONE]||in.hit[K_PAUSE]||in.hit[K_METHOD]||in.hit[K_HELP]||
+       in.down[K_AIM]||in.hit[K_FIRE]||in.down[K_FIRE]||in.hit[K_KICK]||in.hit[K_HEEL]){
+      sleep();return;
+    }
+    if(click&&shown&&inside()&&announced){
+      bool take=start();
+      dismiss();
+      if(take)pinOffer();
+      else {smsOpen=true;in.hit[K_PHONE]=true;}
+      return;
+    }
+    age+=dt;
+    // Do not lose the prompt to a clock tick while a player is pointing at it.
+    if(mouse||pointed)age=std::min(age,11.65f);
+    if(age>=29.f){age=2;pinged=false;}
+    if(age>=12.f)shown=false;
+  }
+  void draw(GLuint fb,int pw,int ph,const Snap &s,const View &v,float dt) {
+    if(!freeRoam()){sleep();return;}
+    if(!announced||age<2||age>=12||pw<1||ph<1)return;
+    ink.begin(fb,pw,ph);
+    float ax=ink.W*.5f,ay=ink.H*.495f;
+    if(!v.streetEyes){
+      float a,b;
+      if(hud.project(s.pos+vec3{0,hero.riding()?.9f:1.42f,0},a,b)){
+        ax=clampf(a,.46f*ink.W,.67f*ink.W);
+        ay=clampf(b,.455f*ink.H,.625f*ink.H);
+      }
+    }
+    // Reserve the entire top HUD band and both bottom dials. Ease out torso motion,
+    // but keep the input surface absolutely still when it is being pointed at.
+    const float tx=clampf(ax+39,.535f*ink.W,ink.W-w-24);
+    const float ty=clampf(ay-h*.5f-(hero.riding()?100.f:79.f),.24f*ink.H,.405f*ink.H);
+    if(!shown){x=tx;y=ty;}
+    else if(!held&&!pointed){x=damp(x,tx,8,dt);y=damp(y,ty,8,dt);}
+    x=clampf(x,24,ink.W-w-24);y=clampf(y,146,ink.H-h-212);
+    shown=true;
+    if(!pinged){snd.play(SX_PAGER,.34f);pinged=true;}
+    float t=age-2.f,pop=sat(t/.15f);
+    scale=1-.14f*(1-pop)*(1-pop);
+    const bool active=(held||pointed)&&inside();
+    const bool go=active&&start(),open=active&&!go;
+    const unsigned cyan=0x60f7ff,white=0xf5fbff,night=0x061124;
+    auto C=[](unsigned c,float a=1.f){return Ink::C(c,a);};
+    {
+      Ink::Dim fade(ink,sat((12-age)/.48f)*(.6f+.4f*pop));
+      Ink::Turn grow(ink,x+w*.5f,y+h*.5f,0,scale);
+      ink.shade(x-2,y+2,w+4,h+4,7,9,C(0x000715,.68f));
+      ink.shade(x,y,w,h,4,5,C(cyan,active?.21f:.10f));
+      ink.poly({{x+3,y+h-9},{x+21,y+h-1},{x-13,y+h+12}},C(night,.92f));
+      ink.line({x+.5f,y+h-7},{x-13,y+h+12},1.2f,C(cyan,.88f));
+      ink.line({x-13,y+h+12},{x+18,y+h-.5f},1.f,C(cyan,.62f));
+      ink.disc(x-13,y+h+12,1.6f,C(cyan));
+      ink.box(x,y,w,h,5,C(0x0b243b,.91f),C(0x040a18,.92f),1,C(cyan,active?1.f:.74f));
+      ink.box(x+1.5f,y+1.5f,w-3,19,3,C(cyan,.09f));
+      ink.box(x+7,y,25,1.8f,.8f,C(cyan));
+      ink.box(x+w-16,y+h-2,11,2,1,C(GOLD));
+      ink.box(x+w-2,y+h-13,2,9,1,C(GOLD));
+      ink.box(x+8,y+6,13,9,2,C(cyan));
+      ink.poly({{x+10,y+13},{x+15,y+13},{x+10,y+18}},C(cyan));
+      for(int k=0;k<3;++k)ink.disc(x+11.5f+3*k,y+10.5f,.85f,C(night));
+      ink.text(FN_CAPS,10.5f,x+26,y+11,C(cyan),"NEW SMS");
+      ink.text(FN_CAPS,9,x+w-9,y+11,C(0xaccadb),"IFONE",1);
+      ink.box(x+8,y+25,2,12,1,C(GOLD));
+      ink.fit(FN_CAPS,13,x+14,y+31,C(GOLD),ep[progress+1].giver,w-22);
+      // The HUD font atlas is ASCII-only, so use three dots for the ellipsis.
+      auto text=ink.wrap(FN_BODY,12.5f,offerText(progress+1),w-18);
+      if(text.size()>2){
+        auto &l=text[1];
+        while(!l.empty()&&ink.width(FN_BODY,12.5f,l+"...")>w-18)l.pop_back();
+        while(!l.empty()&&l.back()==' ')l.pop_back();
+        l+="...";
+      }
+      for(int i=0;i<2&&i<int(text.size());++i)
+        ink.fit(FN_BODY,12.5f,x+9,y+48+14*i,C(white),text[i],w-18);
+      ink.box(x+7,y+bar,68,button,3,C(cyan,open?.30f:.04f),C(cyan,open?.17f:.02f),
+              open?1.6f:1,C(open?white:cyan));
+      ink.text(FN_CAPS,12,x+41,y+bar+button*.5f,C(open?white:cyan),"OPEN",0);
+      ink.box(x+81,y+bar,68,button,3,C(go?0xfff9d5:0xffe6a4),C(go?0xffe3a8:GOLD),go?1.f:0,C(white));
+      ink.text(FN_CAPS,12,x+115,y+bar+button*.5f,C(night),"START",0);
+      if(!held&&!pointed){
+        ink.box(x+w-116,y+h+3,116,15,3,C(night,.89f));
+        ink.fit(FN_CAPS,9.5f,x+w-58,y+h+10.5f,C(white),"HOLD LEFT ALT  +  CLICK",106,0);
+      }
+      if(pop<1){
+        for(int i=0;i<3;++i){
+          float glitch=(i==1?-8:5)*(1-pop);
+          ink.box(x+glitch,y+9+i*31+26*pop,w,1.6f,0,C(i==1?GOLD:cyan,.55f*(1-pop)));
+        }
+      }
+      if(held){
+        const float u=x+mx,b=y+my;
+        ink.poly({{u-2,b-2},{u+12,b+10},{u-1,b+15}},C(night));
+        ink.line({u+4,b+8},{u+8,b+16},5,C(night));
+        ink.poly({{u,b+1},{u+9,b+9},{u,b+12}},C(active?white:cyan));
+        ink.line({u+4,b+8},{u+8,b+16},2,C(active?white:cyan));
+      }
+    }
+    ink.flush();
+  }
+};
+static StorySMS sms;
+
+
+static void phoneRead(){
+  if(started&&!mission&&progress<21)sms.dismiss();
+}
 static void pinOffer(){
-  if(!mission&&progress<21){gDash.pin=host(progress+1);pinned=gDash.pinOn=true;if(ready())announced=true;}
+  if(!mission&&progress<21){
+    sms.dismiss();
+    const int n=progress+1;
+    gDash.pin=host(n);pinned=gDash.pinOn=true;
+    if(!progress&&!announced)idle=20.f;else if(ready())announced=true;
+    sms.route=fmt("Meet %s    /    %s",ep[n].giver,ep[n].where);
+    if(ready()&&gDash.task.empty())gDash.task=sms.route;
+    if(!IFone::phone.active())gDash.say(ep[n].name,sms.route,GOLD,2.7f);
+  }
 }
 static void say(Line q){speechBus::line(q);}
 static void bark(int i){
@@ -298039,8 +298577,11 @@ static void readScene(Input &in,float dt){
 }
 static void pin(vec3 p,const std::string &text,float radius=1.6f){
   mark=p;objective=gDash.task=text;
-  gDash.goal=p;gDash.goalOn=true;gDash.blip(p,GOLD,BI_GOAL,true);
-  if(len2(flat(hero.p-p))<160*160)beacons.add(p,radius,GOLD);
+  gDash.goal=p;gDash.goalOn=true;
+  if(mission==1&&phase==TAKE)
+    gDash.blips.insert(gDash.blips.begin(),{p,GOLD,BI_GOAL,true,"Vandal V8  /  Foundry"});
+  else gDash.blip(p,GOLD,BI_GOAL,true);
+  if(len2(flat(hero.p-p))<(mission==1&&phase==TAKE?260*260:160*160))beacons.add(p,radius,GOLD);
 }
 static void meter(const char *what,float hp){gDash.meterName=what;gDash.meter=sat(hp);}
 static int foes(){
@@ -298110,7 +298651,7 @@ static Vehicle* park(int k,int kind,vec3 hint,unsigned paint,vec3 aim={}){
   float a=0;auto p=road(hint,a,aim);
   if(mission==19&&!k)p={-493.35f,.2f,622},a=PI*.5f;
   if(mission==2&&!k)p={-1030,.28f,4.7f},a=0;
-  return missions.need(k,kind,p,a,rgb(paint));
+  return missions.need(k,kind,p,a,rgb(paint),mission==1&&!k?165.f:140.f);
 }
 static void releaseRides(){
   for(int i=0;i<12;i++){
@@ -298123,6 +298664,8 @@ static void releaseRides(){
   missions.race=Race();missions.own=false;missions.pull=-1;
 }
 static void clearJob(){
+  if(openedNight&&mission==1){saves.held.lcFurnace=false;saves.due=.1f;}
+  sms.reset();
   speechBus::reset();
   if(mission){
     if(LCLine::ride==2||LCLine::flight==2)LCLine::abort();
@@ -298132,7 +298675,7 @@ static void clearJob(){
   speech.clear();resume={};objective.clear();roomEpoch++;gDash.tipT=0;
 }
 static void restore(int done,bool begun){
-  clearJob();LCCrew::reset();
+  clearJob();LCCrew::reset();openedNight=false;
   progress=std::max(0,std::min(21,done));started=begun||progress;markers=earned(progress);lens=progress>=5;
   announced=started;broker=progress==21;idle=again=notice=0;page=0;pinned=false;checkpoint={};
 }
@@ -298223,11 +298766,12 @@ static void meet(){
   if(n==21)gEnv.hour=4;
   gDash.clearJob();gDash.tipT=0;gDash.line.clear();gDash.lineT=0;
   Lines l;
-  if(n==1)l={{"#HALCYON, 2087.","The Blackout took the morning.\nThe House took the night.\nSix crews took the corners.\nDex took the long way home."},
-    {"#ACT ONE   /   RED SHIFT","The House has called its markers.\nThe crews are buying guns.\nThe Span is closed in both directions.\nA man with red eyes wants his car back."}};
+  if(n==1&&openedNight){resumeFurnace();return;}
+  if(n==1)l=firstCards;
   if(n==8)l={{"#ACT TWO   /   THE MEMORY TRADE","The clubs are selling memories.\nThe House is buying the best ones.\nThe last morning is for sale.\nThe Night Loop is running again."}};
   if(n==15)l={{"#ACT THREE   /   HARVEST","The House has foreclosed on the night.\nThe only thing not in the Book is what grows in Eden.\nAt 4:59, the Book closes.\nThe last call is coming."}};
   if(n==21)l={{"#LAST CALL","4:00 AM.\nThe Book closes in fifty-nine minutes.\nThe Broker is waiting.\nThe Book is open."}};
+  if(n==7||n==21)l.insert(l.end(),ep[n].open.begin(),ep[n].open.end());
   const auto &brief=n==7?margin:n==21?meet21:ep[n].open;
   int heard=speechBus::invitation==n&&n!=7&&n!=21?std::min(speechBus::heard,int(brief.size())):0;
   l.insert(l.end(),brief.begin()+heard,brief.end());
@@ -298246,6 +298790,7 @@ static void restart(){
   LCLine::mission=mission=c.job;police.cap=0;item=c.item;again=0;deadline=c.left;
   if(deadline>=0)deadline=std::max(360.f,deadline);
   stage(c.p);
+  if(mission==1&&openedNight)saves.held.lcFurnace=true;
   if(((c.p==HAUL||c.p==GRAB||c.p==RAID)&&mission<=4) || (c.p==HAUL&&(mission==18||mission==19))){
     float yaw=0;vec3 q=road(hero.p,yaw);if(mission==19)q={-493.35f,.25f,622},yaw=PI*.5f;
     Vehicle* v=missions.need(0,mission==3||mission==19?VK_TRUCK:VK_MUSCLE,q,yaw,rgb(0xb70b35));
@@ -298271,17 +298816,24 @@ static void leaveVenue(){
   else stage(ESCAPE);
 }
 static void offer(float dt){
-  if(broker||!ready()){if(!mission)room=0;return;}
+  const int n=progress+1;
+  if(!sms.route.empty()){
+    if(!pinned||!gDash.pinOn||progress>=21||len(gDash.pin-host(n))>=6){
+      if(gDash.task==sms.route)gDash.task.clear();
+      sms.route.clear();pinned=false;
+    }else if(!ready()){
+      if(gDash.task==sms.route)gDash.task.clear();
+    }else if(gDash.task.empty())gDash.task=sms.route;
+  }
+  if(broker||progress>=21||!ready()){if(!mission)room=0;return;}
   if(IFone::phone.active())return;
   idle+=dt;
-  int n=progress+1;
-  if(!announced&&(idle>=(n==1?20.f:3.f))){
-    announced=true;notice=8.f;
-    snd.play(SX_PAGER,.48f);
-    speechBus::invitation=n;speechBus::heard=0;
-    if(n==1)speechBus::add("SLEDGE","You still drive? Ironworks, Rustline. Don't make me send a map.");
-    else if(n%7==0)for(auto &l:ep[n].open)speechBus::line(l,speechBus::OFFER);
-    else speechBus::line(ep[n].open.front(),speechBus::OFFER);
+  if(!announced&&idle>=(!started&&n==1?20.f:2.f)){
+    announced=true;
+    if(!started&&n==1){
+      snd.play(SX_PAGER,.34f);
+      speechBus::add("SLEDGE",offerText(n));
+    }
   }
   if(!announced)return;
   room=n==7||n==21?n:0;
@@ -298358,10 +298910,13 @@ static void haul(float dt){
 }
 static void takeRide(){
   int n=mission,kind=n==8?VK_SPORTBIKE:n==19||n==3?VK_TRUCK:VK_MUSCLE;
-  const char *label=n==8?"Take the Katana XR":n==19?"Take the engine flatbed":n==3?"Take the optics truck":"Take the Vandal V8";
+  const char *label=n==1?"Take the Vandal V8 at the foundry":n==8?"Take the Katana XR":n==19?"Take the engine flatbed":n==3?"Take the optics truck":"Take the Vandal V8";
   vec3 p=atCar();
   if(!get()&&missions.car[0].i>=0){fail("The vehicle is gone.");return;}
   Vehicle *c=park(0,kind,p,n==8?0x1af0ea:n==19?0xd46429:0xb40e39);
+  if(n==1&&!c){
+    float yaw=0;pin(road(p,yaw),"Find the Vandal V8 at the foundry");return;
+  }
   if(!c){pin(p,label);return;}
   if(failedRide())return;
   missions.pull=c->id;
@@ -298373,6 +298928,36 @@ static void takeRide(){
   else if(n==19)bark(2);
   else if(n!=3)bark(0);
   stage(n==1?CHASE:n==2?SPAN:n==8?CHIP:HAUL);
+}
+static void resumeFurnace(){
+  speechBus::reset();
+  started=announced=openedNight=true;
+  again=idle=notice=0;checkpoint={};pinned=false;
+  gDash.pinOn=false;gDash.clearJob();gDash.tipT=gDash.lineT=0;
+  gDash.line.clear();gDash.blips.clear();gDash.search=false;
+  police.clear();hero.heat=0;police.cap=0;
+  LCLine::mission=mission=portrait=1;
+  saves.held.lcFurnace=saves.held.lcOpened=saves.held.lcStarted=true;
+  first();
+  takeRide();
+}
+static void finishOpening(){
+  scene=streetScene=false;speech.clear();resume={};cursor=0;
+  elapsed=skip=sceneTime=0;
+  const vec3 at=host(1)+vec3{1.76f,0,.37f};
+  W.stream(at,yawDir(heading(foundry-at))*13.f,true);
+  if(hero.mode==PM_ENTER)player.stopEnter();
+  if(hero.veh>=0){
+    auto &v=cars.v[hero.veh];v.driver=DR_NONE;v.in=VehCtl();v.in.hand=true;
+  }
+  hero.dead=hero.busted=false;hero.hp=hero.stamina=1;
+  player.toFoot(Player::freeNear(onLand(at),at.y+.8f),heading(foundry-at));
+  player.nearVeh=player.target=-1;player.ground=player.board=true;
+  player.sinceMode=1;player.shake=player.fadeT=0;
+  mcam.yaw=cam.yaw=hero.yaw;mcam.init=false;mcam.pitch=.11f;
+  gDash.big.clear();gDash.bigT=0;gEnv.hour=front.startHour=21.3f;
+  resumeFurnace();
+  saves.saveOpening();
 }
 static void chase(float dt){
   bool truck=mission==3;
@@ -298595,6 +299180,25 @@ static vec3 contact(){
   if(phase==SIGNING||phase==BOOK||phase==DECK)return bookPoint()+vec3{1.35f,0,.2f};
   return host(scene?portrait:mission?mission:std::min(21,progress+1));
 }
+// Street dialogue is staged on the snapshot, never on a live actor.
+static bool streetClose(){
+  return scene&&streetScene&&!opening&&phase==INTRO&&hero.mode==PM_FOOT&&!visitHall.active();
+}
+static void streetActors(MB &b,const Snap &s,const View &v){
+  vec3 p=hero.p,d=flat(contact()-p);
+  float yaw=len2(d)>.003f?heading(d):hero.yaw;
+  Look l=skaterLook();l.lcClock=s.t;
+  Skel sk=walkSkel(p,yaw,0,0,0,0,false,l,900);
+  float nod=.028f*sinf(s.t*3.1f)-.02f;
+  sk.j[J_LOOK]=sk.j[J_HEAD]+(yawDir(yaw+.013f*sinf(s.t*1.6f))+vec3{0,nod,0})*.2f;
+  drawPerson(b,sk,l,0,speechBus::expression("DEX",s.t));
+  // Soft key and cool edge for street-side night work.
+  vec3 axis=norm(flat(v.at-v.eye)), side=cross(axis,vec3{0,1,0});
+  R.light(v.at-axis*1.37f+side*1.32f+vec3{0,.92f,0},{1.35f,.86f,.66f},4.75f);
+  R.light(v.at+axis*1.81f-side*1.28f+vec3{0,.72f,0},{.11f,.88f,1.21f},4.31f);
+}
+
+
 static View camera(){
   if(visitHall.active())return visitHall.view();
   View v;v.shot=4811+portrait;v.fade=1;v.live=false;
@@ -298602,17 +299206,362 @@ static View camera(){
   auto subject=speaker?contact():hero.p;
   bool wide=!streetScene||phase==OUTRO||hero.veh>=0;
   if(wide)subject=hero.p;
-  float yaw=speaker&&!wide?heading(hero.p-subject):hero.yaw;
-  v.at=subject+vec3{0,wide?1.06f:1.36f,0};
-  v.fov=wide?.9f:.65f;
+  float yaw=speaker&&!wide?heading(hero.p-subject):
+            streetClose()&&len2(flat(contact()-hero.p))>.003f?heading(contact()-hero.p):hero.yaw;
+  float push=smooth(0.f,10.6f,sceneTime);
+  v.shot+=wide?0:speaker?64:128;
+  v.at=subject+vec3{0,wide?1.06f:1.44f+.028f*push,0};
+  v.fov=wide?.9f:(.662f-.035f*push);
   for(float off:{.47f,-.58f,1.14f,-1.34f,2.1f,PI}){
-    v.eye=v.at+yawDir(yaw+off)*(wide?(hero.veh>=0?8.7f:3.6f):2.22f)+vec3{0,wide?1.1f:.21f,0};
+    float angle=!wide&&!speaker?-off:off;
+    v.eye=v.at+yawDir(yaw+angle)*(wide?(hero.veh>=0?8.7f:3.6f):2.13f-.12f*push)+vec3{0,wide?1.1f:.18f,0};
     if(W.clear(v.eye,v.at))break;
   }
   v.focus=len(v.eye-v.at);v.dof=.38f;
   if(scene&&phase==OUTRO&&(portrait==9||portrait==10)&&cursor==0){v.eye=hero.p+vec3{1,15,0};v.at={320,102,0};}
   return v;
 }
+// FIRST NIGHT - build set, cast & motorcycle exclusively in the current render.
+namespace FirstNight {
+static const vec3 up{0,1,0},dex{77,CURB,300.38f},front=norm(vec3{.31f,0,1}),side=cross(front,up);
+static vec3 bike(float u){return {78-11*u-42*u*u,.015f,309.27f+.67f*sinf(u*PI)};}
+static vec3 mark(int beat,float u){
+  return host(1)+vec3{1.76f+(beat==12?4.56f*(1-u)*(1-.17f*u):0),0,.37f};
+}
+static vec3 notice(){return dex+vec3{.638f,1.121f,.27f};}
+static vec3 phone(){return dex+front*.417f+side*.219f+up*1.292f;}
+static float ease(float t){t=sat(t);return t*.45f+smooth(0.f,1.f,t)*.55f;}
+// Monoline type cut into the prop. Tracks depth, lighting and focus.
+static const char* letter(char c){
+  switch(c){
+    case 'A':return "000516364540 0343";
+    case 'C':return "461605011040";
+    case 'D':return "00063645413000";
+    case 'E':return "46060040 0343";
+    case 'F':return "000646 0333";
+    case 'G':return "451605011030414323";
+    case 'I':return "062646 2620 0040";
+    case 'K':return "0006 0246 1340";
+    case 'L':return "060040";
+    case 'M':return "0006234640";
+    case 'N':return "00064046";
+    case 'O':return "103041453616050110";
+    case 'R':return "00063645433303 2340";
+    case 'S':return "46160504133342413000";
+    case 'T':return "0646 2620";
+    case 'U':return "060110304146";
+    case 'W':return "0600234046";
+    case 'X':return "0640 0046";
+    case '7':return "064610";
+    case '/':return "0046";
+    default:return "";
+  }
+}
+static void type(MB &m,const char *str,vec3 p,float h,float w){
+  const float a=h/6;
+  p=p-vec3{((float)strlen(str)-1)*h*.52f+2*a,3*a,0};
+  for(;*str;str++,p.x+=h*1.04f){
+    bool ink=false;vec3 prev{};
+    for(const char *k=letter(*str);*k;){
+      if(*k==' '){k++;ink=false;continue;}
+      vec3 pt=p+vec3{(k[0]-'0')*a,(k[1]-'0')*a,0};k+=2;
+      if(ink)m.cyl(prev,pt,w,w,6);
+      prev=pt;ink=true;
+    }
+  }
+}
+static void shop(MB &b){
+  MB m(b.out);m.X=mTrans(dex+vec3{0,0,-1.69f});
+  auto steel=S(0x293a47,M_METAL,.37f,0,.62f),dark=S(0x101925,M_METAL,.35f,0,.34f),
+       edge=S(0x768292,M_METAL,.3f,0,.77f),led=S(0x68ffed,M_GLOW,.31f,2.4f),
+       amber=S(0xff8247,M_GLOW,.33f,2.1f),haz=S(0xde8132,M_METAL,.5f);
+  m.st=dark;m.box({0,2,-1.08f},{4.25f,2.04f,1.03f});
+  for(int i=0;i<24;i++){
+    float y=.105f+i*.12f;
+    m.st=S(i%5==1?0x374458:0x344153,M_METAL,.42f,0,.47f);
+    m.box({0,y,.003f},{3.26f,.059f,.05f});
+    m.st=steel;m.box({0,y-.05f,.06f},{3.26f,.009f,.018f});
+  }
+  m.st=steel;m.roundBox({0,.077f,.09f},{3.31f,.077f,.08f},.018f);
+  m.st=dark;m.roundBox({0,3.19f,.15f},{4.24f,.36f,.25f},.046f);
+  m.st=led;type(m,"DEX / MOTOR WORKS",{0,3.17f,.435f},.257f,.018f);
+  for(float f:{-1.f,1.f}){
+    m.st=steel;m.roundBox({f*3.58f,1.47f,.085f},{.32f,1.47f,.24f},.04f);
+    m.st=edge;m.box({f*3.29f,1.48f,.177f},{.028f,1.47f,.034f});
+    m.st=dark;m.box({f*3.54f,1.8f,.347f},{.083f,.86f,.05f});
+    m.st=amber;m.box({f*3.54f,1.8f,.41f},{.032f,.78f,.013f});
+    m.st=led;m.box({f*3.51f,3.19f,.414f},{.44f,.015f,.012f});
+    for(int k=0;k<6;k++){
+      m.st=k%2?dark:haz;m.box({f*3.57f,.075f+k*.14f,.343f},{.25f,.068f,.012f});
+    }
+    for(int k=0;k<2;k++){
+      float x=(3.96f+.2f*k)*f;
+      m.st=steel;m.cyl({x,0,.22f},{x,3.53f,.22f},.081f,.081f,10);
+      for(float y:{.25f,1.96f,2.76f}){
+        m.st=edge;m.cyl({x,y,.22f},{x,y+.065f,.22f},.096f,.096f,10);
+      }
+    }
+    m.st=steel;m.cyl({f*3.74f,2.44f,.28f},{f*3.74f,3.56f,2.06f},.045f,.045f,8);
+  }
+  m.st=steel;m.box({0,3.64f,1.13f},{4.43f,.084f,1.24f});
+  for(int k=-4;k<=4;k++)m.box({float(k),3.5f,1.24f},{.05f,.074f,1.11f});
+  m.st=dark;m.box({0,3.51f,2.38f},{4.44f,.19f,.079f});
+  m.st=amber;m.box({0,3.36f,2.465f},{4.39f,.014f,.012f});
+  for(float x:{-1.5f,1.5f}){
+    m.st=dark;m.box({x,3.44f,1.87f},{.91f,.062f,.135f});
+    m.st=led;m.box({x,3.37f,1.87f},{.84f,.018f,.095f});
+  }
+  m.st=dark;m.roundBox({-2.32f,1.13f,.19f},{.287f,.39f,.112f},.02f);
+  m.st=haz;type(m,"77",{-2.32f,1.25f,.312f},.144f,.014f);
+  m.st=amber;type(m,"LOCKED",{-2.32f,1.038f,.321f},.057f,.005f);
+  R.light(dex+vec3{-1.85f,2.58f,-.79f},{.11f,1.21f,1.48f},4.41f);
+  R.light(dex+vec3{2.14f,1.54f,-.68f},{2.24f,.49f,.24f},4.4f);
+  R.light(dex+vec3{1.17f,2.38f,1.29f},{1.63f,1.16f,.98f},4.51f);
+  R.light(dex+vec3{-.82f,1.53f,1.83f},{.11f,.66f,.89f},3.41f);
+}
+static void paper(MB &b,float flip){
+  MB m(b.out);
+  vec3 p=notice();
+  float a=-.28f+PI*flip;
+  vec3 y=up*cosf(a)+vec3{0,0,sinf(a)};
+  m.X=mTrans(p+up*.068f-y*.068f)*mQuat(qbasis({1,0,0},y));
+  auto ink=S(0x13182a),brass=S(0xebaf46,M_METAL,.27f,.17f,.6f);
+  m.st=S(0xead8b2,M_PLAIN,.76f);m.box({},{.165f,.081f,.002f});
+  m.st=ink;m.box({-.117f,0,.0024f},{.048f,.081f,.00032f});
+  m.st=brass;m.box({-.065f,0,.0026f},{.0016f,.081f,.00029f});
+  m.cyl({-.116f,.009f,.0025f},{-.116f,.009f,.007f},.034f,.034f,28);
+  m.st=ink;m.cyl({-.116f,.009f,.0071f},{-.116f,.009f,.0079f},.028f,.028f,28);
+  m.st=brass;type(m,"A",{-.116f,.009f,.009f},.029f,.002f);
+  type(m,"AURUM",{-.116f,-.046f,.004f},.011f,.001f);
+  m.st=ink;type(m,"AURUM",{.046f,.043f,.004f},.018f,.0019f);
+  m.box({.048f,.024f,.003f},{.097f,.00073f,.00041f});
+  m.st=S(0xab2513);type(m,"FINAL NOTICE",{.046f,.002f,.004f},.0155f,.00137f);
+  m.st=ink;
+  for(int i=0;i<26;i++)m.box({.058f+i*.00343f,-.048f,.003f},{i%3?.00064f:.0013f,.011f,.00041f});
+  for(int i=0;i<4;i++)m.box({-.004f,-.032f-i*.009f,.003f},{i==3?.021f:.044f,.0014f,.0005f});
+  m.st=S(0xb19369);
+  for(float f:{-1.f,1.f})m.cyl({0,-.015f,-.002f},{.164f*f,.079f,-.002f},.001f,.001f,6);
+  m.X=mTrans(p+up*.071f);
+  m.st=ink;m.cyl({-.086f,0,0},{.086f,0,0},.011f,.011f,9);
+  m.cyl({0,-.005f,0},{0,-.26f,-.117f},.012f,.02f,8);
+  m.st=brass;m.roundBox({0,.002f,.009f},{.034f,.013f,.004f},.002f);
+}
+static void handset(MB &b,Skel &sk,int beat,float u,float sec,float tm){
+  vec3 *j=sk.j;
+  float lift=beat<=5?0:beat==6?smooth(0.f,.44f,u):beat==9?1-smooth(.03f,.57f,u):1;
+  float ring=beat==5?smooth(.14f,.26f,u):0;
+  float low=beat<4?1:beat==4?1-smooth(.63f,.99f,u):beat==9?smooth(.17f,.83f,u):0;
+  vec3 x=norm(lerpM(side,-front,lift)),y=norm(up+front*(.5f*(1-lift)));
+  vec3 pos=lerpM(phone()-up*(.32f*low)-front*(.22f*low),
+                 j[J_HEAD]+side*.125f+front*.05f-up*.024f,lift);
+  pos+=up*(.003f*sinf(2*tm))+side*(.0031f*ring*sinf(sec*70.f));
+  // Orient the telephone against the palm as the wrist lifts to the ear.
+  // J_PMR is a normal, not a fingertip. Drive the elbow forward and down.
+  vec3 palm=norm(cross(x,y));
+  j[J_SHR]+=(front*.009f-up*.015f)*lift;
+  j[J_HAR]=lerpM(pos-y*.074f+side*.012f-palm*.032f,
+                  j[J_HEAD]+side*.129f+front*.061f-up*.081f,lift);
+  j[J_ELR]=ik2(j[J_SHR],j[J_HAR],UARM,FARM,norm(front*(.32f+.68f*lift)-up*(1-.5f*lift)+side*.51f));
+  j[J_PMR]=j[J_HAR]+palm*.078f;
+  vec3 along=norm(projPlane(j[J_HAR]-j[J_ELR],palm)),thumb=cross(along,palm);
+  pos=lerpM(pos,j[J_HAR]+along*.072f+palm*.032f-thumb*.018f,lift);
+  y=norm(lerpM(y,along*.77f-thumb*.64f,lift));
+  x=norm(cross(y,palm));
+  MB m(b.out);m.X=mTrans(pos)*mQuat(qbasis(x,y));
+  auto rim=S(0x87a9ac,M_METAL,.24f,0,.81f),glass=S(0x081320,M_METAL,.21f,0,.28f);
+  m.st=rim;m.roundBox({},{.047f,.088f,.008f},.004f);
+  m.st=glass;m.roundBox({0,0,.007f},{.045f,.086f,.003f},.002f);
+  m.roundBox({0,0,-.008f},{.046f,.086f,.004f},.0025f);
+  m.st=rim;for(int k=0;k<2;k++)m.cyl({.029f,.066f-k*.02f,-.01f},{.029f,.066f-k*.02f,-.015f},.008f,.008f,12);
+  m.st=S(0x7afff5,M_GLOW,.31f,1.14f);m.box({0,-.073f,-.013f},{.018f,.001f,.001f});
+  if(beat!=5||ring<=0)return;
+  auto aqua=S(0x70ffe9,M_GLOW,.24f,1.03f*ring),hot=S(0xff5246,M_GLOW,.23f,1.39f*ring);
+  m.st=aqua;
+  type(m,"SLEDGE",{0,.014f,.0117f},.0118f,.00107f);
+  type(m,"INCOMING",{0,.063f,.0113f},.0057f,.00044f);
+  m.box({0,-.071f,.011f},{.012f,.00065f,.00047f});
+  for(int i=0;i<21;i++){
+    float h=.002f+.009f*(.5f+.5f*cosf(i*3.71f+sec*14))*(1-fabsf(i-10.f)*.088f);
+    m.box({(i-10)*.0032f,.04f,.0114f},{.00082f,h,.0008f});
+  }
+  for(float f:{-1.f,1.f}){
+    m.st=f>0?aqua:hot;
+    m.cyl({.019f*f,-.035f,.011f},{.019f*f,-.035f,.0123f},.012f,.012f,18);
+    m.st=glass;
+    m.cyl({.019f*f-.005f,-.035f,.013f},{.019f*f+.005f,-.035f,.013f},.0013f,.0013f,6);
+    if(f>0)m.cyl({.019f,-.04f,.013f},{.019f,-.03f,.013f},.0013f,.0013f,6);
+  }
+  R.light(pos+cross(x,y)*.103f,{.02f,.19f*ring,.22f*ring},.76f);
+}
+static void motor(MB &b,const Snap &s,const View &v,float u,bool parked){
+  VehS o{};o.kind=VK_SPORTBIKE;o.col=rgb(0x215469);
+  o.p=parked?dex+vec3{1.29f,0,.078f}:bike(u);
+  o.q=qaxis(up,-PI+(parked?0:.056f*cosf(u*PI)));
+  for(float &a:o.susp)a=BIKE_SAG;
+  o.ex[BX_KICK]=parked?1.f:0;
+  float d=len(v.eye-o.p);
+  if(!parked){
+    o.driver=DR_PLAYER;o.lights=VL_HEAD;o.engine=true;
+    o.spinF=o.spinR=(78-o.p.x)/.315f;
+    Look l=skaterLook();l.lcClock=s.t;l.lcSeated=true;
+    Skel sk=riderSkel(o,l,0);drawPerson(b,sk,l,lodFor(d));
+    R.light(o.p+vec3{-3.24f,.6f,0},{1.6f,2.1f,2.56f},5.7f);
+    R.light(o.p+vec3{1.04f,.64f,0},{1.19f,.04f,.04f},2.1f);
+  }
+  drawBike(o,v,d);
+}
+static void player(MB &b,const Snap &s,const View &v,int beat,float u,float sec){
+  bool atShop=beat<10;
+  vec3 p=atShop?dex:mark(beat,u);
+  vec3 f=atShop?front:norm(host(1)-p),r=cross(f,up);
+  float speed=beat==12?(1.53f-.44f*u)*(1-smooth(.83f,1.f,u)):0;
+  Look l=skaterLook();l.lcClock=s.t;l.lcMotion=sat(speed*.155f);
+  float phase=beat==12?(mark(12,0).x-p.x)*4.75f/l.scale:0;
+  Skel sk=walkSkel(p,heading(f),phase,speed,0,0,false,l,900);
+  vec3 *j=sk.j;
+  float pitch=.067f,glance=0;
+  if(atShop){
+    shop(b);
+    motor(b,s,v,u,true);
+    float flip=beat<4?0:beat==4?smooth(.803f,.98f,u):1;
+    paper(b,flip);
+    float reach=beat==4?smooth(.644f,.799f,u):beat==5?1-smooth(.03f,.24f,u):0;
+    if(reach>0){
+      float a=-.28f+PI*flip;
+      vec3 corner=notice()+vec3{-.153f,.068f-.13f*cosf(a),-.13f*sinf(a)};
+      j[J_HAL]=lerpM(j[J_HAL],corner+vec3{-.055f,-.035f,.035f},reach);
+      j[J_ELL]=ik2(j[J_SHL],j[J_HAL],UARM,FARM,norm(-r*.53f-up-f*.28f));
+      j[J_PML]=lerpM(j[J_PML],corner,reach);
+    }
+    handset(b,sk,beat,u,sec,s.t);
+    float read=beat==2?smooth(.27f,.84f,u):beat==3?1:beat==4?1-smooth(.75f,1.f,u):0;
+    float call=beat==4?smooth(.76f,1.f,u):beat==5?1:beat==6?1-smooth(.03f,.66f,u):0;
+    pitch=-.034f-.48f*read-.58f*call;
+    glance=-.6f*read+.28f*call;
+    if(beat==7){glance=-.17f*smooth(.16f,.67f,u);pitch-=.117f*sinf(PI*u);}
+    if(beat==8)glance=-.17f*(1-u);
+    if(beat==9){pitch-=.29f*sinf(PI*u);glance-=.57f*smooth(.52f,1.f,u);}
+  }else{
+    vec3 a=host(1);
+    R.light(a+vec3{2.1f,2.91f,-1.62f},{2.1f,1.44f,1.13f},6.6f);
+    R.light(a+vec3{1.78f,2.58f,2.82f},{1.25f,1.72f,2.11f},6.2f);
+    R.light(a+vec3{-1.21f,2.27f,.12f},{3.29f,.22f,.13f},5.4f);
+    R.light(p+vec3{1.11f,2.13f,.26f},{.15f,1.93f,2.16f},3.85f);
+    lcDrawCast(b,s,v,C_SLEDGE,a,heading(p-a),beat==13||beat==14||beat==16);
+    if(beat==17){glance=.21f*sinf(u*PI);pitch-=.23f*sinf(u*PI);}
+    if(beat>=18)pitch+=.053f*(beat==18?smooth(.35f,.83f,u):1);
+  }
+  Mood mood{};mood.lcClock=s.t;mood.brow=-.23f;if(atShop)mood.callHand=1;
+  if((beat==6||beat==8||beat==15)&&speechBus::speaks("DEX")){
+    speechBus::perform(mood,s.t);pitch+=sinf(s.t*6.8f)*.023f;
+  }
+  j[J_LOOK]=j[J_HEAD]+norm(f+up*(pitch+.013f*sinf(1.43f*s.t))+r*(glance+.037f*sinf(s.t*1.14f)))*.20f;
+  drawPerson(b,sk,l,lodFor(len(v.eye-p)),mood);
+}
+} // FirstNight
+static View openingCamera(int beat,float u,float seconds){
+  View v;v.live=false;v.fade=1;v.sat=1.054f;
+  auto frame=[&](int cut,vec3 eye,vec3 at,float fov,float dof=0.f,float roll=0.f){
+    v.shot=7300+cut;v.eye=eye;v.at=at;v.fov=fov;v.dof=dof;v.roll=roll;
+    v.focus=len(at-eye);
+  };
+  float q=FirstNight::ease(u);
+  vec3 p=FirstNight::dex,a=host(1),d=FirstNight::mark(beat,u);
+  if(beat<=1){
+    // Needle crown / Aurum / Tidal Artery / the Ring / Lowmarket rail.
+    float t=beat?u:0;
+    if(t<.221f){
+      float z=FirstNight::ease(t/.221f);
+      frame(0,{301+52*z,272-54*z,76-18*z},{358,267-16*z,-47},.976f,0,-.013f);
+    }else if(t<.398f){
+      float z=FirstNight::ease((t-.221f)/.177f);
+      frame(1,{320,34-21*z,38-26*z},{298,24-15*z,17-10*z},1.13f);
+    }else if(t<.599f){
+      float z=FirstNight::ease((t-.398f)/.201f);
+      vec3 eye=vec3{320,6.94f-z*4.9f,0}+yawDir(-.24f)*(14*z-3);
+      frame(2,eye,eye+yawDir(-.44f+.16f*z)*37+vec3{0,6.1f,0},1.09f);
+    }else if(t<.764f){
+      float z=FirstNight::ease((t-.599f)/.165f);
+      frame(3,{-780,6.1f-2*z,-274-32*z},{-780,7,-365-28*z},1.05f);
+    }else{
+      float z=FirstNight::ease((t-.764f)/.236f);
+      frame(4,{97-24*z,5.07f-3.43f*z,311.67f-2.21f*z},
+              {68-23*z,5.3f-2.92f*z,308.7f-4.74f*z},.977f);
+    }
+  }else if(beat==2){
+    frame(5,p+vec3{-1.57f+2.06f*q,1.52f-.42f*q,4.52f-1.67f*q},
+            p+vec3{.53f-.2f*q,1.89f-.39f*q,0},.937f,.134f);
+  }else if(beat==3){
+    frame(6,p+vec3{1.37f-.31f*q,1.29f+.29f*q,1.62f-.39f*q},
+            p+vec3{.12f,1.51f,.032f},.508f,.4f);
+    v.focus-=.064f;
+  }else if(beat==4){
+    vec3 n=FirstNight::notice();
+    frame(7,n+vec3{-.115f+.2f*q,.174f,.701f-.135f*q},
+            n+vec3{0,.011f+.039f*smooth(.8f,1.f,u),0},.488f,.147f,-.045f+.046f*q);
+  }else if(beat==5){
+    vec3 n=FirstNight::phone();
+    frame(8,n-FirstNight::front*(.382f-.065f*q)+FirstNight::up*(.183f-.053f*q)+FirstNight::side*(.071f-.057f*q),
+            n-FirstNight::up*.003f,.619f,.157f,-.08f+.065f*q);
+  }else if(beat==6||beat==7){
+    float z=beat==6?.21f*q:.21f+.79f*q;
+    frame(9,p+vec3{-.99f+.72f*z,1.47f+.12f*z,1.73f-.48f*z},
+            p+vec3{.044f,1.514f+.04f*z,.035f},.57f,.395f);
+    v.focus-=.058f;
+  }else if(beat==8||beat==9){
+    float z=beat==8?q*.34f:.34f+.66f*q;
+    frame(10,p+vec3{1.01f+.89f*z,1.48f-.21f*z,.91f+z*.91f},
+             p+vec3{.043f+.246f*z,1.57f-.29f*z,.06f},.491f+.17f*z,.367f);
+    v.focus-=.058f;
+  }else if(beat==10){
+    vec3 n=FirstNight::bike(u);
+    frame(11,n+vec3{.22f+4.49f*q,.58f+1.41f*q,2.52f-.85f*q},
+             n+vec3{-.21f-.99f*q,.83f+.08f*q,0},.84f+.124f*q,.102f,.035f*(1-q));
+    v.focus-=.64f*q;
+  }else if(beat<=12){
+    float z=beat==11?0:q;
+    frame(12,a+vec3{7.77f-5.01f*z,3.54f-2.14f*z,-5.27f+2.32f*z},
+             a+vec3{.20f+.70f*z,3.91f-2.72f*z,-4.07f+4.14f*z},.942f-.16f*z,.128f*z);
+  }else if(beat==13){
+    frame(13,a+vec3{1.98f-.54f*q,1.51f+.13f*q,-1.19f+.27f*q},
+             a+vec3{.147f,1.55f+.082f*q,-.024f},.543f,.351f);
+  }else if(beat==14||beat==16){
+    float z=beat==14?.52f*q:.52f+.48f*q;
+    frame(14,a+vec3{1.273f-.247f*z,1.57f+.13f*z,-.62f+.31f*z},
+             a+vec3{.11f,1.709f,.01f},.518f,.417f);
+    v.focus-=.04f;
+  }else if(beat==15){
+    frame(15,d+vec3{-1.33f+.07f*q,1.66f,-.99f+.28f*q},
+             d+vec3{-.117f,1.538f,-.019f},.518f,.352f);
+  }else if(beat==17){
+    frame(16,a+vec3{.6f+.77f*q,1.11f+.31f*q,-3.04f+.44f*q},
+             a+vec3{.87f+.07f*q,1.283f+.105f*q,.146f},.657f,.189f);
+  }else{
+    float z=beat==18?q*.89f:.89f+.11f*q;
+    frame(17,d+vec3{-1.199f+.24f*z,1.519f+.12f*z,-1.06f+.54f*z},
+             d+vec3{-.098f,1.552f+.05f*z,-.039f},.492f,.404f);
+    v.focus-=.032f;
+  }
+  (void)seconds;
+  return v;
+}
+static void openingStage(Snap &s,const View &v,int beat){
+  if(beat==0||beat==11){s.pos=v.eye;return;}
+  vec3 p=beat==1?v.eye:beat<10?FirstNight::dex:beat==10?v.at:host(1)+vec3{1,0,0};
+  s.pos=p;
+  float r=beat==1?1.9f:beat==10?2.45f:5.2f;
+  for(auto &n:s.npc)if(n.id>=0&&(len2(n.p-p)<r*r||len2(n.p-v.eye)<4.f))n.id=-1;
+  for(auto &c:s.veh_)if(c.kind>=0&&(len2(c.p-p)<(r+1)*(r+1)||len2(c.p-v.eye)<9.f))c.kind=-1;
+}
+static void openingDraw(MB &b,const Snap &s,const View &v,int beat,float u,float seconds){
+  if(beat<=1||beat==11)return;
+  if(beat==10){FirstNight::motor(b,s,v,u,false);return;}
+  FirstNight::player(b,s,v,beat,u,seconds);
+}
+
+
+
+
 static void draw(MB &b,const Snap &s,const View &v){
   int n=mission?mission:progress+1;
   bool show=!mission&&announced&&n<=21&&n%7!=0&&n!=14&&!hero.dead;
@@ -298637,7 +299586,7 @@ static void draw(MB &b,const Snap &s,const View &v){
 }
 static void overlay(GLuint fb,int w,int h){
   if(!scene&&visitHall.active())return;
-  if(!scene&&notice<=0&&deadline<0)return;
+  if(!scene&&deadline<0)return;
   ink.begin(fb,w,h);float x=ink.W*.5f,H=ink.H;
   auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
   const unsigned deep=0x060b19,white=0xf5f2e7;
@@ -298673,16 +299622,116 @@ static void overlay(GLuint fb,int w,int h){
     int t=(int)ceilf(deadline);
     ink.box(x-120,14,240,40,4,C(deep,.89f));
     ink.text(FN_CAPS,15,x,34,C(t<75?0xff5842:GOLD),fmt("BOOK CLOSES 4:59     %02d:%02d",t/60,t%60),0);
-  }else if(notice>0&&progress<21&&!mission){
-    auto &e=ep[progress+1];
-    Ink::Dim mask(ink,sat(notice*1.6f)*sat((8-notice)*2.8f));
-    ink.box(24,118,302,90,6,C(deep,.92f));ink.box(24,118,4,90,1,C(GOLD));
-    ink.text(FN_CAPS,13,41,137,C(GOLD),"LAST CALL     /     IFONE   F2");
-    ink.fit(FN_STEN,22,41,162,C(white),e.name,270);
-    ink.fit(FN_BODY,16,41,187,C(0xc0ccd6),e.where,270);
   }
   ink.flush();
 }
+static const int oeCue[]={0,230,231,232,233,234,235,1,236,237,0,0,0,2,3,4,5,238,239,0};
+static const int oeFrames[]={0,90720,411680,657760,823920,1017680,1114960,1149600,1262240,1308400,1387680,1492080,1569120,1655520,1849040,1962400,2015760,2083520,2254000,2389920,2433600};
+// Last Call / New Game only. The bank retains the original dialogue order.
+// Seconds within a shot are independent of both world time and time of day.
+static float openingSpan=0,openingAge=0,openingFade=0;
+static int openingShot=-1;
+static std::string openingCaption;
+static bool openingBuzz=false;
+static void roll(int k){
+  speechBus::hush();
+  openingBeat=k;openingAge=openingU=0;openingTime=oeFrames[k]/24000.f;
+  openingSpan=(oeFrames[k+1]-oeFrames[k])/24000.f;
+  if(oeCue[k]){
+    auto &c=VO::lines[k==7?240:oeCue[k]-1];
+    speechBus::scene({c.name.c_str(),c.words.c_str()});
+  }
+}
+static void startOpening(){
+  speechBus::reset();speechBus::freeze(false);
+  speech.clear();cursor=0;resume={};streetScene=false;
+  scene=opening=true;portrait=1;openingShot=-1;skip=sceneTime=openingFade=0;
+  openingBuzz=false;gEnv.hour=21.3f;
+  auto &track=VO::lines[239];
+  LCVoice::reel.store(track.pcm.data());LCVoice::reelEnd.store(int(track.pcm.size()));
+  roll(0);LCVoice::reelAt.store(0);
+}
+static bool rollOpening(const Input &in,float dt){
+  openingAge+=dt;
+  skip=in.down[K_OLLIE]?skip+dt:0;
+  if(openingBeat==5&&openingAge>=.64f&&!openingBuzz){openingBuzz=true;snd.play(SX_PAGER,1.15f);}
+  if(skip>.7f || (openingAge>.11f&&in.hit[K_ACT]) || speechBus::over(openingAge,openingSpan)){
+    if(skip>.7f||openingBeat==19){
+      LCVoice::reelAt.store(-1);
+      opening=false;openingFade=.6f;
+      speechBus::hush();
+      finishOpening();return true;
+    }
+    roll(openingBeat+1);
+  }
+  openingU=sat(openingAge/openingSpan);
+  openingTime=oeFrames[openingBeat]/24000.f+openingAge;
+  LCVoice::reelAt.store(int(openingTime*24000));
+  return false;
+}
+static void openingTitles(GLuint fb,int w,int h){
+  const int k=openingBeat;
+  const float t=openingAge,left=openingSpan-t;
+  bool card=k==0||k==11;
+  ink.begin(fb,w,h);
+  const float W=ink.W,H=ink.H,x=W*.5f;
+  const unsigned deep=0x060b19,white=0xf5f2e7;
+  auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
+  float fade=k==19?smooth(.54f,1.54f,t):k==1||k==12?1-smooth(.02f,.72f,t):
+             k==10?smooth(0.f,.55f,.55f-left):0;
+  if(card){
+    ink.box(0,0,W,H,0,C(deep));
+    const auto &l=firstCards[k==11?1:0];
+    float opacity=smooth(0.f,.38f,t)*smooth(.01f,.36f,left);
+    ink.fit(FN_STEN,57,x,H*.37f,C(GOLD,opacity),l.name+1,W-88,0);
+    float bar=42*smooth(.0f,.65f,t);
+    ink.box(x-bar,H*.435f,2*bar,2,0,C(GOLD,opacity));
+    int j=0;std::string txt=l.text;
+    while(!txt.empty()){
+      auto z=txt.find('\n');
+      ink.fit(FN_BODY,23,x,H*.49f+33*j,C(white,opacity*smooth(.02f,.34f,t-j*.045f)),txt.substr(0,z),W-60,0);
+      if(z==std::string::npos)break;txt=txt.substr(z+1);++j;
+    }
+  }else if(fade>0)ink.box(0,0,W,H,0,C(0x02040a,fade));
+  const float bars=std::min(H*.085f,60.f);
+  ink.box(0,0,W,bars,0,C(0x030610,.99f));
+  ink.box(0,H-bars,W,bars,0,C(0x030610,.99f));
+  const float opacity=1-fade;
+  ink.text(FN_CAPS,15,38,bars*.5f,C(GOLD,opacity),"L A S T    C A L L");
+  ink.text(FN_CAPS,15,W-38,bars*.5f,C(white,opacity),"01    /    FURNACE RITES",1);
+  if(oeCue[k]){
+    const auto &c=VO::lines[oeCue[k]-1];
+    const std::string &text=c.words;
+    size_t a=0,b=text.size();
+    float now=VO::active()?LCVoice::position():t;
+    auto part=[&](float at,const char *next){
+      auto p=text.find(next);
+      if(p!=std::string::npos){if(now<at)b=std::min(b,p-1);else a=p;}
+    };
+    if(k==1){part(4.93f,"The crews fight.");part(9.03f,"That's not a city.");}
+    if(k==2){part(3.83f,"I used to");part(7.46f,"Same roads.");}
+    if(k==3)part(3.69f,"That's not");
+    if(k==4)part(2.94f,"Miss a payment");
+    if(k==13)part(3.69f,"and drove it");
+    if(k==17)part(4.47f,"to other people's money.");
+    if(k==18)part(2.68f,"I'm going");
+    const auto fragment=text.substr(a,b-a);
+    float width=std::min(762.f,W-80);
+    auto lines=ink.wrap(FN_BODY,22,fragment,width-52);
+    const float hh=56+27*lines.size(), y=H-bars-hh-10, xx=x-width/2;
+    float alpha=opacity*smooth(0,.12f,t)*smooth(0,.17f,std::min(left,c.pcm.size()/24000.f+.49f-t));
+    Ink::Dim dim(ink,alpha);
+    ink.box(xx,y,width,hh,5,C(deep,.9f));ink.box(xx,y,3,hh,1,C(GOLD));
+    ink.text(FN_CAPS,17,xx+24,y+22,C(c.name=="DEX"?0x6dfff6:GOLD),k==7?"SLEDGE    /    IFONE":c.name);
+    int i=0;for(auto &ln:lines)ink.fit(FN_BODY,22,xx+24,y+50+27*i++,C(white),ln,width-48);
+  }
+  ink.text(FN_CAPS,13,38,H-bars*.5f,C(0x94a7ba,opacity),"PROLOGUE");
+  ink.text(FN_CAPS,14,W-38,H-bars*.5f,C(white,opacity),"E   NEXT       HOLD SPACE   SKIP",1);
+  ink.box(0,H-3,W*(skip>0?sat(skip/.7f):sat(openingTime*24000/oeFrames[20])),3,0,C(GOLD,opacity));
+  ink.flush();
+}
+
+
 } // LC
 
 namespace LCCrew { static bool indoors(){return visitHall.active();} }
@@ -299035,13 +300084,15 @@ struct Game {
       return;
     }
     transitArrival = std::max(0.f,transitArrival-dt);
-    if (mode == TITLE && !saves.off && saves.held.city == transitHome && saves.held.arrival) {
+    if (mode == TITLE && !saves.off && saves.held.city == transitHome && Campaign::request) {
+      Campaign::request=0;
       const bool fresh = saves.held.arrival == 2 && transitHome;
       if (fresh) saves.anew(); else saves.resume();
+      transitArrival = saves.held.arrival==1?.81f:0.f;
       saves.held.arrival = 0;
       front.leave();
       mode = PLAY;
-      transitArrival = .81f;
+
       saves.due = .25f;  // clear the consumed crossing only after a successful arrival
       acc = DT;
       in = Input();
@@ -299052,6 +300103,7 @@ struct Game {
       in.hit[k] = false;
       return h;
     };  // consumed here, so a frame without a sim tick cannot toggle twice
+    if(mode!=PLAY||photo.on||visitHall.active()||under::run.on())LC::sms.sleep();
     if (mode != PLAY) photo.on = false;
     bool compose = in.hit[K_CAM] && in.down[K_MANUAL];
     if (photo.on) {
@@ -299086,10 +300138,12 @@ struct Game {
       }
       return;
     }
+    if(mode==PLAY&&!transitReboot&&transitArrival<=0)LC::sms.input(in,dt);
     IFone::phone.frame(in, dt, mode == PLAY && hero.mode!=PM_JET && !missions.talking() && !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL && !under::goingDown());
     if (IFone::phone.active()) return;
     if (mode == TITLE || mode == PAUSE) {
       if (front.steer(in, dt) == Front::RESUME) {
+        if (mode == TITLE) in = Input();
         if (mode == TITLE) {
           front.leave();
           acc = DT;
@@ -299206,6 +300260,37 @@ static void radioText(GLuint fb,int w,int h,float y){
   for(auto &t:lines)ink.fit(FN_BODY,19,x,base-high+38+23*j++,Ink::C(0xf5f2e7),t,width-32,0);
   ink.flush();
 }
+  View openingFrame(float dt){
+    if(mode==PLAY&&in.hit[K_PAUSE]){
+      mode=PAUSE;front.openPause();LC::skip=0;
+    }
+    bool running=mode==PLAY&&!transitReboot&&!front.quit;
+    if(running&&LC::rollOpening(in,dt)){
+      in=Input();acc=0;wantRep=0;
+      tick(false);prev=shown=cur;
+      View v=mcam.update(shown,dt);v.fade=0;
+      return v;
+    }
+    in.mx=in.my=0;in.any=false;memset(in.hit,0,sizeof in.hit);
+    auto v=LC::openingCamera(LC::openingBeat,LC::openingU,LC::openingTime);
+    bool cut=LC::openingShot!=v.shot;LC::openingShot=v.shot;
+    front.focus=flat(v.eye)+norm(flat(v.at-v.eye))*18;
+    W.stream(front.focus,{},cut);
+    gEnv.hour=21.3f;gEnv.wet=.85f;gEnv.fog=.022f;
+    gEnv.rain=LC::openingBeat>=2&&LC::openingBeat<10?0.f:.118f;
+    if(running){
+      // Traffic and the street crowd advance at the camera. The player
+      // and the story clock remain outside the simulation until handoff.
+      mode=TITLE;acc=std::min(acc+dt,8.*DT);
+      while(acc>=DT*.999){tick(false);acc-=DT;}
+      mode=PLAY;
+    }
+    shown=cur;
+    LC::openingStage(shown,v,LC::openingBeat);
+    return v;
+  }
+
+
   View advance(float dt, bool fixed = false) {
     auto v=advanceCity(dt,fixed);
     bool done=mode==TITLE||front.quit||transitReboot||hero.dead||hero.busted||
@@ -299223,6 +300308,8 @@ static void radioText(GLuint fb,int w,int h,float y){
     View v;
     bool was = mode == REPLAY;
     if(mode==PLAY)rapid.fade=std::max(0.f,rapid.fade-dt);
+    if(mode==PLAY&&LC::opening)return openingFrame(dt);
+    if(mode==PLAY)LC::openingFade=std::max(0.f,LC::openingFade-dt);
     if(mode==PLAY&&LC::scene) {
       if(IFone::phone.active()){
         IFone::phone.frame(in,dt,false);acc=0;
@@ -299233,6 +300320,7 @@ static void radioText(GLuint fb,int w,int h,float y){
       return LC::camera();
     }
     menu(dt);
+    if(LC::opening)return openingFrame(dt);
     if(mode==PLAY&&LC::scene)return LC::camera();
     if(rapid.arrived){
       rapid.arrived=false;visitHall.id=-1;visitHall.guests.clear();
@@ -299419,18 +300507,27 @@ static void radioText(GLuint fb,int w,int h,float y){
     gWatch = s.flags & SNF_HIDE ? vec3{0, -1e6f, 0} : s.sk.j[J_HEAD];
     gCast.begin(&m);
     hangar.draw(b,s,v,mode!=REPLAY && sortie.inside);
-    if (!v.streetEyes && s.jet<0) player.draw(b, s, v);
+    if(LC::streetClose())LC::streetActors(b,s,v);
+    else if (!LC::opening && !v.streetEyes && s.jet<0) player.draw(b, s, v);
     havoc.draw(b, s, v);
-    if (!v.streetEyes && (s.flags & SNF_BOARD) && (s.mode == PM_BOARD || (len(s.boardP - v.eye) > .62f && len(v.eye - s.sk.j[J_HEAD]) > .42f)))
+    if (!LC::scene && !v.streetEyes && (s.flags & SNF_BOARD) && (s.mode == PM_BOARD || (len(s.boardP - v.eye) > .62f && len(v.eye - s.sk.j[J_HEAD]) > .42f)))
       R.inst(&life.boardMesh, mTrans(s.boardP) * mQuat(s.boardQ));
+    if(LC::streetClose()){
+      // Clear background extras from the reverse shot. Only this render is affected.
+      for(auto &extra:shown.npc)if(extra.id>=0&&(len2(extra.p-v.eye)<6.25f||len2(extra.p-hero.p)<8.4f||len2(extra.p-LC::contact())<8.4f))extra.id=-1;
+    }
     life.draw(b, s, v);
     police.draw(b, s, v);
     drawRiders(b, s, v);
     cars.draw(s, v);
     traffic.drawSignals(b, v.eye);
 
-    missions.draw(b, s, v);
-    LC::draw(b,s,v);
+    if(!LC::scene)missions.draw(b, s, v);
+    if(LC::opening){
+      bool prior=gFacesNow;gFacesNow=true;
+      LC::openingDraw(b,s,v,LC::openingBeat,LC::openingU,LC::openingTime);
+      gFacesNow=prior;
+    }else LC::draw(b,s,v);
     if(v.streetEyes) under::streetHands(b,v,s);
     under::cityDraw(b, v);
     gShelf.world = nullptr;
@@ -299445,6 +300542,7 @@ static void radioText(GLuint fb,int w,int h,float y){
     }
     hand.stage.expect(pw, ph);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
+    if(mode==PLAY&&LC::opening){LC::openingTitles(fb,pw,ph);return;}
     if(mode==PLAY&&LC::scene){LC::overlay(fb,pw,ph);return;}
     if(mode==PLAY && s.jet>=0) { sortie.panel(s,v,dt,fb,pw,ph);radioText(fb,pw,ph,.88f); return; }
     if (photo.on)
@@ -299479,7 +300577,13 @@ static void radioText(GLuint fb,int w,int h,float y){
         ink.flush();
       }
     }
-    if (mode == PLAY && !photo.on){ IFone::huntBanner(fb,pw,ph); LC::overlay(fb,pw,ph); }
+    if (mode == PLAY && !photo.on){ IFone::huntBanner(fb,pw,ph);
+      if(!transitReboot&&transitArrival<=0)LC::sms.draw(fb,pw,ph,s,v,dt);
+      LC::overlay(fb,pw,ph);
+      if(LC::openingFade>0){
+        ink.begin(fb,pw,ph);ink.box(0,0,ink.W,ink.H,0,Ink::C(0x02040a,smooth(.0f,.6f,LC::openingFade)));ink.flush();
+      }
+    }
   }
 };
 static Game game;
@@ -299996,7 +301100,7 @@ static int mapKey(int code) {
   static const std::pair<int, int> k[] = {
       {99, K_PERF},
       {13, K_UP},         {126, K_UP},        {1, K_DOWN},       {125, K_DOWN}, {0, K_LEFT},   {123, K_LEFT}, {2, K_RIGHT},  {124, K_RIGHT},
-      {120, K_PHONE}, {16, K_EYES},
+      {120, K_PHONE}, {16, K_EYES}, {58, K_SMS},
       {49, K_OLLIE},      {38, K_KICK},       {40, K_HEEL},      {37, K_SHOVE}, {32, K_TRE},   {34, K_HARD},  {31, K_IMP},   {45, K_INDY},
       {46, K_METHOD},     {6, K_REPLAY},      {8, K_CAM},        {15, K_RESET}, {11, K_MUSIC}, {35, K_PAUSE}, {53, K_PAUSE}, {48, K_HELP},
       {3, K_ENTER},       {5, K_BOARD},       {4, K_HORN},       {14, K_ACT},   {12, K_Q},     {7, K_X},      {9, K_V},      {17, K_T},
@@ -301346,7 +302450,7 @@ struct Window {
   }
   void run() {
     open();
-    saves.open(Saves::folder());
+    saves.boot();
     game.init([this](float k) { loading(k); });
     if (getenv("GRIDLOCK_CHECK_ANCHORS")) { hAudit(); fflush(stderr); std::_Exit(hIssues?2:0); }
     game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
@@ -301533,6 +302637,14 @@ struct Window {
     }
     const bool button = e.what == Do::BUTTON, left = button && e.code == 0;
     if (button && !e.down) held.set(left ? SRC_LEFT : SRC_RIGHT, false, in);
+    if(game.mode==Game::PLAY&&LC::sms.shown&&!game.photo.on&&!LC::scene){
+      if(!grabbed&&pw>0&&ph>0&&(e.what==Do::POINT||(left&&e.down))){
+        if(LC::sms.point(e.x/pw,e.y/ph,left&&e.down)&&left&&e.down)return;
+      }else if(grabbed&&button&&e.down&&in.down[K_SMS]){
+        if(left)LC::sms.press=true;
+        return;
+      }
+    }
     if (e.what == Do::WHEEL && game.mode == Game::PLAY && under::run.on()) front.wheel += e.y;  // the next gun
     if (game.mode == Game::TITLE || game.mode == Game::PAUSE) {
       if (e.what == Do::WHEEL)
@@ -301614,7 +302726,7 @@ struct Window {
     plat::open("Gridlock '02 - HALCYON", onEvent);
     if (!getenv("GRIDLOCK_CHECK_ANCHORS")) plat::show();
     plat::labels(ink.label);
-    saves.open(dir);
+    saves.boot();
     game.init([this](float k) { loading(k); });
     if (getenv("GRIDLOCK_CHECK_ANCHORS")) { hAudit(); fflush(stderr); std::_Exit(hIssues?2:0); }
     game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
@@ -302324,7 +303436,7 @@ struct Window {
   }
   void run() {
     open();
-    saves.open(Saves::folder());
+    saves.boot();
     game.init([this](float k) { loading(k); });
     if (getenv("GRIDLOCK_CHECK_ANCHORS")) { hAudit(); fflush(stderr); std::_Exit(hIssues?2:0); }
     game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
@@ -320666,13 +321778,15 @@ struct Game {
       return;
     }
     transitArrival = std::max(0.f,transitArrival-dt);
-    if (mode == TITLE && !saves.off && saves.held.city == transitHome && saves.held.arrival) {
+    if (mode == TITLE && !saves.off && saves.held.city == transitHome && Campaign::request) {
+      Campaign::request=0;
       const bool fresh = saves.held.arrival == 2 && transitHome;
       if (fresh) saves.anew(); else saves.resume();
+      transitArrival = saves.held.arrival==1?.81f:0.f;
       saves.held.arrival = 0;
       front.leave();
       mode = PLAY;
-      transitArrival = .81f;
+
       saves.due = .25f;  // clear the consumed crossing only after a successful arrival
       acc = DT;
       in = Input();
@@ -320716,6 +321830,7 @@ struct Game {
     if (IFone::phone.active()) return;
     if (mode == TITLE || mode == PAUSE) {
       if (front.steer(in, dt) == Front::RESUME) {
+        if (mode == TITLE) in = Input();
         if (mode == TITLE) {
           front.leave();
           acc = DT;
@@ -322883,7 +323998,7 @@ struct Window {
   }
   void run() {
     open();
-    saves.open(Saves::folder());
+    saves.boot();
     game.init([this](float k) { loading(k); });
     if (getenv("GRIDLOCK_CHECK_ANCHORS")) { hAudit(); fflush(stderr); std::_Exit(hIssues?2:0); }
     game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
@@ -323149,7 +324264,7 @@ struct Window {
     plat::open("Gridlock '02", onEvent);
     if (!getenv("GRIDLOCK_CHECK_ANCHORS")) plat::show();
     plat::labels(ink.label);
-    saves.open(dir);
+    saves.boot();
     game.init([this](float k) { loading(k); });
     if (getenv("GRIDLOCK_CHECK_ANCHORS")) { hAudit(); fflush(stderr); std::_Exit(hIssues?2:0); }
     game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
@@ -323857,7 +324972,7 @@ struct Window {
   }
   void run() {
     open();
-    saves.open(Saves::folder());
+    saves.boot();
     game.init([this](float k) { loading(k); });
     if (getenv("GRIDLOCK_CHECK_ANCHORS")) { hAudit(); fflush(stderr); std::_Exit(hIssues?2:0); }
     game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
@@ -323964,6 +325079,7 @@ static int macKey(int scan, bool ext) {
   static const signed char K[0x3a] = {-1, 53, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 51, 48, 12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 36,
                                       -1, 0,  1,  2,  3,  5,  4,  38, 40, 37, 41, 39, 50, -1, 42, 6,  7,  8,  9,  11, 45, 46, 43, 47, 44, -1, 67, -1, 49};
   if (ext) return scan == 0x48 ? 126 : scan == 0x50 ? 125 : scan == 0x4b ? 123 : scan == 0x4d ? 124 : scan == 0x1c ? 76 : -1;
+  if (scan == 0x38) return 58;  // left Alt / IFONE cursor
   if (scan == 0x3c) return 120;  // F2
   if (scan == 0x3d) return 99;  // F3
   return scan < 0x3a ? K[scan] : -1;
@@ -325186,12 +326302,15 @@ static FILE* openGameImage(){
 #endif
 
 #ifndef GAME_TEST
-int main(){
+int main(int argc,char **argv){
+  if(argc==2 && !strncmp(argv[1],"--lc-slot=",10) && strlen(argv[1])==11 &&
+    argv[1][10]>'0' && argv[1][10]<='0'+Campaign::count)Campaign::request=argv[1][10]-'0';
   bool lcBank=HAL::VO::init();
   if(getenv("GRIDLOCK_VOICE_TEST")){
     fprintf(stderr,"Last Call voice clips %zu\n",HAL::VO::lines.size());
-    return lcBank && HAL::VO::lines.size()==229?0:41;
+    return lcBank && HAL::VO::lines.size()==241?0:41;
   }
+  if(!lcBank||HAL::VO::lines.size()!=241)return 41;
   // A fresh worker process owns each city. Release the window, audio device and
   // physics world before requesting the next one. Only the profile crosses over.
   if(getenv("GRIDLOCK_CHECK_ANCHORS")){
@@ -325211,7 +326330,10 @@ int main(){
   DWORD n = GetModuleFileNameW(nullptr, file, 32768);
   STARTUPINFOW start{}; start.cb = sizeof(start);
   PROCESS_INFORMATION process{};
-  if (!n || n >= 32768 || !CreateProcessW(file, nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) return 1;
+  if(!n||n>=32768)return 1;
+  std::wstring cmd=L"\""+std::wstring(file)+L"\"";
+  if(Campaign::next)cmd+=L" --lc-slot="+std::to_wstring(Campaign::next);
+  if(!CreateProcessW(file,cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&start,&process))return 1;
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   return 0;
