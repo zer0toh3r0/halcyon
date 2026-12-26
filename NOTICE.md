@@ -27,4 +27,4 @@ The original came without a license file on 22 December 2026. When asked, the au
 
 On Discord, asked about porting or borrowing, Bijan Bowen replied “yeeee” and “do whatever”. The screenshot below is the original attachment [shared by the fork maintainer in issue #9](https://github.com/OminousIndustries/gridlock-02/issues/9#issuecomment-7978980017). The [Unlicense](https://github.com/OminousIndustries/gridlock-02/blob/main/LICENSE) made it official the same day.
 
-[![Bijan Bowen shares GRIDLOCK ’02 on Discord. Asked about porting or borrowing, he replies “yeeee” and “do whatever”.](docs/bijan-bowen-discord.png)](https://github.com/user-attachments/assets/84290230-f429-4c30-ad25-a30f57ff99d6)
+[![Bijan Bowen shares GRIDLOCK ’02 on Discord. Asked about porting or borrowing, he replies “yeeee” and “do whatever”.](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/d8f7ee80f09c5948854f40b23a1bf8d86a8b3184/docs/bijan-bowen-discord.png)](https://github.com/user-attachments/assets/84290230-f429-4c30-ad25-a30f57ff99d6)
