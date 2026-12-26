@@ -1,13 +1,13 @@
-# GRIDLOCK '02 / HALCYON
+# GRIDLOCK '02 / HALCYON / LAST CALL / VOICED EDITION
 
 **Island edition 2087 + The Archive 2002**  
 Windows 10 / 11 · x86-64 · OpenGL 4.1
 
-[Download for Windows](https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/GRIDLOCK-02-Halcyon-v1.2.2-Windows.zip) · [Live site](https://zer0toh3r0.github.io/halcyon/) · [Play guide](README.txt) · [Technical notes](HALCYON.md)
+[Download Last Call: Voiced](https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last%20Call%20-%20Voiced%20-%20Windows%20x64.zip) · [Live site](https://zer0toh3r0.github.io/halcyon/) · [Play guide](README.txt) · [Test notes](QA.md) · [City survey](HALCYON.md)
 
 ![Lantern Row at night](docs/assets/hero-lantern.jpg)
 
-A neon open-world night city and a second open city from 2002, in one executable.
+A neon open-world night city and a second open city from 2002, in one executable. The voiced **Last Call** edition adds 21 story missions and 229 recorded dialogue cues.
 
 Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponnousacondom-afk/gridlock-02).
 
@@ -15,6 +15,7 @@ Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponn
 
 ## What’s in the night
 
+- **The Last Call, voiced.** Twenty-one story missions across three acts with 229 recorded cues, subtitles and an adjustable voice mix. Start it from THE LAST CALL on the IFONE after Sledge’s message. [Cast and mission gallery](Preview/index.html).
 - **A city after dark.** Twelve districts, twelve public doorways, a working subway and fast travel from the map. Open the map with **M** (the comma key on AZERTY), press **T**, choose a stop and travel on foot. Look for star markers and lit door frames.
 - **Two cities, shared and local state.** The two cities share your character, money, equipment, phone, crew, reputation and global records; story progress, garages, stunts, race records, map pins, damage, clocks and weather stay with their own city.
 - **Crews and turf wars.** Rival crews can contest a corner while you watch. Each side calls a backup car; police can respond, and traffic, damage and surviving members change what arrives.
@@ -27,23 +28,19 @@ Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponn
 ## Run the game
 
 1. Download the Windows ZIP and extract it.
-2. Run `gridlock.exe` from the Halcyon folder. The game itself needs only this executable.
+2. Run `gridlock.exe` from the `Last Call - Voiced` folder. The game itself needs only this executable.
 3. The first launch compiles shaders and builds the procedural city — give it time. No installer, account or extra assets are needed.
 4. Requires Windows 10/11 (x86-64) and a graphics driver with **OpenGL 4.1**. For a lighter render, try **Performance** in Options.
 
-The save profile is at `%APPDATA%\GRIDLOCK 02 Halcyon\save.txt`. See [README.txt](README.txt) for the full play guide and controls.
+The save profile is at `%APPDATA%\GRIDLOCK 02 Last Call\save.txt`. See [README.txt](README.txt) for the full play guide and controls.
 
 ![Needle tower over Spire Core](docs/assets/spire-needle.jpg)
 
 ## Build from source
 
-The source is `gridlock.cpp`. To rebuild with MinGW-w64 POSIX, run this in the Halcyon folder:
+The source is `gridlock.cpp`. The voiced executable needs the dialogue bank. Run `BUILD.cmd` in the `Last Call - Voiced` folder with MinGW-w64 POSIX: it compiles `gridlock-code.exe` and appends `Source\Dialogue.bin` to produce `gridlock-rebuilt.exe`. The finished build is `gridlock.exe`.
 
-```sh
-g++ -std=c++17 -O2 --param=ggc-min-expand=32 -Wa,-mbig-obj gridlock.cpp -o gridlock.exe -static -mwindows -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm -ld3d11 -ldxgi
-```
-
-See [HALCYON.md](HALCYON.md) for the city survey, technical notes and known limitations.
+See [QA.md](QA.md) for Last Call test coverage and known limitations, and [HALCYON.md](HALCYON.md) for the city survey and earlier technical notes.
 
 ## Screenshots
 

@@ -1,4 +1,4 @@
-GRIDLOCK '02 / HALCYON
+GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   VOICED EDITION
 Windows 10 and 11, x86-64   |   Island edition 2087 + The Archive 2002
 
 Double-click gridlock.exe in this folder. Allow time for the first shader
@@ -6,7 +6,76 @@ compilation and procedural build. No downloads or game assets are required.
 You need a graphics driver with OpenGL 4.1. Try Performance in Options for
 a lighter render. F3 displays frame times. F11 toggles full screen.
 
-FIRST NIGHT
+VOICE ACTING
+
+All 21 Last Call missions use recorded dialogue. The 229 cues include
+briefings, calls, crew chatter, recovered memories, train and aircraft
+sequences, public announcements and the epilogue.
+
+Adjust Voice volume in Options. Its starting level is 90 percent. Master
+volume also affects dialogue. The background mix dips when someone is
+speaking. Subtitles stay on. E advances a line. Hold Space to skip a scene.
+
+This edition shares the Last Call save slot. Choose Load Game to continue.
+New Game asks for confirmation if the slot is occupied. Older Halcyon and
+the original Gridlock have separate profiles. The Archive, neighborhood
+jobs, ordinary street text and chapter cards keep their original format.
+
+FIRST NIGHT    /    FURNACE RITES
+
+Back up your Last Call profile first if you want to keep two separate runs.
+
+1   Spend about 20 seconds in free roam. Watch for Sledge's message.
+    Use F2, select THE LAST CALL on the IFONE, then choose SET ROUTE.
+    You can also set this route as soon as the phone is available.
+
+2   Head to Ironworks in Rustline. For a shortcut, open the map and press
+    T before accepting the job. Pick Venues, then Ironworks. Step off your
+    board with G or leave the car with F. Meet Sledge outside by the gold
+    marker and press E. Starting another job or attracting police can
+    delay the offer until you are clear.
+
+3   Find the Vandal V8 at the foundry. Board with F, follow the courier
+    and ram the blue car until it stops. Keep the shipment intact. Get
+    out, deal with the guards, press E at the crate and use the Vandal
+    to bring both the car and the Volt back to Ironworks.
+
+STORY CONTROLS
+
+  F2                  Story progress, contacts and crew markers
+  E or Enter          Advance dialogue
+  Hold Space          Skip the current conversation
+  E                   Talk, inspect, collect or enter
+  Space               Hit a timed prompt in a venue
+  Y                   First person for the Lens, introduced at Prism
+  F                   Leave a venue or board a vehicle
+  Esc, Leave Job      Confirm to abandon a street job
+  T after failure     Retry from a checkpoint while the hint is up
+
+Aurelia takes appointments inside Aurum. Enter the venue and walk to
+the desk. Check the prompts in each room. For the Lens, switch to first
+person, center the mark and walk within reach.
+
+Progress saves between jobs. Checkpoint retries are available for about
+45 seconds back in free roam. If the prompt has gone, meet the contact
+again. Quitting during a job returns you to the last saved free roam
+state. Let the save indicator finish before closing the game.
+
+There are three acts and 21 missions. Earning a crew marker lets you tap
+that crew on the phone for street backup. Choose a clear road outside
+a pursuit. Give the crew three minutes to regroup. The last job has its
+own rules. Its 4 AM to 4:59 AM countdown gives you 15 minutes of play.
+
+From Greenhouse onward, look for Eden Pollen and the Aurora recipe in
+Hustle. A first batch is supplied. The Night Loop story runs start at
+the marked station. Look for an express, get aboard before departure
+and follow the prompt at the destination. For story flights, use the
+marked Kestrel 27 and pass through the gates in order.
+
+Mina's Block Party skate lesson is optional. Meet her at the phone.
+For the older jobs, choose NEIGHBORHOOD in the IFONE dispatch view.
+
+FIND YOUR WAY
 
 A new game opens at the Lowmarket safehouse at 21:18. Face east along the
 market rail. Your garage is by the kerb, the skate spot is west of home, and
@@ -16,9 +85,9 @@ M opens the map. Use the IFONE to check jobs, offers and locations.
 
 WANTED STARS
 
-Your wanted stars appear under the health bar. The opening skate lesson
-uses the same five-star range as free roam. Later story jobs and side
-activities can still limit the response for their objectives.
+Watch for stars under the health bar. Free roam uses all five levels.
+A Last Call mission suspends player wanted stars while its own enemies
+are active. Neighborhood jobs and activities can have their own limits.
 
 Street gunfire gets police attention immediately. Shooting a pedestrian,
 running someone down, ramming a car or smashing into a wall can start a
@@ -53,9 +122,6 @@ Building damage and road impacts use bounded save histories. Old damage
 can be repaired when they fill up. Damaged street fixtures stay broken
 during that session and reset when a save is loaded. A new game starts
 with clean streets.
-
-Watch Preview\Shockwave.mp4 for a silent in-engine demonstration.
-Open Preview\Impact.html to compare a storefront before and after a hit.
 
 PERMANENT NIGHT
 
@@ -103,10 +169,6 @@ send a cyan sedan, Spectres a violet SUV and Acid Kids a lime van.
 Redline send a red muscle car, Blue Shift a blue sports car and Scrappers
 an orange compact. Crew cars can be delayed by traffic or disabled.
 
-Open ..\Preview\Districts.html for all twelve districts, all twelve doorways
-and the map controls. ..\Preview\EndlessNight.mp4 is a silent 30-second tour.
-
-
 THE ARCHIVE LINE
 
 Find ARCHIVE LINE on M or the IFONE. In Halcyon the illuminated teal gate is
@@ -125,7 +187,7 @@ stock, reputation and global records. The Archive uses its original weapon
 selection. Halcyon-only weapons remain in the profile when you travel.
 Story progress, turf, active local offers, garage, stunts, race records,
 map pins, damage, clocks and weather stay with their respective city.
-A new game starts a new shared campaign. Continue resumes the saved city.
+A new game starts a new shared campaign. Load Game resumes the saved city.
 
 CONTROLS
 
@@ -169,9 +231,8 @@ from the east on heading 270 below 122 knots and about 20 to 63 metres
 high. Keep to the centre line. The jet handles the last stretch, landing
 gear and braking. Once stopped, press F to step out or accelerate again.
 
-These jets are for free flight. A hard impact resets the jet to the
-carrier. A flight is not saved across sessions. See ../Preview/Quay87.mp4
-for a short silent in-engine demonstration.
+In free flight a hard impact resets the jet to the carrier. A flight is
+not saved across sessions. Story flights add beacon and landing objectives.
 
 HALCYON NIGHT LOOP
 
@@ -192,26 +253,26 @@ your earnings. Leaving a wave early costs one fifth of the payout.
 
 PROFILE AND SOURCE
 
-  %APPDATA%\GRIDLOCK 02 Halcyon\save.txt
+  %APPDATA%\GRIDLOCK 02 Last Call\save.txt
 
-No import is necessary. This edition uses its own profile folder. Back up
-that whole folder while the game is closed to keep the phone data too.
-The original game and Fleet Refined continue to use their existing folders.
+Back up that whole folder with the game closed to keep your IFONE files
+too. There is no automatic import from other editions.
 
-../Preview/City.html is the offline photo guide. HALCYON.md contains the city
-survey, technical notes, test scope and limitations. The game itself uses
-only gridlock.exe. Rebuild gridlock.cpp from this directory with MinGW-w64
-POSIX using the command in HALCYON.md. See LICENSE, NOTICE.md and
-THIRD-PARTY-NOTICES.txt for credits and applicable terms.
+The game only needs gridlock.exe. The game code is in gridlock.cpp.
+BUILD.cmd uses MinGW-w64 POSIX for x86-64 and Source\Dialogue.bin to make
+gridlock-rebuilt.exe. That file includes the voices. Run only the finished
+executable. The compiler intermediate gridlock-code.exe has no voice data.
+The release was built with GCC 16.2.0.
+See LICENSE, NOTICE.md and THIRD-PARTY-NOTICES.txt for credits and terms.
 
-EXPLORING OFFLINE
+  Last Call - Story Trailer.mp4       32 seconds, 1080p, stereo
+  Preview\index.html                  Offline cast and mission gallery
+  QA.md                               Test coverage and known limitations
+  HALCYON_LAST_CALL_STORY_BIBLE.md    Story reference with ending spoilers
 
-../Preview/Traffic.html compares the updated roads with the earlier build.
-The Ring now has bend guides. Use the approach arrows to pick a lane.
-
-Open ../Preview/Loop.html for the street and station map. Pick any district
-or numbered stop to open a matching view from the game. Arrow keys move
-through the photos. Use Index to jump to the underground or the Archive.
+The story bible is the original reference. Source\Cues.tsv lists the
+spoken script for this edition and includes spoilers. The music score
+recorded for the trailer remains exclusive to the film.
 
 One old chainsaw pickup inside the Archive firehouse fails the same
 clearance check as in the original game. Try the free one at Lott

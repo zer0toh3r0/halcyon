@@ -27,8 +27,8 @@
 //
 //  No external game assets. Visuals, music and effects
 //  come from this file. The four recorded voice clips are embedded as RIFF data.
-//  Progress is kept in ~/Library/Application Support/GRIDLOCK 02 Halcyon/save.txt (macOS)
-//  or $XDG_DATA_HOME/GRIDLOCK 02 Halcyon/save.txt (Linux, defaults to ~/.local/share), or %APPDATA%/GRIDLOCK 02 Halcyon/save.txt (Windows).
+//  Progress is kept in ~/Library/Application Support/GRIDLOCK 02 Last Call/save.txt (macOS)
+//  or $XDG_DATA_HOME/GRIDLOCK 02 Last Call/save.txt (Linux, defaults to ~/.local/share), or %APPDATA%/GRIDLOCK 02 Last Call/save.txt (Windows).
 //
 //  CONTROLS (always listed at the bottom of the screen; TAB shows all of them)
 //    F2 .............. unfold IFONE or put it away. Mouse to select. ESC to go back.
@@ -39432,6 +39432,54 @@ struct EventBus {
   }
 };  // read `last`
 static EventBus gEvents;
+namespace LC {
+static int progress=0,mission=0,markers=0,room=0,sockets=0,roomEpoch=0;
+static bool started=false,lens=false,scene=false,roomDone=false,broker=false,announced=false;
+static void meet(),restore(int done,bool begun),abandon(),pinOffer();
+static bool harvest(),canVisit(int id),call(int member);
+static int secondsLeft();
+static int page=0;
+static std::string objective;
+struct Line { const char *name,*text; };
+using Lines=std::vector<Line>;
+struct Episode {const char *name,*giver,*where; int venue,crew,pay; Lines open,close,barks; };
+static const Episode ep[22]={{},
+{"FURNACE RITES","SLEDGE","Ironworks / Rustline",6,0,1500,{{"SLEDGE","Somebody lifted a Vandal V8 out of my yard and drove it to the Furnace with a crate of Volt in the boot."},{"SLEDGE","My car doesn't walk. My Volt doesn't travel. Bring both back."},{"DEX","And if the buyer objects?"},{"SLEDGE","Object back. Hard."}},{{"SLEDGE","That's my paint. That's my Volt. That's my good mood back."},{"SLEDGE","Vale's been buying my stims with my own money. Now she's buying my cars. I'm starting to think she has a spreadsheet."}},{{"SLEDGE","There she is. Six hundred horses and a scratch where somebody's been clever."},{"SLEDGE","Careful with the crate! It's glass! It's also a felony!"},{"SLEDGE","You drive like a man who owes the road money. Good."}}},
+{"GRUDGE ON THE SPAN","SLEDGE","Harp Tolls / The Span",-1,0,2000,{{"SLEDGE","Vale's number two called my car a noise complaint with a licence plate."},{"SLEDGE","We're settling it on the Span. Two laps. No guns. No shortcuts. No excuses."},{"DEX","And if I lose?"},{"SLEDGE","Then you find out what a noise complaint sounds like from inside the complaint."}},{{"SLEDGE","They'll be telling this one at the Furnace for a week. Liars."},{"VALE","You cost me a race file, Dex. That's the first expense I've enjoyed."}},{{"SLEDGE","Be smooth. The Span's got a long memory and a short guard rail."},{"BLUE SHIFT","Ms. Vale sends her regards. She also sends her brake lights."},{"SLEDGE","Did you see his face? I've seen happier men win the lottery."}}},
+{"WHITE KNUCKLE","SLEDGE","Ironworks / Rustline",6,0,3000,{{"SLEDGE","Blue Shift's moving a truck of my red optics out of The Slate. Armoured. Escorted. Rude."},{"SLEDGE","I want the truck, the crates and a receipt. Redline Garage, Cinderfields. Don't take the scenic route."}},{{"SLEDGE","Look at that. One truck. One crew. One man in a nice jacket."},{"SLEDGE","This is a Redline marker. You call, I come. Don't make it weird."},{"DEX","I'll try."},{"SLEDGE","Everybody says that."}},{{"SLEDGE","The truck's blue. The crates are mine. Try to keep those two facts apart."},{"SLEDGE","Don't shoot the crates! They're glass! And they're drugs!"},{"SLEDGE","If you get all six of these things, you'll be the first man in Halcyon with more friends than debts. I'd pay to see that."}}},
+{"HOSTILE TAKEOVER","VALE","Prism / Glassworks",7,1,2500,{{"VALE","You cost me a truck and a race. I don't hold grudges. I hold equity."},{"VALE","Sledge keeps his personal Vandal at Ironworks. I want it. He's inside, being humble at a heavy bag. The keys are with his sparring champion."},{"VALE","Take the keys clean. No scratches, no sirens. If you must make noise, make it expensive for him."}},{{"VALE","Clean hands. Clean title. The car was never the point, Dex. The point is that he'll know it was possible."},{"VALE","This isn't theft. It's a hostile takeover."}},{{"VALE","The car is collateral. The manner of taking it is the point."},{"CHAMPION","You hit like a man who's never had to apologise."},{"REDLINE","That's Sledge's car! He's going to make a coat out of somebody!"}}},
+{"THE PRISM JOB","VALE","Prism / Glassworks",7,1,4000,{{"VALE","An appraiser from the House is coming to Prism to auction a sculpture called Sweet Marguerite."},{"VALE","It's not a sculpture. It's a page of the Book with a nice base."},{"VALE","Here's your replica. Here's a lens. Press Y. Look properly. Swap them before the appraiser gets here."}},{{"VALE","A page of the Book. Six entries. Six names blacked out."},{"VALE","You're holding the House's real accounts, Dex. The ones it uses when it doesn't want to be audited. Now you know why nobody leaves Halcyon."}},{{"VALE","The House hides its accounts in art. It's the only thing they still make by hand."},{"VALE","Most people look at a sculpture. You're going to look through it."},{"THE HOUSE","Good evening. This is a scheduled appraisal. Please do not interfere with the asset."}}},
+{"THE SLATE WIPE","VALE","Prism / Glassworks",7,1,5000,{{"VALE","The House keeps two books. One for the tax office. One for the truth."},{"VALE","The truth is in a case, in a black car, at The Slate. The House is settling a debt with Redline tonight."},{"VALE","Take the case. Leave the Redline crew alive if you can. They're useful as a warning."}},{{"VALE","A page for a page. The House will know the truth is missing before the shift ends."},{"VALE","This is yours. A Blue Shift marker. It means when I call, you answer. Or when you call, I do. Depending on the balance."},{"DEX","And if I call the wrong way?"},{"VALE","Then we'll both learn something about due diligence."}},{{"VALE","The House keeps its truth in a briefcase. I'd call it melodramatic, but it's also insured."},{"THE HOUSE","This is a scheduled settlement. You are making a withdrawal."},{"SLEDGE","Somebody's hitting the Slate! Is that my red car? Who's driving my red car?!"}}},
+{"MARGIN CALL","AURELIA","Aurum / Spire Core",2,6,6000,{{"LORRAINE","Hon, the House would like a word. Aurum, Spire Core. Bring what you're holding."},{"LORRAINE","And Dex? Wear something that doesn't say \"I drive for cash.\""}},{{"AURELIA","You kept two markers. Good. That means you can keep four more."},{"AURELIA","You have until 4:59. The Book closes. Bring me the rest, or I'll take them off whatever you leave behind."},{"DEX","I'll think about it."},{"AURELIA","Don't think too long. Thinking is a fee."}},{{"THE HOUSE","Good evening. Your account is overdue."},{"AURELIA  /  PA","Consider this a performance review."},{"LORRAINE","Hon, you just walked out of Aurum with your legs. In this town that's a promotion."}}},
+{"SPECIAL DELIVERY","KILO","Pulse / Lantern Row",0,2,3500,{{"KILO","You're the one who walked out of Aurum with two markers and a pulse."},{"KILO","I've got a memory chip that needs legs. Pulse, Lantern Row. Bring a bike."},{"KILO","One delivery. Five minutes. No cars, no cops, no clever ideas."}},{{"KILO","You're early. In this city that's suspicious. I like it."},{"KILO","That chip's a memory. Somebody paid a lot to forget it. Don't drop the next one."}},{{"KILO","Lights are suggestions. Lanes are suggestions. Gravity is not."},{"KILO","The Spectres use the same roads. Difference is, they're already dead inside."},{"KILO","Five minutes. You could have been a courier. Don't tell them I said that."}}},
+{"DEAD DROP AT EXTRA LIFE","KILO","Pulse / Lantern Row",0,2,4000,{{"KILO","The second half of the memory is in the Ghost Cabinet at Extra Life."},{"KILO","Beat the machine's score and the drawer opens. Spectres know it. They're already on their way."},{"KILO","Do not shoot the cabinet. The cabinet has friends."}},{{"KILO","You've just committed high score."},{"KILO","That's the last morning, Dex. The House bought every copy. Then it sold the idea back to us in a bottle."}},{{"KILO","The cabinet's an old arcade scoreboard. The House never got around to buying it. Sloppy."},{"SPECTRE","That drawer belongs to the dead."},{"KILO","Arcade's for memories. The clinic's for everything else."}}},
+{"VELVET UNDERGROUND","KILO","Pulse / Lantern Row",0,2,5000,{{"KILO","The Spectres are selling the master copy of the last morning at Velvet tonight."},{"KILO","The broker's behind the rope. The rope doesn't move for money. It moves for the crowd."},{"KILO","Win the floor. Take the case. Let the crowd do the rest."}},{{"KILO","You just danced for the most expensive memory in Halcyon. Please never tell my mother."},{"KILO","This is an Arc Riders marker. You call, I ride. If you need a door opened, I know a person with a key and a grudge."}},{{"KILO","Fast feet, slow hands. The broker's got a case of the last morning and a bodyguard with no sense of rhythm."},{"SPECTRE","You're not on the list."},{"KILO","Six crews, Dex. You keep collecting these, somebody's going to start a bank."}}},
+{"COLD SLEEVE","SABLE","Nest / The Stacks",3,3,4000,{{"SABLE","You've been carrying light in your pocket. I'd like to see it."},{"SABLE","A cold case of Veil is waiting under the waterfront Pulse. The House is about to seize it."},{"SABLE","Bring it to the Belfry before it warms. Take the lens. The door is behind something the living don't look at."}},{{"SABLE","The case is cold. The city isn't."},{"SABLE","Veil is the only honest thing left. It doesn't pretend to make you happy. It just makes you remember."}},{{"SABLE","The cold room was built for fish. It turns out it keeps memories too."},{"THE HOUSE","The House has prior claim on the contents of that shelf."},{"SABLE","When the House buys a memory, it doesn't destroy it. It files it. That's worse."}}},
+{"THE COMB","SABLE","Nest / The Stacks",3,3,5000,{{"SABLE","The Arc Riders are at The Comb. They want the memory cache."},{"SABLE","I want my keeper out. Get to the door and hold it until the archive is clear."},{"SABLE","They'll bring friends. You'll bring a gun. The House will bring paperwork."}},{{"SABLE","They call us ghosts. Ghosts are just memories that haven't been paid off."},{"SABLE","The Arc Riders didn't come for the cache. They came for the ledger of who bought what. They're afraid of the paperwork."}},{{"KILO","It's not personal, Dex. It's a memory. We're taking it back."},{"SABLE","Hold the door. The archive doesn't run faster because you're nervous."},{"SABLE","Don't kill the keeper. He's the only one who remembers where the bodies are filed."}}},
+{"DEAD AIR","SABLE","Nest / The Stacks",3,3,6000,{{"SABLE","The House keeps its own Last Call on tape. It's in the old lab under the loop."},{"SABLE","I can get you through the gate. The rest is feet. Afterglow station, Lantern Row. Take the last train down. Come up at Drowned Quarter."},{"SABLE","The dead don't keep secrets. They keep better records."}},{{"SABLE","The dead don't keep secrets. They keep better records."},{"SABLE","Now you know. You're not collecting markers for yourself. You're doing the House's collections."},{"DEX","I'm collecting them for me."},{"SABLE","Good. That's how you stay alive."}},{{"SABLE","The House throws its paperwork in the basement. Then it wonders why the basement remembers."},{"SABLE","Those aren't zombies. They're what the House does with a debt it can't collect."},{"SABLE","Take the stairs up, not down. I know how that sounds."}}},
+{"GHOST FREQUENCY","AURELIA","Pulse / Lantern Row",0,6,8000,{{"LORRAINE","Hon, the Broker wants a word. Neutral ground. Pulse, Lantern Row."},{"LORRAINE","She's even paying for the music. That's how you know it's bad."}},{{"AURELIA","You're making me look patient, Dex. I'm not patient. I'm leveraged."},{"AURELIA","Two markers left. At 4:59, the Book closes."},{"LORRAINE","Hon, you're going to need a better class of enemy. She's already got the bank."}},{{"AURELIA","You're not a customer, Dex. You're an account. I'm deciding your interest rate."},{"THE HOUSE","Please remain where you are. This is a courtesy."},{"AURELIA","The House has been trying to reach you."}}},
+{"GREENHOUSE","MOTH","Eden / Greenhollow",9,4,6000,{{"MOTH","Dex! Quick question. Have you ever heard a flower scream?"},{"MOTH","Come to the greenhouse. One of my experiments just woke up half the block."},{"MOTH","There! See the little gold halo? That's how you know it's singing."}},{{"MOTH","You made it! I thought I'd have to name a bench after you."},{"MOTH","Listen. Hear that little hum? That's the first song I've heard since the Blackout."}},{{"MOTH","My grandmother kept a piano in here. I think the roots remember."},{"THE HOUSE","Eden is now a House asset. Please stand clear of the vegetation."},{"MOTH","Oh, lovely. Now the loudspeaker wants a solo."}}},
+{"NIGHT OWL SPECIAL","MOTH","Eden / Greenhollow",9,4,7000,{{"MOTH","Good news, Dex. We got a standing reservation at the Night Owl. Bad news, you're working."},{"MOTH","Guess which one I prefer. Night Owl, The Current. Do not eat the product. I know what it looks like. It's a metaphor."}},{{"MOTH","The graveyard shift is the only honest market in the city. They have jobs. They pay. They don't ask why you're awake."},{"MOTH","The House is going to come back louder. I can hear the paperwork from here."}},{{"MOTH","Do not eat the product. I know what it looks like. It's a metaphor."},{"DINER REGULAR","That's the first thing I've tasted in years that didn't remind me of the bank."},{"THE HOUSE","The House has a lien on that recipe."}}},
+{"THE GREEN CATHEDRAL","MOTH","Eden / Greenhollow",9,4,8000,{{"MOTH","The Hours are coming for the garden. Not a letter. Not a lien. A crew."},{"MOTH","You've been good to us. Help us hold the door and I'll give you something the House can't buy."}},{{"MOTH","They're not taking the garden. I don't care whose name is on the deed."},{"MOTH","You break a flower, it grows back. You break a bank, it calls its lawyers."},{"MOTH","Here. Now you're part of the garden. Don't ask which part."}},{{"MOTH","Six crews, Dex. You keep collecting these, the bank's going to start charging you rent."},{"THE HOUSE","This is a repossession. The vegetation is collateral."},{"MOTH","I'm going to plant something on their graves. Something nice."}}},
+{"TOWED","WRENCH","Night Owl / Blackwater",10,5,6000,{{"WRENCH","I need a red Vandal V8. The one with the red line and the bad attitude, from the Redline garage in Cinderfields."},{"WRENCH","Bring it to Blackwater with the wheels on. I can work with wheels. I can't work with a philosophical statement."}},{{"WRENCH","Red ones are faster. Don't ask me how. I don't trust the colour either."},{"WRENCH","That car's not going on a lift. It's going into a jet. You'll see."}},{{"WRENCH","Quay 87's got seven planes. I keep them alive with bad language and stolen parts."},{"REDLINE","That's the second red one this week! Who keeps leaving the keys in these?!"},{"WRENCH","Bring it back with the wheels on. I can't work with a philosophical statement."}}},
+{"LATE SHIFT","WRENCH","Night Owl / Blackwater",10,5,7000,{{"WRENCH","The House has my engine hauler pinned at the Blackwater diner. That engine's for the jet."},{"WRENCH","Get it moving. Quay 87. If they're already there when you arrive, that's your problem. I'm a mechanic, not a guidance counsellor."}},{{"WRENCH","That engine's worth more than this diner. Don't tell the diner."},{"WRENCH","They're not after the engine. They're after the fact that we have a plane. There's a difference. It's the difference between a crime and a merger."}},{{"WRENCH","They're seizing engines. You don't seize engines unless you're planning to leave."},{"THE HOUSE","The aircraft is collateral."},{"WRENCH","The Broker's been fueling a jet she hasn't declared. That's not a customer. That's a flight risk."}}},
+{"QUAY 87","WRENCH","Quay 87 / Flight deck",-1,5,8000,{{"WRENCH","The Kestrel's ready. I need a shakedown flight before the Broker uses her."},{"WRENCH","Four beacons: Blackwater, Drowned Quarter, the Needle, the Span. Then bring her home."},{"WRENCH","No guns, no heroics. If the strip says DECK SECURE, you did it right."}},{{"WRENCH","She flies. The carrier's ready."},{"WRENCH","And the Broker's been fueling her for a trip she hasn't declared. You know what that means."},{"DEX","She's not planning to stay for the last call."},{"WRENCH","Nobody who buys that much fuel is planning to stay for anything."},{"WRENCH","This is a Scrappers marker. When the sky falls, call."},{"WRENCH","Now get some sleep. Or don't. I hear you've got a bank appointment."}},{{"WRENCH","She's old, loud, and only slightly on fire. That's a personality, not a problem."},{"WRENCH","Don't clip the Needle. The tip's decorative, but the building's load-bearing."},{"AURELIA","Enjoy the view, Dex. It's the last time you'll see it from the outside."}}},
+{"LAST CALL","AURELIA","Aurum / Spire Core",2,6,25000,{{"AURELIA","You have all six. We're closing the Book at 4:59."},{"AURELIA","Come to Aurum. Bring the markers. I'll bring a pen."}},{},{{"AURELIA","You think I'm the villain? I'm the only one who ever paid the light bill."},{"AURELIA","The sun doesn't rise here, Dex. It files for bankruptcy."},{"DEX","Then I'll take the night shift."},{"WRENCH","Deck's clear. The Kestrel's fueled. First flight's free."},{"SLEDGE","You call, I come."}}},
+};
+static const Lines margin={{"AURELIA","You're Dex. You're late."},{"DEX","Traffic."},{"AURELIA","In Halcyon? No. There's just a lot of it."},{"AURELIA","You're carrying two markers. Sledge's and Vale's. I'd like them."},{"DEX","They were gifts."},{"AURELIA","Everything in this city is a loan. Some of us just get better interest."},{"AURELIA","The six markers are the only keys to the Book. The crews hold them. You have two. I need six."},{"DEX","Then it sounds like you need me."},{"AURELIA","I need a pair of hands. You're a pair of hands. The rest is negotiable."},{"AURELIA","The Book closes at 4:59. Every night. This is the last time I intend to close it without a better signature. The six crews become entries. The House becomes the city. Everyone else gets a receipt."},{"DEX","And me?"},{"AURELIA","Bring me the other four and I'll make you a partner. Don't, and I'll make you a cautionary tale. The pay's worse."},{"DEX","And if I spend them myself?"},{"AURELIA","Then you'd be me. You'd need a better suit."},{"DEX","You're not worried I'll keep them?"},{"AURELIA","A marker can't be stolen, Dex. Only spent by the one who holds it. That's not magic. That's policy."},{"AURELIA","You have until 4:59. Consider this a performance review."}};
+static const Lines memory1={{"A WOMAN'S VOICE","The Exchange owns the morning. The night is collateral. Buy every copy."}};
+static const Lines memory2={{"AURELIA","At 4:59, the Book closes. Six markers. One signature. The House keeps its doors open."}};
+static const Lines tape={{"AURELIA","At 4:59, I close the Book. The six markers will be spent. The six crews become entries. The House becomes the city. Dex will collect them. He doesn't know what he's carrying. That's the beauty of a proxy."}};
+static const Lines meet21={{"AURELIA","You have all six. You're late."},{"DEX","I brought a pen."},{"AURELIA","No. I have the pen."},{"AURELIA","Everything in this city is a loan, Dex. Even the night. I'm not going to pretend I don't want what you're holding. I'm going to pretend it's a merger."},{"DEX","You said a marker can't be stolen."},{"AURELIA","It can't. It has to be spent."},{"DEX","Then I'm spending them."}};
+static const Lines betray={{"AURELIA","You called them. You think they'll come for you?"},{"DEX","They'll come for you."},{"AURELIA","You don't know how to be the house."},{"DEX","I know how to keep the door open."}};
+static const Lines calls={{"SLEDGE","You called. I came. I'm already regretting it."},{"VALE","Congratulations on the acquisition. Please don't touch the artwork."},{"KILO","You still owe me a delivery. I'll take it out in trade."},{"SABLE","The house remembers. So do I."},{"MOTH","I knew you'd grow on me. Like a rash."},{"WRENCH","The Book's paperwork. The carrier's still mine. We clear?"}};
+static const Lines sign={{"AURELIA","You can't spend it. You don't even know what it is."},{"DEX","It's a book. I can read."},{"AURELIA","It's not money. It's the habit. The city wakes up and pays before it knows why. You think you can just own that?"},{"DEX","I think I can try."},{"AURELIA","The sun doesn't rise here, Dex. It files for bankruptcy."},{"DEX","Then I'll take the night shift."}};
+static const Lines lap={{"WRENCH","Deck's clear. The Kestrel's fueled. First flight's free."}};
+static const Lines mina={{"MINA","I heard the Exchange has a new name on the door."},{"DEX","It's just a name."},{"MINA","It's my rent, Dex. Don't raise it."}};
+static const Lines rent={{"LORRAINE","Hon, I always knew you'd end up behind a desk. I just thought it would be a smaller one."}};
+static int earned(int n){return (n>=3)|((n>=6)<<1)|((n>=10)<<2)|((n>=13)<<3)|((n>=17)<<4)|((n>=20)<<5);}
+} // LC
+
 
 // After dark: pools of warm light under the lantern posts nearest the camera. The posts are baked into the tiles; each leaves an emitter of kind 5 at its bell.
 static void lanternLights(vec3 eye) {
@@ -39485,6 +39533,7 @@ struct Skel {
 static const float THIGH = .43f, SHIN = .42f, UARM = .28f, FARM = .27f, ANKLE = .082f;
 
 static constexpr unsigned GANG_COL[6]={0xff305f,0x468aff,0x11f6ed,0xcf78ff,0xa3ff31,0xff8826};
+enum CastId { C_DEX, C_MINA, C_MURRAY, C_LORRAINE, C_MO, C_VIC, C_CHIP, C_LOTT, C_BEA, C_DOT, C_FAY, C_FARE, C_SLEDGE, C_VALE, C_KILO, C_SABLE, C_MOTH, C_WRENCH, C_BROKER, C_HOUR, C_ROLES };
 struct Look {
   vec3 skin, top, pants, shoe, hair, hat;
   int hatT = 0, topT = 0, hairT = 0, bag = 0;
@@ -39498,6 +39547,9 @@ struct Look {
   uint32_t face = 0, eyes = 0;  // whose face it is (0: worked out from the rest) and the colour of his eyes, if they are to be of a certain kind
   float age = -9;               // -.4 a youngster, 0 about thirty, 1 past seventy; -9 leaves it to chance
   int cut = -1, mane = -1;      // a certain haircut (Cut) and beard (Beard)
+  int lcRole = -1;
+  float lcClock = 0, lcMotion = 0;
+  bool lcSeated = false;
   int ndCrew = -1;  // visual identifier only
 };  // topT 0 tee 1 hoodie 2 jacket 3 long coat 4 suit 5 puffer 6 track top   hatT 1 beanie 2 cap 3 bucket 4 fedora 5 hood up 6 peaked service cap 7 hard hat 8
     // cook's hat   bag 1 backpack 2 shopping 3 briefcase 4 shoulder bag hairT 0 short 1 long 2 afro 3 shaved 4 ponytail 5 bob 6 spiky 7 cornrows 8 receding 9
@@ -40728,6 +40780,18 @@ static FaceSpec whoIs(const Look &L) {
   if (L.eyes) f.iris = rgb(L.eyes);
   f.iris = lerpM(vec3{1, .98f, .94f} * dot(f.iris, vec3{.3f, .55f, .15f}), f.iris, .66f) * .84f;
   if (L.age >= -1 && L.age < .4f && hl > .24f && hs < .09f) f.hair = vec3{.055f, .045f, .040f};
+  if(L.lcRole==C_VALE || L.lcRole==C_BROKER)f.hair=L.hair;
+  if(L.lcRole==C_SLEDGE || L.lcRole==C_WRENCH) {
+    f.brow=1.30f;
+    f.m.corner+=.55f;
+    f.m.chinw+=.40f;
+  }
+  if(L.lcRole==C_DEX) {
+    f.brow=1.23f;
+    f.m.corner+=.38f;
+    f.m.hollow+=.43f;
+    f.m.chinw+=.22f;
+  }
   return f;
 }
 // How far down the hair of the head comes at an angle from the nose.
@@ -41144,12 +41208,80 @@ struct BustMaker {
   float gapAt(vec3 p, vec3 *n) const;
   void hair();
   void beard();
+  // Anchored to the sculpt's own grid. The jaw, smile and cheek weights are
+  // shared with the face beneath, even while the actor is speaking.
+  void inlays() {
+    const int role = L.lcRole;
+    const Finish gun=S(0x302d36,M_METAL,.31f,0,.70f), tin=S(0x9ca5ac,M_METAL,.26f,0,.84f),
+                 gold=S(0xc79247,M_METAL,.34f,0,.68f),
+                 opal=S(0x57f7e9,M_GLOW,.28f,.055f), ruby=S(0xff3025,M_GLOW,.25f,.077f);
+    auto path=[&](std::initializer_list<vec2> points,float side,float w,float h,Finish fin) {
+      // Coordinates are row, meridian. Width is in metres.
+      const vec2 *a=points.begin(); vec3 last={};
+      uint32_t prev=0;
+      bool start=true;
+      for (int i=1;i<(int)points.size();++i) {
+        const vec2 p=a[i-1], e=a[i];
+        const int steps=std::max(2,int(std::max(fabsf(e.x-p.x),fabsf(e.y-p.y))*(q?1.5f:.75f)));
+        for(int k=0;k<=steps;++k) {
+          if(i>1 && !k)continue;
+          float t=k/(float)steps; int at; vec3 n;
+          float r=lerpM(p.x,e.x,t), c=side*lerpM(p.y,e.y,t);
+          vec3 center=on(r,c,&n,&at);
+          vec3 diff=on(r+(e.x-p.x)*.02f,c+side*(e.y-p.y)*.02f)-on(r-(e.x-p.x)*.02f,c-side*(e.y-p.y)*.02f);
+          vec3 sd=norm(cross(n,diff));
+          if(!start && dot(sd,last)<0)sd=-sd;
+          if(!start) sd=norm(last*.3f+sd*.7f);
+          last=sd;
+          uint32_t b=(uint32_t)o.v.size();
+          for(int z=-1;z<=1;++z) {
+            vec3 pt=center+n*(h+(z?0:w*.23f))+sd*(w*z);
+            put(pt,norm(n+sd*(z*.23f)),{},fin.col,1,fin.mat,fin.rough,at,fin.emis,fin.param);
+          }
+          if(!start) for(int x=0;x<2;x++) {
+            tri(prev+x,b+x,b+x+1);tri(prev+x,b+x+1,prev+x+1);
+          }
+          start=false; prev=b;
+        }
+      }
+    };
+    if (role==C_DEX) {
+      path({{58,32},{58,27},{49,25},{49,18},{44,15}},-1,.0021f,.0009f,gun);
+      path({{58,31},{58,27},{49,25},{49,20}},-1,.00060f,.0020f,opal);
+      path({{51,29},{42,27},{38,24},{33,24}},-1,.0013f,.0010f,tin);
+      path({{61,31},{63,25},{67,23}},-1,.0014f,.0008f,gun);
+      path({{45,27},{41,27}},1,.0016f,.0010f,gold);
+      path({{45,25.5f},{41,25.5f}},1,.0016f,.0010f,gold);
+    } else if (role==C_SLEDGE) {
+      for(float o:{-1.f,1.f}) {
+        path({{56,31},{56,23},{54,19}},o,.0044f,.0010f,gun);
+        path({{56,30},{56,23}},o,.0011f,.0025f,ruby);
+      }
+      path({{70,18},{65,17},{60,19}},1,.0028f,.0009f,S(0xa1604e,M_SKIN,.67f));
+      path({{51,19},{44,18},{40,20},{35,20}},1,.0024f,.0009f,S(0x804230,M_SKIN,.67f));
+    } else if (role==C_SABLE) {
+      for(float o:{-1.f,1.f}) {
+        path({{44,31},{34,30},{27,25},{23,19},{21,7},{21,0}},o,.0135f,.002f,tin);
+        path({{44,31},{34,30},{27,25},{23,19},{21,7},{21,0}},o,.0024f,.0057f,gun);
+        path({{44,31},{34,30},{27,25}},o,.0011f,.0066f,S(0xb69bff,M_GLOW,.33f,.081f));
+        path({{51,29},{46,26},{46,22}},o,.0013f,.0010f,gun);
+      }
+    } else if (role==C_KILO) {
+      path({{60,30},{67,32},{70,36},{70,41}},1,.0032f,.0008f,gun);
+      path({{60,30},{67,32},{70,36},{70,41}},1,.0011f,.0020f,opal);
+      path({{51,17},{51,23},{47,24},{47,30}},1,.0016f,.0010f,tin);
+    } else if (role==C_VALE || role==C_LORRAINE || role==C_MINA) {
+      path({{49,17},{49,22},{46,24},{46,28}},1,.0014f,.0008f,role==C_VALE?tin:gold);
+      path({{47,23},{44,25},{44,28}},1,.0009f,.0011f,role==C_MINA?opal:gun);
+    }
+  }
   void make() {
     shape();
     skin();
     ears();
     brows();
     lashes();
+    if (L.lcRole >= 0) inlays();
     hair();
     beard();
   }
@@ -41579,6 +41711,8 @@ struct Mood {  // expression and gestures
   float talk = 0, smile = 0, brow = 0, shut = 0;  // speaking; mouth corners up (or down); brows up (or down); eyes closed
   bool still = false;                              // no blinking, for the unconscious
   int callHand = -1;
+  float lcClock = -1;
+  float lcJaw = -1;
 };
 static vec3 gWatch{0, -1e6f, 0}, gLens{0, -1e6f, 0};  // whom people look at when he is near, and where the picture is taken from
 static thread_local bool gUnseen = false;  // set while the dead are built ahead of time: nobody is there to be looked at
@@ -41766,7 +41900,7 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
   static thread_local std::vector<vec3> D;
   static thread_local std::vector<uint8_t> hot;
   const FaceBasis &B = faces();
-  const float t = (md.still ? 0 : gTime) + seed * 1.37f;  // a face that keeps still may be made by a helper, and looks the same whenever it is made
+  const float t = (md.still ? 0 : md.lcClock>=0 ? md.lcClock:gTime) + seed * 1.37f;  // a face that keeps still may be made by a helper, and looks the same whenever it is made
   // blinks come every few seconds, sometimes in pairs
   float shut = md.shut;
   if (!md.still) {
@@ -41777,6 +41911,7 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
   const float w = md.talk * (.55f + .45f * sinf(t * 2.3f));
   float jaw = b.q ? sat(w * (.45f + .30f * sinf(t * 11.3f) + .25f * sinf(t * 17.9f + 1)) * 1.3f) : 0;
   const float smile = md.smile * (md.smile > 0 ? sat(1.25f - .6f * b.f.mood) : 1.f) + md.talk * .15f * sinf(t * 1.7f), brow = md.brow + md.talk * .45f * sat(sinf(t * 1.9f + 2)) + .12f * sinf(t * .31f);
+  if (b.q && md.lcJaw>=0) jaw=md.lcJaw;
   if (b.q) jaw = std::max(jaw, b.f.part * (md.brow < -.3f ? .3f : 1.f));
   auto &o = *m.out;
   const uint32_t base = (uint32_t)o.v.size();
@@ -42925,6 +43060,236 @@ static Outfit outfitFor(const Skel &s, const Look &L, int lod) {
   return kit;
 }
 // While the city's people are gathered, whoever goes into the mesh of the picture is left to helpers: see Cast.
+// A curved panel, with physically separate face and lining. Meter-space UVs
+// keep leather grain, weave and cloth sheen in scale with the game's jackets.
+// All geometry belongs to the current draw job, including the fingers.
+template<class Point>
+static void lcPanel(MB &m,int n,int k,const Point &point,Finish outside,float sense,vec2 span,const Finish *inside=nullptr) {
+  vec3 p[21][33];
+  for(int i=0;i<=n;++i)for(int j=0;j<=k;++j)
+    p[i][j]=point(i/(float)n,j/(float)k);
+  for(int lining=0;lining<=(inside?1:0);++lining){
+    const float sign=lining?-sense:sense;
+    m.st=lining?*inside:outside;
+    const auto base=(uint32_t)m.out->v.size();
+    for(int i=0;i<=n;++i) for(int j=0;j<=k;++j){
+      const vec3 d=p[std::min(n,i+1)][j]-p[std::max(0,i-1)][j],
+                 e=p[i][std::min(k,j+1)]-p[i][std::max(0,j-1)];
+      const vec3 normal=norm(cross(d,e))*sign;
+      m.vert(p[i][j]+normal*(lining?.0028f:0.f),normal,{span.x*j/k,span.y*i/n});
+      if(m.st.mat==M_GARB) m.out->v.back().c[3]=72;
+    }
+    if(sign>0)m.grid(base,n,k);
+    else for(int i=0;i<n;++i)for(int j=0;j<k;++j){
+      const uint32_t a=base+i*(k+1)+j;
+      m.tri(a,a+k+2,a+k+1);m.tri(a,a+1,a+k+2);
+    }
+  }
+}
+
+template<class Point>
+static void lcCord(MB &m,int n,const Point &point,float r,Finish fin,int sides=6) {
+  vec3 a=point(0.f);
+  m.st=fin;
+  for(int i=1;i<=n;i++) {
+    vec3 b=point(i/(float)n);
+    if(len2(a-b)>1e-10f)m.cyl(a,b,r,r,sides,false);
+    a=b;
+  }
+}
+
+static void lcWear(MB &m,const vec3 *j,const Look &l,const Outfit &kit,bool crown,bool armL,bool armR,bool legL,bool legR) {
+  const int role=l.lcRole,Q=kit.detail;
+  const mat4 was=m.X;
+  const Finish prev=m.st;
+  const bool dex=role==C_DEX;
+  const unsigned ac=role>=C_SLEDGE&&role<=C_WRENCH?GANG_COL[role-C_SLEDGE]:dex?0x4df9de:role==C_MINA?0x6eedcd:0xe9a954;
+  const Finish carbon=S(0x191a21,M_PLAIN,.39f), edge=S(0x535360,M_METAL,.37f,0,.68f),
+               steel=S(0xa6b6bd,M_METAL,.28f,0,.78f), ochre=S(0xd19a48,M_METAL,.27f,0,.72f),
+               led=S(ac,M_GLOW,.31f,.075f), soft=S(ac,M_GLOW,.41f,.031f);
+  const int sides=Q==2?16:Q?12:8;
+  if(crown){
+    const vec3 hd=j[J_HEAD], x=norm(j[J_LOOK]-hd), y=norm(projPlane(hd-j[J_NECK],x));
+    m.X=frame(x,y,cross(x,y),hd,l.fem?.95f:1.f);
+    auto rod=[&](vec3 a,vec3 b,float r,Finish f){m.st=f;m.cyl(a,b,r,r,Q?8:5);};
+    auto button=[&](vec3 p,float o,float r,Finish f){
+      m.st=f;m.cyl(p,p+vec3{0,0,o*.006f},r,r*.90f,sides);
+    };
+    if (dex || role==C_KILO || role==C_SABLE || role==C_BROKER || role==C_LORRAINE || role==C_MO || role==C_LOTT) {
+      // Concentric comms jack, with its own retaining yoke and contacts.
+      const float o=dex?-1.f:1.f;
+      const bool fine=role==C_BROKER || role==C_LORRAINE;
+      vec3 a{-.010f,-.004f,o*.075f};
+      const float rad=fine?.012f:.017f;
+      button(a,o,rad*1.12f,fine?ochre:carbon);
+      a.z+=o*.005f;
+      button(a,o,rad*.86f,fine?ochre:steel);
+      a.z+=o*.005f;
+      button(a,o,rad*.60f,carbon); a.z+=o*.005f;
+      button(a,o,rad*.33f,fine?ochre:led);
+      if(Q){
+        lcCord(m,11,[&](float t){float w=t*3.2f+.31f;return vec3{-.010f+cosf(w)*.019f,-.007f+sinf(w)*.027f,o*(.076f+.007f*sinf(w))};},
+               fine?.0021f:.0036f,fine?ochre:edge);
+        rod({.007f,-.004f,o*.079f},{.021f,-.015f,o*.071f},.0028f,fine?ochre:carbon);
+        if(fine){
+          rod({-.012f,-.011f,.082f},{-.008f,-.043f,.085f},.0016f,ochre);
+          m.st=ochre;m.ball({-.008f,-.045f,.085f},{.0038f,.010f,.0038f},9,5);
+        } else {
+          for(int i=0;i<3;i++)button({.015f+.0053f*i,.009f-.001f*i,o*(.075f-.002f*i)},o,.0017f,i==0?led:ochre);
+        }
+      }
+    }
+    if(role==C_VALE || role==C_LORRAINE) {
+      const Finish rim=role==C_VALE?steel:ochre;
+      for(float o:{-1.f,1.f}){
+        lcCord(m,Q?28:12,[&](float t){
+          const float c=cosf(TAU*t),d=sinf(TAU*t);
+          const float u=sgn(c)*powf(fabsf(c),.66f),v=sgn(d)*powf(fabsf(d),.72f);
+          return vec3{.084f-.006f*u,.014f+.013f*v+.002f*u,o*(.035f+.025f*u)};
+        },.00115f,rim,5);
+        rod({.078f,.021f,.058f*o},{.036f,.017f,.073f*o},.0017f,rim);
+        rod({.036f,.017f,.073f*o},{-.021f,.011f,.078f*o},.0016f,edge);
+        rod({.077f,.021f,.058f*o},{.069f,.020f,.061f*o},.0018f,soft);
+      }
+      rod({.091f,.016f,-.010f},{.091f,.016f,.010f},.0013f,rim);
+    }
+    if(role==C_MOTH || role==C_KILO || role==C_SLEDGE) {
+      const bool raised=role!=C_SLEDGE;
+      const float r=role==C_MOTH?.031f:raised?.025f:.017f;
+      const float w=raised?.034f:.0315f;
+      const float high=raised?.064f:.015f;
+      const Finish glass=S(raised?0x18414c:0x431820,M_METAL,.12f,0,.57f);
+      rod({.084f,high,-w},{.084f,high,w},raised?.0052f:.0035f,edge);
+      for(float o:{-1.f,1.f}) {
+        vec3 p{raised?.074f:.071f,high,w*o};
+        vec3 d=norm(vec3{1.f,raised?.22f:0.f,.22f*o});
+        m.st=carbon;m.cyl(p-d*.012f,p+d*.012f,r*1.13f,r,sides);
+        m.st=role==C_MOTH?ochre:edge;m.cyl(p+d*.012f,p+d*.016f,r,r*.94f,sides);
+        m.st=raised?soft:led;m.cyl(p+d*.016f,p+d*.017f,r*.84f,r*.82f,sides);
+        m.st=glass;m.cyl(p+d*.017f,p+d*.018f,r*.70f,r*.70f,sides);
+        if(!raised){
+          m.st=led;m.cyl(p+d*.018f,p+d*.019f,.0047f,.0041f,sides);
+          m.st=S(0xff9a73,M_GLOW,.21f,.134f);m.ball(p+d*.019f,{.0015f,.0016f,.0016f},8,4);
+        }
+        rod({.068f,high,o*(w+r*.82f)},{.013f,high*.64f,o*.076f},raised?.0065f:.0038f,carbon);
+        if(raised) rod({.013f,high*.64f,o*.076f},{-.065f,.031f,o*.071f},.0072f,edge);
+        if(Q)rod({.052f,high*.94f,o*(w+r*.98f)},{.037f,high*.83f,o*(w+r*1.18f)},.0024f,soft);
+      }
+    }
+    if(role==C_WRENCH){
+      auto curve=[](float v,float u){
+        float a=(2*u-1)*1.34f;
+        return vec3{.012f+.090f*cosf(a)-v*.006f,.049f-v*.073f+.0035f*cosf(4.f*a),sinf(a)*.091f};
+      };
+      lcPanel(m,5,Q?24:12,curve,S(0x964520,M_METAL,.14f,.041f,.62f),-1,{.25f,.073f},&carbon);
+      for(float v:{0.f,1.f})lcCord(m,18,[&](float u){return curve(v,u);},v?.0028f:.0052f,v?led:carbon);
+      for(float o:{-1.f,1.f}) {
+        button({.006f,.015f,.075f*o},o,.032f,carbon);
+        button({.006f,.015f,.080f*o},o,.022f,steel);
+        button({.006f,.015f,.085f*o},o,.014f,edge);
+        button({.006f,.015f,.090f*o},o,.005f,led);
+      }
+    }
+    if(role==C_MINA)for(float o:{-1.f,1.f}) {
+      button({-.008f,.002f,o*.101f},o,.017f,soft);
+      button({-.008f,.002f,o*.106f},o,.011f,carbon);
+    }
+  }
+  m.X=mat4();
+  const vec3 across=norm(j[J_SHR]-j[J_SHL]), up=norm(j[J_CHEST]-j[J_PELVIS]), forward=norm(cross(up,across));
+  auto band=[&](vec3 a,vec3 b,float ra,float rb,Finish fin){
+    m.st=fin;m.cyl(a,b,ra,rb,sides);
+  };
+  if(legL && role==C_KILO){
+    const vec3 hip=j[J_HIPL],knee=j[J_KNL],foot=j[J_HIPL+2],axis=norm(j[J_HIPL]-j[J_HIPR]);
+    const vec3 pivot=knee+axis*.086f;
+    for(int i=0;i<2;++i){
+      vec3 t=norm((i?foot:hip)-knee), a=knee+t*.21f;
+      const float rad=i?.076f:.091f;
+      band(a-t*.026f,a+t*.026f,rad,rad,carbon);
+      band(a-t*.022f,a-t*.015f,rad+.002f,rad+.002f,soft);
+      for(float o:{-1.f,1.f}) {
+        vec3 offset=forward*(o*.023f);
+        band(pivot+offset*.8f,a+axis*rad+offset,.0085f,.007f,steel);
+      }
+    }
+    band(pivot-axis*.030f,pivot+axis*.014f,.049f,.044f,edge);
+    band(pivot+axis*.014f,pivot+axis*.017f,.032f,.032f,led);
+    band(pivot+axis*.017f,pivot+axis*.022f,.023f,.019f,carbon);
+  }
+  if(dex && Q)for(int i=0;i<2;++i) {
+    if(!(i?legR:legL))continue;
+    int a=i?J_HIPR:J_HIPL;
+    vec3 boot=j[a+2],t=norm(j[a+1]-boot);
+    band(boot+t*.075f,boot+t*.153f,.061f,.067f,carbon);
+    band(boot+t*.13f,boot+t*.144f,.068f,.069f,edge);
+    if(i)band(boot+t*.132f,boot+t*.137f,.069f,.070f,soft);
+  }
+  for(int i=0;i<2;++i){
+    if(!(i?armR:armL))continue;
+    int a=i?J_SHR:J_SHL;
+    vec3 shoulder=j[a],el=j[a+1],w=j[a+2],t=norm(el-w),upper=norm(shoulder-el);
+    const float sign=i?1.f:-1.f;
+    vec3 out=norm(projPlane(across*sign+t*.15f,t));
+    if(role==C_WRENCH && i) {
+      // Socket, split forearm armour, paired pistons, service rings.
+      band(el,el+upper*.18f,.051f,.071f,steel);
+      band(el+upper*.125f,el+upper*.155f,.071f,.072f,carbon);
+      band(el+upper*.131f,el+upper*.138f,.072f,.073f,soft);
+      m.st=edge;m.ball(el,{.061f,.061f,.061f},sides,8);
+      band(el+out*.05f,el+out*.067f,.039f,.034f,steel);
+      band(el+out*.067f,el+out*.072f,.024f,.024f,carbon);
+      band(el+out*.072f,el+out*.074f,.013f,.013f,led);
+      band(w,el,.031f,.056f,edge);
+      band(w+t*.057f,w+t*.194f,.042f,.061f,steel);
+      for(int k=0;k<4;k++){
+        vec3 dir=cross(t,out)*sinf(k*PI*.5f)+out*cosf(k*PI*.5f);
+        band(w+t*.043f+dir*.033f,w+t*.203f+dir*.054f,.006f,.009f,carbon);
+        band(w+t*.022f+dir*.029f,w+t*.072f+dir*.036f,.004f,.005f,ochre);
+      }
+      band(w+t*.007f,w+t*.036f,.037f,.041f,carbon);
+      band(w+t*.013f,w+t*.018f,.041f,.042f,led);
+    } else if(role==C_SABLE && i) {
+      // A miniature sealed cassette, clutched in the hand.
+      vec3 palm=norm(j[J_PMR]-w), hx=norm(projPlane(-t,palm));
+      m.X=frame(hx,palm,cross(hx,palm),w+hx*.078f+palm*.037f);
+      m.st=carbon;m.roundBox({},{.048f,.008f,.031f},.0037f);
+      for(float o:{-1.f,1.f}) {
+        m.st=edge;m.box({0,.008f*o,0},{.042f,.001f,.019f});
+        for(float u:{-.018f,.018f}){
+          band({u,.009f*o,0},{u,.010f*o,0},.011f,.011f,steel);
+          band({u,.010f*o,0},{u,.011f*o,0},.006f,.006f,carbon);
+        }
+        m.st=soft;m.box({0,.009f*o,.022f},{.034f,.001f,.0017f});
+      }
+      m.X=mat4();
+    } else if(role==C_BROKER && !i) {
+      band(w+t*.004f,w+t*.047f,.035f,.043f,ochre);
+      for(float y:{.011f,.016f,.037f})band(w+t*y,w+t*(y+.0026f),.036f+y*.19f,.037f+y*.19f,carbon);
+    } else if(dex || role==C_SLEDGE || role==C_MOTH || role==C_KILO || role==C_LORRAINE || role==C_VALE) {
+      const float sz=l.bulk*(l.fem?.94f:1.f)*(role==C_MOTH?1.12f:1.f);
+      band(w+t*.016f,w+t*.075f,.038f*sz,.050f*sz,carbon);
+      band(w+t*.037f,w+t*.055f,.045f*sz,.048f*sz,role==C_LORRAINE?ochre:edge);
+      if(i || role==C_VALE)band(w+t*.042f,w+t*.048f,.047f*sz,.048f*sz,soft);
+      if(Q && !i && (dex || role==C_KILO || role==C_MOTH)){
+        m.X=frame(out,t,cross(out,t),w+out*(.045f*sz)+t*.062f);
+        m.st=edge;m.roundBox({0,0,0},{.009f,.042f,.025f},.006f);
+        m.st=carbon;m.roundBox({.009f,0,0},{.003f,.035f,.021f},.0025f);
+        for(int z=0;z<4;z++){
+          m.st=z<3?soft:ochre;m.box({.012f,-.017f+.009f*z,0},{.001f,.002f,.015f-.003f*z});
+        }
+        m.X=mat4();
+      }
+      if(Q && (role==C_MOTH || role==C_SLEDGE || (dex&&i))) {
+        const vec3 mid=el+upper*.104f;
+        const float r=.061f*sz;
+        band(mid,mid+upper*.045f,r,r*1.04f,role==C_SLEDGE?S(0x921e27,M_CLOTH):carbon);
+        band(mid+upper*.008f,mid+upper*.014f,r*1.04f,r*1.06f,dex?ochre:soft);
+      }
+    }
+  }
+  m.X=was;m.st=prev;
+}
 static bool (*gLend)(const MB &m, const Skel &s, const Look &L, int lod, const Mood &mood) = nullptr;
 static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood &mood = Mood(),
                        const Outfit *prepared = nullptr, mat4 *later = nullptr) {  // lod 0 near, 1 middle, 2 far
@@ -42964,6 +43329,9 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   const float bk = L.bulk;
   vec3 hr = norm(j[J_HIPR] - j[J_HIPL]), sr = norm(j[J_SHR] - j[J_SHL]), up = norm(j[J_CHEST] - j[J_PELVIS]), nu = norm(j[J_NECK] - j[J_CHEST]),
        hf = norm(cross(up, hr)), sf = norm(cross(nu, sr)), pv = j[J_PELVIS], ch = j[J_CHEST], hd = j[J_HEAD];
+  if (L.lcRole >= 0) {
+    if (lod < 2) lcWear(m,j,L,kit,crown,armL,armR,legL,legR);
+  } else
   if (lod<2) {
     const unsigned key=faceHash(L);
     const bool unit=L.ndCrew>=0&&L.ndCrew<6;
@@ -43305,7 +43673,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
 
   // ---- torso
   const bool tied = L.wear & WR_TIE, shirt = tied || (tt == 2 && (L.wear & WR_BADGE)), brass = L.wear & WR_BRASS, lapels = tt == 4 || (tt == 3 && !brass), tee = tt == 0 && !tied, standup = !shirt && !lapels && (tt == 2 || tt == 3 || tt == 6);
-  const float sleeve = tee ? 1.04f : tt == 0 ? 1.10f : tt == 5 ? 1.36f : tt == 1 ? 1.18f : tt == 6 ? 1.14f : tt == 4 ? 1.08f : 1.14f;
+  const float sleeve = L.lcRole==C_MOTH?1.31f:tee ? 1.04f : tt == 0 ? 1.10f : tt == 5 ? 1.36f : tt == 1 ? 1.18f : tt == 6 ? 1.14f : tt == 4 ? 1.08f : 1.14f;
   float lo = 1, ex = .008f;
   const float *V;
   int nv;
@@ -43319,8 +43687,9 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   int jt = 0;
   float hem = tt == 0 ? (L.skirt ? -.02f : -.090f) : tt == 1 ? -.075f : tt == 2 || tt == 3 ? -.10f : tt == 4 ? -.17f : tt == 5 ? -.045f : tt == 6 ? -.055f : 0;
   lo = tt == 0 ? 1.03f : tt == 1 ? 1.07f : tt == 2 ? 1.07f : tt == 3 ? 1.07f : tt == 4 ? 1.05f : tt == 5 ? 1.12f : 1.06f;
+  if(L.lcRole==C_MOTH)lo=1.19f;
   ex = tt == 5 ? .022f : tt == 0 ? .005f + .007f * (L.baggy > 1.3f) : .010f;
-  const vec3 linen{.56f, .555f, .54f}, under = tt == 4 ? linen : L.top2 * std::min(1.f, .55f / std::max(L.top2.x, std::max(L.top2.y, L.top2.z)));  // what shows between the lapels
+  const vec3 linen = (L.lcRole==C_BROKER || L.lcRole==C_HOUR)? L.top2:vec3{.56f, .555f, .54f}, under = tt == 4 ? linen : L.top2 * std::min(1.f, .55f / std::max(L.top2.x, std::max(L.top2.y, L.top2.z)));  // what shows between the lapels
   sk.fab = lod < 2 ? fabTop : -1;
   if (tt == 3) {
     for (float t : {.98f, .72f, .46f}) sv[n] = -9, g[n++] = drape(t, .108f * lerpM(1.f, bk, .8f) + .014f * t, T * (t > .9f ? .85f : 1));
@@ -43542,9 +43911,257 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   };
   if (!Q && lod < 2 && lapels && body) {  // from farther off: a wedge of shirt, and a tie on it
     patch(4, 2, [&](float s, float f) { const float v = lerpM(.495f, deep, s); return on_((f * 2 - 1) * roll(v), v, .005f); }, under, 1.f);
-    if (tt == 4) patch(4, 2, [&](float s, float f) { return on_((f * 2 - 1) * lerpM(.012f, .020f, s) * smooth(1.04f, .9f, s), lerpM(.485f, deep, s), .010f); }, L.trim, 1.f);
+    if (tt == 4 && L.lcRole != C_BROKER) patch(4, 2, [&](float s, float f) { return on_((f * 2 - 1) * lerpM(.012f, .020f, s) * smooth(1.04f, .9f, s), lerpM(.485f, deep, s), .010f); }, L.trim, 1.f);
   }
   if (!Q && lod < 2 && tied && body) patch(6, 2, [&](float s, float f) { return on_((f * 2 - 1) * lerpM(.012f, .034f, s), lerpM(.490f, .05f, s), .009f); }, L.trim, 1.f);
+  // Everything laid onto a torso must live in the torso job. The coat is
+  // cut from the same waist ring as the jacket, then split down its back.
+  if (body && L.lcRole>=0 && lod<2 && !kit.loose) {
+    const mat4 was=m.X;
+    const Finish prev=m.st;
+    m.X=mat4();
+    const int role=L.lcRole;
+    const bool dex=role==C_DEX,sable=role==C_SABLE;
+    const unsigned ac=role>=C_SLEDGE&&role<=C_WRENCH?GANG_COL[role-C_SLEDGE]:dex?0x4df9de:role==C_MINA?0x58fed9:0xefad50;
+    const Finish leather=S(0x191d28,M_GARB,.42f,0,4.5f/16),
+                 shell=S(L.top*1.13f,M_GARB,.46f,0,(sable?5.5f:4.5f)/16),
+                 lining=S(dex?0x792937:0x4d2860,M_GARB,.37f,0,6.5f/16),
+                 steel=S(0x849196,M_METAL,.31f,0,.72f), gold=S(0xd79d56,M_METAL,.28f,.01f,.69f),
+                 trim=S(ac,M_GLOW,.31f,.062f), ink=S(0x18161e,M_PLAIN,.33f), graphite=S(0x343a44,M_METAL,.41f,0,.39f);
+    if((dex||sable) && !L.lcSeated) {
+      // Neither a static tube nor a simulation survivor. Wind and folds are
+      // deterministic functions of the sampled pose and play back in replays.
+      const float speed=L.lcMotion, clock=L.lcClock;
+      const int bands=Q==2?16:Q?10:5, around=Q==2?24:Q?15:8;
+      for(int q=0;q<2;++q) {
+        const int a=q?J_HIPR:J_HIPL, other=q?J_HIPL:J_HIPR;
+        const float side=q?1.f:-1.f;
+        auto tailAt=[&](float t,float u){
+          float rear=smooth(.52f,1.f,u);
+          const float slit=smooth(.24f,1.f,t),drop=lerpM(dex?1.26f:1.39f,dex?1.47f:1.58f,smooth(0,.27f,u));
+          const float hd0=smooth(0,.52f,t), travel=t*(drop-.16f)+.16f;
+          const float ang=lerpM(.31f+(.1f+speed*.33f)*t,PI-.23f*slit,u);
+          vec3 dir;
+          const vec3 leg=limbAt(j[a],j[a+1],j[a+2],travel,dir),
+                     mate=limbAt(j[other],j[other+1],j[other+2],travel,dir);
+          const float flutter=sinf(t*7.f-clock*4.f+side*.82f);
+          const float sweep=smooth(.30f,.81f,u), center=smooth(.65f,.99f,u);
+          float drift=(.022f+.19f*speed+(.012f+.028f*speed)*flutter)*t*t;
+          const float pleat=(cosf(ang*8.4f+1.6f*t+flutter*.32f)*.0065f+sinf(ang*14.f-1.6f*t)*.003f)*(.23f+.77f*t);
+          const float width=.108f+.029f*t+pleat;
+          const float reach=.128f+.023f*t+pleat;
+          const float legF=dot(leg-pv,hf),mateF=dot(mate-pv,hf);
+          vec3 hung=leg+hr*(side*(width*sinf(ang)+slit*.029f+speed*.036f*slit));
+          hung-=hr*(dot(leg-pv,hr)*center*(1.f-slit*.36f));
+          hung+=hf*(reach*cosf(ang)+sweep*(std::min(legF,mateF)-legF)*.95f-drift*(.19f+.81f*sweep));
+          hung+=up*(rear*std::max(0.f,dot(mate-leg,up))*.30f+slit*speed*(.034f+.04f*sweep));
+          const vec3 root=lay(.25f-side*(.047f+.453f*u),-.046f-.046f*smooth(0,.22f,t),.005f+t*.012f,true);
+          return lerpM(root,hung,hd0);
+        };
+        lcPanel(m,bands,around,tailAt,shell,-side,{.54f,.61f},&lining);
+        for(float u:{0.f,1.f})lcCord(m,bands,[&](float t){return tailAt(t,u);},.0043f,leather);
+        lcCord(m,around,[&](float u){return tailAt(1,u);},.0041f,leather);
+        if(Q){
+          // Sweeping seam and reflective tabs at the vent and front edge.
+          lcCord(m,bands,[&](float t){return tailAt(t,.53f-.11f*t);},.0028f,ink);
+          lcCord(m,bands,[&](float t){return tailAt(t,.9f-.03f*t);},.0025f,graphite);
+          for(float u:{0.f,1.f})lcCord(m,4,[&](float t){return tailAt(.77f+.18f*t,u);},.0045f,sable?trim:gold);
+          lcCord(m,5,[&](float t){return tailAt(1,.70f+.16f*t);},.0045f,trim);
+        }
+      }
+    }
+    if(dex || sable) {
+      // Flaring leather storm collar. Centre front folds open below the chin.
+      const int k=Q==2?32:Q?22:14;
+      auto collar=[&](float t,float u){
+        const float along=.25f+lerpM(.081f+.040f*t,.919f-.040f*t,u);
+        const float a=along*TAU, front=cosf((u-.5f)*PI);
+        vec3 p=lay(along,.461f,.006f,true);
+        const float h=.040f+(sable?.092f:.071f)*front;
+        const vec3 top=j[J_NECK]+nu*h+sr*(cosf(a)*(sable?.135f:.117f))+sf*(sinf(a)*.121f-.006f);
+        return lerpM(p,top,t)+norm(sr*cosf(a)+sf*sinf(a))*(.011f*sinf(t*PI));
+      };
+      lcPanel(m,6,k,collar,leather,-1,{.66f,.15f},&lining);
+      lcCord(m,k,[&](float u){return collar(1,u);},.0051f,graphite);
+      lcCord(m,k,[&](float u){return collar(.96f,u);},sable?.0058f:.0025f,sable?trim:gold);
+      if(Q){
+        for(int i=0;i<7;++i){
+          const float x=i/7.f;
+          lcCord(m,6,[&](float u){
+            float f=x+.012f+u*.119f;
+            return collar(.76f,f)+norm(collar(.76f,f)-j[J_NECK])*.004f;
+          },sable?.0047f:.0033f,trim);
+        }
+      }
+    }
+    if (Q) {
+      // Labels, quilted panels and insignia follow the final folded surface.
+      // Coordinates are measured across each garment, u=.25 front, .75 back.
+      auto strip=[&](float u,float v,float u2,float v2,float h,float r,Finish f,int steps=9) {
+        lcCord(m,steps,[&](float x){ return lay(lerpM(u,u2,x),lerpM(v,v2,x),h);},r,f);
+      };
+      auto tile=[&](float u,float v,float w,float h,float tilt,float raise,Finish f){
+        lcPanel(m,h>.1f?5:3,w>.14f?12:5,[&](float y,float x){
+          return lay(u+w*(x-.5f),v+h*(y-.5f)+tilt*(x-.5f),raise+.002f*sinf(PI*y)*sinf(PI*x));
+        },f,-1,{w,h});
+      };
+      if(dex||sable||role==C_SLEDGE) {
+        tile(.75f,.392f,.351f,.098f,0,.006f,leather);
+        for(float o:{-1.f,1.f}){
+          strip(.75f,.327f,.75f+o*.168f,.366f,.011f,.0033f,dex?steel:trim);
+          strip(.75f+o*.14f,.355f,.75f+o*.11f,.099f,.008f,.0027f,ink);
+          strip(.25f+o*.069f,.46f,.25f+o*.045f,-.076f,.011f,.0026f,role==C_SLEDGE?steel:graphite,16);
+          tile(.25f+o*.125f,.322f,.091f,.081f,o*.023f,.009f,leather);
+          strip(.25f+o*.083f,.332f,.25f+o*.160f,.353f,.015f,.0031f,steel);
+          strip(.25f+o*.159f,.353f,.25f+o*.159f,.330f,.016f,.0031f,gold,2);
+          tile(.75f+o*.145f,.14f,.025f,.24f,o*.044f,.006f,leather);
+        }
+        // Waist cinch with die cast clasp and twin keepers.
+        for(int i=0;i<4;i++)tile(.125f+.25f*i,.036f,.25f,.047f,0,.012f,leather);
+        for(float u:{.152f,.344f,.623f,.873f})tile(u,.036f,.021f,.064f,0,.019f,graphite);
+        tile(.25f,.036f,.075f,.043f,0,.018f,steel);
+        tile(.25f,.036f,.061f,.029f,0,.022f,ink);
+        tile(.25f,.036f,.023f,.009f,0,.026f,trim);
+      }
+      if(dex){
+        // Two steel tags on a foreshortened ball chain over the underlayer.
+        for(float o:{-1.f,1.f}) {
+          lcCord(m,14,[&](float t){
+            float u=.25f+.051f*o*(1.f-t);
+            return lay(u,.491f-.160f*t,.012f+.007f*sinf(t*PI));
+          },.0019f,steel);
+        }
+        tile(.241f,.308f,.022f,.051f,.008f,.016f,graphite);
+        tile(.257f,.303f,.022f,.054f,-.008f,.020f,steel);
+        for(int z=0;z<3;z++)tile(.257f,.311f-z*.008f,.013f,.003f,-.004f,.024f,z==2?trim:ink);
+        // A broken speedometer embroidered between the shoulder blades.
+        // The needle is offset from the crest so that it reads in the chase cam.
+        tile(.75f,.258f,.207f,.192f,0,.005f,leather);
+        for(float o:{-1.f,1.f}) {
+          for(int z=0;z<3;z++){
+            float r=.144f-.020f*z,y=.316f-.026f*z;
+            strip(.75f+o*.059f,y-.025f,.75f+o*r,y,.012f,.0047f,z?steel:gold,5);
+          }
+          strip(.75f+o*.131f,.394f,.75f+o*.056f,.394f,.013f,.004f,trim);
+        }
+        auto dial=[&](float t,float r){
+          const float a=-.78f+(PI+1.56f)*t;
+          return lay(.75f+r*cosf(a),.253f+r*sinf(a),.014f);
+        };
+        lcCord(m,24,[&](float t){return dial(t,.057f);},.0043f,steel);
+        for(int i=0;i<=10;i++)lcCord(m,2,[&](float t){return dial(i*.1f,.041f+t*.010f);},.0019f,i<3?gold:trim);
+        strip(.735f,.232f,.801f,.296f,.021f,.0033f,trim,5);
+        strip(.73f,.185f,.77f,.185f,.016f,.0037f,gold,4);
+        for(int z=0;z<5;++z)tile(.15f+z*.008f,.302f,.005f,.016f,0,.015f,z<2?trim:steel);
+        // Chest harness on the off shoulder.
+        strip(.333f,.453f,.387f,.111f,.016f,.010f,leather,17);
+        strip(.335f,.453f,.389f,.111f,.024f,.0018f,gold,17);
+        tile(.36f,.279f,.037f,.041f,.005f,.028f,graphite);
+        tile(.36f,.279f,.024f,.017f,.005f,.032f,trim);
+      }
+      if(sable) {
+        // Satin half-cape anchored below the violet neck ring.
+        lcPanel(m,6,24,[&](float t,float u){
+          float back=sinf(PI*u);
+          return lay(.43f+.64f*u,lerpM(.46f,.388f-.15f*back,t),.008f+t*.012f);
+        },S(0x463351,M_GARB,.51f,0,6.5f/16),-1,{.51f,.20f});
+        lcCord(m,24,[&](float u){
+          return lay(.43f+.64f*u,.388f-.15f*sinf(PI*u),.023f);
+        },.0035f,steel);
+        for(int k=0;k<3;k++){
+          float y=.413f-.043f*k;
+          strip(.20f,y,.30f,y,.017f,.0032f,steel,7);
+          tile(.25f,y,.021f,.014f,0,.022f,trim);
+        }
+      }
+      if(role==C_VALE || role==C_KILO || role==C_MINA || role==C_SLEDGE){
+        for(float o:{-1.f,1.f}){
+          const bool race=role==C_KILO || role==C_SLEDGE;
+          const float cut=race?.138f:.094f;
+          strip(.25f+o*cut,.407f,.25f+o*(cut+.044f),.209f,.015f,.0026f,trim);
+          strip(.75f+o*.138f,.405f,.75f+o*.13f,.209f,.010f,.0024f,trim);
+          strip(.75f+o*.13f,.209f,.75f+o*.042f,.086f,.010f,.0024f,trim);
+          if(race){
+            tile(.75f+o*.137f,.332f,.062f,.16f,-.12f*o,.006f,role==C_KILO?graphite:S(0x93262b,M_CLOTH));
+            strip(.25f+o*.15f,.411f,.25f+o*.183f,.248f,.011f,.011f,role==C_KILO?ink:S(0x95222a,M_CLOTH));
+          }
+        }
+        if(role==C_VALE){
+          for(int i=0;i<3;i++)strip(.345f+i*.014f,.327f,.358f+i*.014f,.359f,.017f,.0027f,i==0?trim:steel,3);
+        } else if(role==C_KILO) {
+          // Padded diagonal courier harness and quick-release buckle.
+          for(int k=0;k<3;++k){
+            float u=.124f+.079f*k, v=.446f-.142f*k;
+            strip(u,v,u+.079f,v-.142f,.010f,.019f,leather);
+            strip(u+.007f,v,u+.086f,v-.142f,.028f,.0016f,trim);
+          }
+          tile(.247f,.233f,.060f,.054f,.028f,.032f,graphite);
+          tile(.247f,.233f,.044f,.030f,.020f,.037f,ink);
+          tile(.247f,.233f,.019f,.009f,.009f,.041f,trim);
+          for(int i=0;i<3;i++)strip(.335f,.356f-i*.013f,.391f-i*.011f,.365f-i*.013f,.012f,.003f,ink,3);
+          for(int i=0;i<3;i++)strip(.66f,.345f-i*.030f,.83f,.372f-i*.030f,.011f,.006f,i?ink:trim);
+        }
+      }
+      if(role==C_BROKER || role==C_HOUR || role==C_LORRAINE) {
+        const float u=.347f,v=.365f,w=role==C_BROKER?.012f:.016f;
+        for(float o:{-1.f,1.f}){
+          strip(u-w,v+o*.020f,u+w,v+o*.020f,.017f,.0029f,gold,3);
+          strip(u-w,v+o*.019f,u+w,v-o*.019f,.017f,.0020f,gold,4);
+        }
+      } else if(role>=C_MINA && role<=C_FAY){
+        tile(.133f,.32f,.068f,.043f,.007f,.014f,ink);
+        strip(.109f,.329f,.154f,.328f,.020f,.003f,trim,4);
+        tile(.142f,.312f,.026f,.004f,0,.020f,steel);
+      }
+      if(role==C_MOTH){
+        // Hand-sewn horticulture patches. Each sprig has a stem and two leaves.
+        const unsigned swatch[4]={0x43344c,0x24352f,0xb64561,0xecc168};
+        for(int i=0;i<11;i++){
+          float u=i<6?(i%2?.365f:.135f):.621f+(i-6)*.061f;
+          float y=i<6?.363f-.101f*(i/2):.330f-.103f*(i%2);
+          tile(u,y,.077f,.075f,(i%3-1)*.025f,.014f,S(swatch[i%4],M_CLOTH,.65f));
+          strip(u-.010f,y-.020f,u+.009f,y+.023f,.021f,.002f,trim,3);
+          strip(u,y,u+.018f,y+.005f,.020f,.006f,trim,3);
+          strip(u+.003f,y+.009f,u-.012f,y+.018f,.020f,.005f,trim,3);
+        }
+      }
+      if(role==C_WRENCH || role==C_MOTH) {
+        const bool tool=role==C_WRENCH;
+        if(tool){
+          // Riveted welding bib, turned pocket lip, marker and awl.
+          for(float o:{-1.f,1.f}) {
+            strip(.25f+o*.083f,.458f,.25f+o*.066f,.300f,.015f,.012f,S(0x563323,M_CLOTH));
+            tile(.25f+o*.064f,.321f,.023f,.024f,0,.024f,steel);
+            tile(.25f+o*.064f,.321f,.010f,.011f,0,.028f,ink);
+          }
+          tile(.253f,.196f,.148f,.131f,.01f,.031f,S(0x42281e,M_GARB,.57f,0,4.5f/16));
+          strip(.181f,.260f,.327f,.270f,.036f,.006f,graphite);
+          for(int k=0;k<3;k++){
+            float u=.214f+.018f*k;
+            strip(u,.235f,u-.004f,.295f+.008f*k,.035f,.0047f,k?steel:trim,3);
+          }
+          for(int k=0;k<4;k++)strip(.273f+.009f*k,.184f,.280f+.009f*k,.219f,.036f,.0032f,trim,3);
+        }
+        for(int i=0;i<4;i++)tile(.125f+i*.25f,.036f,.25f,.072f,0,tool?.047f:.016f,leather);
+        tile(.25f,.035f,.09f,.056f,0,tool?.054f:.024f,graphite);
+        for(float o:{-1.f,1.f})for(int z=0;z<2;z++){
+          const float u=.25f+o*(.107f+.051f*z);
+          vec3 pt=lay(u,.047f,tool?.066f:.038f),axis=norm(up+hr*(o*.08f));
+          if(tool){
+            m.st=steel;m.cyl(pt-axis*.122f,pt+axis*.094f,.008f,.008f,8);
+            m.st=z?trim:ink;m.cyl(pt+axis*.041f,pt+axis*.127f,.015f,.016f,9);
+            m.st=graphite;m.cyl(pt-axis*.025f,pt+axis*.02f,.017f,.018f,10);
+          } else {
+            m.st=z?ink:graphite;m.cyl(pt-axis*.061f,pt+axis*.049f,.021f,.020f,12);
+            m.st=z?trim:S(0xef9052,M_PLAIN);m.cyl(pt-axis*.016f,pt+axis*.021f,.022f,.022f,12);
+            m.st=steel;m.cyl(pt+axis*.049f,pt+axis*.060f,.019f,.009f,10);
+            m.st=ink;m.cyl(pt+axis*.060f,pt+axis*.071f,.007f,.007f,8);
+          }
+        }
+      }
+    }
+    m.X=was;m.st=prev;
+  }
   if (tee && L.hero && body) sk.print(6, 8, .75f - .115f, .75f + .115f, Kit::tBoard);
   if (Q && body) {
     if (!lapels && !shirt && tt != 0 && tt != 1 && !L.open) {  // a zip in its placket
@@ -43569,7 +44186,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
       if (tt == 4) {
         shirtCollar(linen);
         sk.fab = 6;
-        necktie(deep, L.trim);
+        if (L.lcRole != C_BROKER) necktie(deep, L.trim);
       }
       sk.fab = fabTop;
       const vec3 lc = T * (tt == 4 ? 1.06f : .96f);
@@ -43777,20 +44394,36 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
     hx = norm(hx);
     faces();
     const float hs = L.fem ? .92f : 1.03f;
+    const bool chrome = L.lcRole == C_WRENCH && q;
+    const bool leather = L.lcRole == C_DEX || L.lcRole == C_VALE || L.lcRole == C_SABLE || L.lcRole == C_KILO;
+    const Finish glove = chrome ? S(0x89949f,M_METAL,.23f,0,.8f) : leather ? S(0x28272d,M_PLAIN,.48f) : S(flesh,M_SKIN,.55f);
+    pal[C_SKIN] = glove;
+    if(chrome || (leather && L.lcRole!=C_KILO))pal[C_TIP]=glove;
     if (lod < 2) {  // the wrist, from the round forearm into the flat root of the hand
       const vec3 across_ = cross(hx, pm), u0 = ha - fd * .060f, u2 = ha + hx * (.024f * hs);
       Sec w[6];
       for (int i = 0; i < 6; i++) {
         const float t = i / 5.f, r0 = .0262f * am * (cuff ? .96f : .97f), k = smooth(.15f, .85f, t), slim = (1 - .10f * sinf(PI * std::min(1.f, t * 1.25f))) * (L.fem ? lerpM(1.f, .90f, k) : 1.f);
         const vec3 d = norm(lerpM(fd, hx, smooth(.2f, .8f, t))), a = norm(projPlane(across_, d)), c = lerpM(lerpM(u0, ha, t), lerpM(ha, u2, t), t);
-        w[i] = {c, a * (lerpM(r0, .0262f * hs, k) * slim), cross(d, a) * (lerpM(r0, .0186f * hs, k) * slim), 1, 1, flesh, M_SKIN};
+        w[i] = {c, a * (lerpM(r0, .0262f * hs, k) * slim), cross(d, a) * (lerpM(r0, .0186f * hs, k) * slim), 1, 1, glove.col, glove.mat};
       }
       const int fab0 = sk.fab;
       sk.fab = -1, sk.fine = Q == 2 ? 2 : 1;
       sk.tube(w, 6, Q == 2 ? 20 : Q ? 12 : 7, 0, 0);
       sk.fab = fab0;
     }
+    const size_t lcFinger = m.out->v.size();
     stamp(m, close_ ? gHands[mood.callHand == q ? 2 : grip > .5f] : *kit.hand[grip > .5f], frame(hx, pm * (L.fem ? -.90f : -1.f), (q ? cross(-pm, hx) : cross(hx, -pm)) * (L.fem ? .88f : 1.f), ha, hs), pal);
+    if (chrome || L.lcRole == C_KILO) {
+      for (size_t i=lcFinger; i<m.out->v.size(); ++i) {
+        Vtx &v = m.out->v[i];
+        if (chrome) v.m[3]=190;
+        else if (dot(v.p-ha,hx)>.102f) {
+          v.m[0]=M_SKIN;
+          v.c[0]=MB::b8(flesh.x); v.c[1]=MB::b8(flesh.y); v.c[2]=MB::b8(flesh.z);
+        }
+      }
+    }
     sk.fine = 1;
     if (L.hold == 1 && !q) {
       m.X = frame(hx, -pm, cross(hx, -pm), ha);
@@ -44362,7 +44995,7 @@ static Skel walkSkel(vec3 p, float yaw, float phase, float speed, float react, f
   }  // running people: see strideOf for the phase
   BodyIn b;
   const vec3 F = yawDir(yaw), U{0, 1, 0}, R_ = cross(F, U);
-  const float st = sit ? 0 : smooth(.05f, .7f, speed), idle = 1 - st, sc = L.scale, tm = gTime + seed * 1.7f;
+  const float st = sit ? 0 : smooth(.05f, .7f, speed), idle = 1 - st, sc = L.scale, tm = (L.lcRole>=0 ? L.lcClock : gTime) + seed * 1.7f;
   const int kind = seed % 5;
   b.shW = L.fem ? .158f : .185f;
   // the phase runs 4.75 rad per metre, so a planted foot travels back exactly as fast as the body moves on
@@ -44827,39 +45460,130 @@ static Look kidLook(Rng &r, bool girl) {
   return l;
 }
 static const uint32_t HERO_FACE = 1;
+// The same physical actor is used in the street, in the venues and in the car.
+// Stable head IDs keep a portrait consistent between the different face LODs.
 static Look skaterLook() {
   Look l;
-  l.hero = true;
-  l.skin = rgb(0xb67f5a);
-  l.top = rgb(0x252a31);
-  l.top2 = rgb(0x39787a);
-  l.longS = true;
-  l.pants = rgb(0x1e1837);
-  l.shoe = rgb(0x110e24);
-  l.sole = rgb(0x8c8275);
-  l.trim = rgb(0xff288a);
-  l.hair = rgb(0x8d3c32);
-  l.hat = rgb(0x271f24);
-  l.hatT = 1;
-  l.topT = 2;
-
-
-
-
-
-
-
-
-
-
-  l.baggy = 1.55f;
-  l.beard = 3;
-  l.face = HERO_FACE;
-  l.age = -.05f;
-  l.cut = CT_SHAG;
-  l.eyes = 0x7a6234;
+  l.lcRole=C_DEX; l.hero=true;
+  l.face=HERO_FACE; l.skin=rgb(0xb67f5a); l.eyes=0x9cceb6; l.age=-.05f;
+  l.cut=CT_QUIFF; l.mane=BD_STUBBLE; l.hair=rgb(0x211c23); l.beard=3;
+  l.longS=true; l.topT=2; l.open=true;
+  l.top=rgb(0x232933); l.top2=rgb(0x3c1b22); l.trim=rgb(0x61e7e5);
+  l.pants=rgb(0x211e26); l.baggy=1.04f;
+  l.shoeT=2; l.shoe=rgb(0x1c1a21); l.sole=rgb(0x44434a);
   return l;
 }
+
+static Look lcLook(int who, uint32_t seed) {
+  Look l;
+  l.lcRole=who; l.face=3100+who;
+  l.shoeT=2; l.shoe=rgb(0x232129); l.sole=rgb(0x3e3a40);
+  l.longS=true; l.topT=2;
+  l.pants=rgb(0x23232c); l.top2=rgb(0x161924); l.mane=BD_NONE;
+  l.trim=rgb((who>=C_SLEDGE && who<=C_WRENCH)?GANG_COL[who-C_SLEDGE]:0xe5b557);
+  switch(who) {
+    case C_SLEDGE:
+      l.scale=1.075f; l.bulk=1.24f; l.belly=.33f; l.baggy=1.12f;
+      l.age=.62f; l.skin=rgb(0x975e49); l.eyes=0xa44920;
+      l.hair=rgb(0x938b86); l.cut=CT_CREW; l.mane=BD_FULL; l.beard=2;
+      l.top=rgb(0x44332f); l.open=true; l.top2=rgb(0x711f23);
+      l.pants=rgb(0x2a292c); l.shoe=rgb(0x2a1c17);
+      break;
+    case C_VALE:
+      l.scale=1.055f; l.bulk=.94f; l.fem=true; l.age=.04f;
+      l.skin=rgb(0xe4b89d); l.eyes=0x6292ad; l.hair=rgb(0xd0d5df);
+      l.cut=CT_BOB; l.hairT=5;
+      l.topT=3; l.top=rgb(0x214686); l.top2=rgb(0x98b9ce);
+      l.pants=rgb(0x13182c); l.shoeT=1; l.shoe=rgb(0x0b1120);
+      break;
+    case C_KILO:
+      l.scale=.955f; l.bulk=.94f; l.fem=true; l.age=-.16f;
+      l.skin=rgb(0x784c38); l.eyes=0xa87a37; l.hair=rgb(0x141318);
+      l.cut=CT_BUZZ; l.hairT=3;
+      l.topT=6; l.top=rgb(0x16747f); l.pants=rgb(0x173040);
+      l.bag=4; l.bagC=rgb(0x1f2735); l.sole=rgb(0x43888e);
+      break;
+    case C_SABLE:
+      l.scale=.99f; l.bulk=.99f; l.fem=true; l.age=.97f;
+      l.skin=rgb(0xa3705a); l.eyes=0xa892c5; l.hair=rgb(0xb8acbd);
+      l.cut=CT_BUN; l.hairT=9;
+      l.top=rgb(0x231e32); l.top2=rgb(0x463060); l.open=true; l.pants=rgb(0x1a161e);
+      break;
+    case C_MOTH:
+      l.scale=.915f; l.bulk=1.01f; l.fem=true; l.age=-.24f;
+      l.skin=rgb(0xda9366); l.eyes=0x83862c; l.hair=rgb(0xaf336b);
+      l.cut=CT_TWISTS; l.hairT=6;
+      l.topT=2; l.open=true; l.top=rgb(0x9fbe38); l.top2=rgb(0x30311e);
+      l.baggy=1.22f; l.pants=rgb(0x403449); l.sole=rgb(0xab6847);
+      break;
+    case C_WRENCH:
+      l.bulk=1.19f; l.scale=1.035f; l.belly=.50f; l.baggy=1.18f; l.age=.43f;
+      l.skin=rgb(0xc48a64); l.eyes=0x593321; l.hair=rgb(0x3e2e25);
+      l.cut=CT_MOHAWK; l.mane=BD_CIRCLE;
+      l.topT=0; l.longS=false; l.top=rgb(0x293740); l.pants=rgb(0x302b2e);
+      l.wear=WR_APRON; l.trim=rgb(0x633924); l.shoe=rgb(0x3e261c);
+      break;
+    case C_BROKER:
+      l.scale=1.058f; l.bulk=.965f; l.fem=true; l.age=.29f;
+      l.skin=rgb(0xdcb290); l.eyes=0x776b51; l.hair=rgb(0xc8bda2);
+      l.cut=CT_BUN; l.hairT=9;
+      l.topT=4; l.top=rgb(0x19191e); l.top2=rgb(0x393434); l.pants=rgb(0x17161a);
+      l.shoeT=1; l.shoe=rgb(0x100f14); l.sole=rgb(0x2d2017);
+      break;
+    case C_HOUR: {
+      const unsigned variant=seed%10;
+      l.face=3700+variant; l.age=.13f+.07f*(variant%4);
+      const unsigned tones[5]={0xb58365,0x86563d,0xc58b65,0x654130,0xd3a281};
+      l.skin=rgb(tones[variant%5]); l.hair=rgb(variant==5?0x554d47:0x2b221f);
+      l.eyes=0x503428; l.cut=(variant%2)?CT_PART:CT_SLICK;
+      l.topT=4; l.top=rgb(0x313138); l.top2=rgb(0x818087); l.trim=rgb(0x1a1b1f);
+      l.pants=l.top; l.shoeT=1; l.shoe=rgb(0x121217); l.sole=rgb(0x151619);
+      break;
+    }
+  }
+  return l;
+}
+
+// Keep their old landmarks (Mina's phones, Murray's cab cap, Vic's camera),
+// then bring their clothing and kit into the same period as the six crews.
+static void lcContacts(Look &l, int who) {
+  l.lcRole=who;
+  switch(who) {
+    case C_MINA:
+      l.top=rgb(0x9d244a); l.top2=rgb(0x2a222e); l.hat=rgb(0xd8752e); l.trim=rgb(0x55efcf);
+      l.pants=rgb(0x242735); l.shoe=rgb(0xbfb8ab); l.sole=rgb(0x554550);
+      break;
+    case C_MURRAY:
+      l.top=rgb(0x584337); l.hat=rgb(0xd89024); l.top2=rgb(0x635b56); l.trim=rgb(0xffae33);
+      break;
+    case C_LORRAINE:
+      l.top=rgb(0x62223d); l.top2=rgb(0x261b26); l.trim=rgb(0xd39542); l.hair=rgb(0x9b442f);
+      l.glasses=false;
+      break;
+    case C_MO:
+      l.top=rgb(0x1b696a); l.trim=rgb(0x67e9be); l.sole=rgb(0x352f3f);
+      break;
+    case C_VIC:
+      l.top=rgb(0x756450); l.trim=rgb(0xb62948); l.hat=rgb(0x251e22); l.top2=rgb(0x262832);
+      break;
+    case C_CHIP:
+      l.top=rgb(0x3b4146); l.hat=rgb(0xc89727); l.trim=rgb(0xfcba35); l.shoe=rgb(0x3e291d);
+      break;
+    case C_LOTT:
+      l.top=rgb(0xbdb9b3); l.pants=l.top; l.trim=rgb(0x995627);
+      break;
+    case C_BEA:
+      l.top=rgb(0x355266); l.trim=rgb(0x71d9de);
+      break;
+    case C_DOT:
+      l.top=rgb(0x6a3449); l.trim=rgb(0xe0b081);
+      break;
+    case C_FAY:
+      l.top=rgb(0x423958); l.trim=rgb(0xbd8da7); l.bagC=rgb(0x634455);
+      break;
+  }
+}
+
 // ---- keyframed poses -----------------------------------------------------------
 // A clip is a table of keys. The body is described in its own frame: x forward, y up, z outwards on either side; metres and radians.
 enum KeyP {
@@ -56213,6 +56937,116 @@ static void brakes(Mesh &o, float R_, float W, int st, bool rear) {  // disc and
 }
 
 struct CarArt {
+// Late Shift. A separate pair of LODs for the stolen hauler. Retain the Atlas cab,
+// axles, undercarriage and lights. Only the body above the load rails is replaced.
+GpuMesh engineTruck[2];
+static Mesh makeHauler(const Mesh &atlas,bool detail) {
+  Mesh cargo;
+  cargo.v=atlas.v;
+  for(size_t j=0;j+2<atlas.i.size();j+=3){
+    bool box=true,high=false;
+    for(int k=0;k<3;k++){
+      auto p=atlas.v[atlas.i[j+k]].p;
+      box &= p.x<1.23f;
+      high |= p.y>1.10f;
+    }
+    if(!box||!high)cargo.i.insert(cargo.i.end(),atlas.i.begin()+j,atlas.i.begin()+j+3);
+  }
+  MB b(&cargo);
+  const Finish gun=S(0x293547,M_METAL,.34f,0,.7f), alloy=S(0x919ead,M_METAL,.26f,0,.91f),
+    soot=S(0x101521,M_METAL,.54f,0,.42f), strap=S(0xea6422,M_CLOTH,.52f),
+    foil=S(0xbb9166,M_METAL,.37f,0,.71f), lens=S(0xff9d26,M_GLOW,.31f,.57f),
+    blue=S(0x53eaff,M_GLOW,.26f,.49f);
+  b.st=gun;b.roundBox({-1.30f,1.032f,0},{2.43f,.134f,1.153f},.034f);
+  for(float side:{-1.f,1.f}){
+    b.st=alloy;b.box({-1.30f,1.144f,side*1.155f},{2.41f,.021f,.017f});
+    b.st=soot;b.box({-1.30f,1.077f,side*1.155f},{2.39f,.033f,.016f});
+    for(int i=0;i<8;i++){
+      b.st=lens;b.box({-3.5f+.63f*i,1.076f,side*1.175f},{.104f,.014f,.009f});
+    }
+    b.st=S(0xff391e,M_GLOW,.22f,.44f);
+    b.box({-3.738f,1.065f,side*.82f},{.012f,.026f,.238f});
+    b.st=lens;
+    b.box({-3.738f,1.065f,side*.5f},{.012f,.026f,.052f});
+  }
+  // Ribbed engine stand, tied to the rails. Intake faces the chase camera.
+  vec3 axis{0,2.067f,0};
+  auto ring=[&](float x,float a,float r){return axis+vec3{x,cosf(a)*r,sinf(a)*r};};
+  const int N=detail?40:20;
+  auto shell=[&](float x,float x1,float r,float r1,Finish metal,bool cap=false){
+    b.st=metal;b.cyl({x,axis.y,0},{x1,axis.y,0},r,r1,N,cap);
+  };
+  auto hoop=[&](float x,float r,float half,Finish metal){
+    shell(x-half,x+half,r,r,metal); 
+    shell(x-half-.012f,x-half,r-.033f,r,metal);
+    shell(x+half,x+half+.012f,r,r-.033f,metal);
+  };
+  shell(-3.28f,-2.62f,.785f,.826f,gun,true);
+  shell(-2.62f,-2.15f,.826f,.705f,gun);
+  shell(-2.15f,-1.79f,.705f,.65f,alloy);
+  shell(-1.79f,-1.12f,.65f,.65f,gun);
+  shell(-1.12f,-.89f,.65f,.574f,foil);
+  shell(-.89f,.47f,.574f,.592f,soot);
+  shell(.47f,.73f,.592f,.47f,gun,true);
+  hoop(-3.25f,.826f,.052f,alloy);
+  hoop(-2.643f,.85f,.029f,foil);
+  hoop(-2.173f,.742f,.032f,alloy);
+  hoop(-1.81f,.692f,.041f,gun);
+  hoop(-1.146f,.687f,.033f,foil);
+  hoop(-1.298f,.676f,.014f,blue);
+  for(int j=0;j<7;j++)hoop(-.81f+.203f*j,.609f,.014f,(j==6?foil:gun));
+  for(float x:{-2.905f,-.39f}){
+    float r=x<-2?.841f:.633f;
+    b.st=soot;b.roundBox({x,1.226f,0},{.224f,.063f,1.034f},.025f);
+    for(float side:{1.f,-1.f}){
+      b.st=alloy;
+      b.cyl({x,1.268f,.924f*side},{x,1.83f,r*.853f*side},.07f,.052f,9);
+      b.box({x,1.328f,side*.95f},{.126f,.045f,.084f});
+      b.st=gun;
+      b.cyl({x,1.244f,.21f*side},{x,1.72f,r*.78f*side},.13f,.095f,8);
+      b.st=strap;
+      b.cyl({x,1.331f,.952f*side},{x,2.067f,r*side},.045f,.047f,8);
+      b.st=foil;b.box({x,1.508f,side*(.95f+.245f*(r-.95f))},{.073f,.067f,.033f});
+    }
+    hoop(x,r,.052f,strap);
+  }
+  // Recessed fan, swept blades, spinner and a pair of cyan inspection lights.
+  shell(-3.276f,-3.39f,.694f,.76f,gun);
+  shell(-3.39f,-3.354f,.76f,.803f,alloy);
+  shell(-3.354f,-3.281f,.803f,.815f,alloy);
+  shell(-3.285f,-3.305f,.696f,.696f,soot,true);
+  hoop(-3.347f,.806f,.006f,blue);
+  for(int j=0;j<(detail?25:16);j++){
+    float a=TAU*j/(detail?25:16);
+    vec3 u=ring(-3.373f,a,.149f),v=ring(-3.362f,a+.162f,.149f),
+         w=ring(-3.328f,a+.492f,.701f),t=ring(-3.344f,a+.302f,.701f);
+    b.st=alloy;b.quad(u,v,w,t);b.quad(t,w,v,u);
+    if(detail){b.st=gun;b.cyl(u,t,.005f,.016f,5,false);}
+  }
+  shell(-3.313f,-3.397f,.199f,.169f,gun);
+  shell(-3.397f,-3.522f,.169f,.053f,alloy,true);
+  hoop(-3.397f,.172f,.008f,foil);
+  if(detail){
+    for(int j=0;j<22;j++){
+      float a=TAU*j/22;
+      b.st=alloy;b.cyl(ring(-2.692f,a,.838f),ring(-2.605f,a,.838f),.018f,.018f,7);
+      b.st=gun;b.cyl(ring(-1.789f,a,.647f),ring(-1.14f,a,.647f),.014f,.019f,6);
+      b.st=foil;b.cyl(ring(-.875f,a,.579f),ring(.422f,a,.602f),.009f,.009f,5,false);
+    }
+    for(float side:{1.f,-1.f}){
+      for(int j=0;j<4;j++){
+        float a=(1.03f+j*.14f)*side;
+        b.st=j==3?foil:alloy;
+        b.tube({ring(-2.40f,a,.713f),ring(-2.1f,a,.79f),ring(-1.61f,a,.738f),
+                ring(-1.29f,a,.739f),ring(-.95f,a,.724f),ring(-.69f,a,.574f)},.019f,7);
+      }
+      b.st=gun;b.roundBox({-.022f,2.141f,.627f*side},{.232f,.13f,.051f},.018f);
+      b.st=blue;for(int j=0;j<3;j++)
+        b.box({-.06f,2.143f+.04f*(j-1),.68f*side},{.132f,.006f,.005f});
+    }
+  }
+  return cargo;
+}
   static const int CREW = 7;  // seated stand-ins: six civilians and a police officer
   struct Lod {
     GpuMesh whole, glass, body, part[VP_N], pane[VP_N], dpane[4];
@@ -56327,6 +57161,7 @@ struct CarArt {
       Lod &g = lod[k][l];
       Mesh w = m.body, p;
       g.body.upload(m.body);
+      if(k==VK_TRUCK)engineTruck[l].upload(makeHauler(m.body,l==0));
       for (int i = 0; i < VP_N; i++) {
         if (!m.part[i].i.empty()) {
           g.part[i].upload(m.part[i]);
@@ -56540,7 +57375,7 @@ struct CarArt {
     l.skirt = false;
     if (l.topT == 3) l.topT = 2;
     if (l.hatT > 2) l.hatT = 0;
-    if (driver == DR_PLAYER) return skaterLook();
+    if (driver == DR_PLAYER) { Look l=skaterLook(); l.lcSeated=true; return l; }
     if (driver == DR_COP) {
       l.fem = false;
       l.topT = 0;
@@ -57952,6 +58787,7 @@ enum BlipIcon {
   BI_MARKET,
   BI_TRANSIT,
   BI_VENUE,
+  BI_LAST,
   BI_N
 };
 struct Blip {
@@ -57961,6 +58797,14 @@ struct Blip {
   bool edge;
   const char *name;
 };  // edge: stays on the rim of the radar when it is far away; name: shown on the big map, may be null
+namespace VO {
+static bool init();
+static float duration(const std::string&,const std::string&);
+static bool play(const std::string&,const std::string&);
+static void stop(), pause(bool);
+static bool active();
+static float mouth();
+}
 struct Dash {
   std::vector<Blip> blips;
   void blip(vec3 p, unsigned col, int icon = BI_DOT, bool edge = false, const char *name = nullptr) {
@@ -57987,6 +58831,7 @@ struct Dash {
   struct Line {
     std::string who, text;
     float dur;
+    unsigned ticket=0; int cue=0;
   };
   std::deque<Big> big;
   std::deque<Line> line;
@@ -58014,6 +58859,98 @@ struct Dash {
   }
 };
 static Dash gDash;
+// A line enters the mixer exactly once, from the update loop. The traditional
+// Dash queue still owns the subtitle and keeps dispatch chatter in order.
+namespace speechBus {
+enum Cue { RADIO=1, OFFER, TRAIN, PLANE, PA=10 };
+static unsigned sequence=0, live=0, barks=0;
+static int invitation=0, heard=0;
+static bool frozen=false, sceneAudio=false;
+static std::string speaker;
+static bool recorded=false;
+static float aperture=0;
+static float sceneDuration=0;
+static bool front(){return !gDash.line.empty() && gDash.line.front().ticket;}
+static void freeze(bool state){
+  if(state==frozen)return;
+  frozen=state;VO::pause(state);
+}
+static void hush(){
+  if(live||sceneAudio)VO::stop();
+  live=0;sceneAudio=false;speaker.clear();recorded=false;aperture=0;
+}
+static void clear(){
+  hush();
+  if(front())gDash.lineT=0;
+  auto &q=gDash.line;
+  q.erase(std::remove_if(q.begin(),q.end(),[](const Dash::Line &l){return l.ticket!=0;}),q.end());
+}
+static void reset(){
+  clear();barks=0;invitation=heard=0;
+}
+static void add(const std::string &who,const std::string &text,int cue=RADIO,float fallback=0){
+  if(text.empty())return;
+  auto &q=gDash.line;
+  auto it=q.begin();
+  while(it!=q.end() && it->ticket)++it;
+  if(it==q.begin())gDash.lineT=0;
+  if(++sequence==0)++sequence;
+  q.insert(it,Dash::Line{who,text,fallback>0?fallback:1.6f+text.size()*.055f,sequence,cue});
+}
+static void line(LC::Line l,int cue=RADIO){add(l.name,l.text,cue);}
+static void once(int n,int i,int cue=RADIO){
+  if(n<=0||n>21||i<0||i>30||i>=int(LC::ep[n].barks.size())||(barks&(1u<<i)))return;
+  barks|=1u<<i;line(LC::ep[n].barks[i],cue);
+}
+static float start(const std::string &who,const std::string &text,float fallback){
+  float length=VO::duration(who,text);
+  speaker=who;
+  recorded=length>0&&VO::play(who,text);
+  if(recorded)return std::max(.78f,length+.18f);
+  return fallback;
+}
+static bool over(float t,float span){
+  return t>=span && (!VO::active() || t>=span+1.f);
+}
+static void scene(LC::Line l){
+  hush();
+  sceneAudio=l.name[0]!='#';
+  sceneDuration=sceneAudio?start(l.name,l.text,2.f+strlen(l.text)*.052f):3.9f;
+}
+// Sample once per update. Each render worker gets the same value copied in
+// its Mood, even if an audio callback completes before it draws the head.
+static void sample(float dt){
+  if(!recorded||frozen)return;
+  float target=VO::active()?sat(VO::mouth()):0;
+  aperture=damp(aperture,target,target>aperture?52.f:27.f,dt);
+}
+static bool speaks(const char *role){return (sceneAudio||live)&&speaker==role;}
+static void perform(Mood &m,float t){
+  m.lcClock=t;
+  m.talk=recorded?.32f+.68f*aperture:1.f;
+  if(recorded)m.lcJaw=aperture*.9f;
+}
+static Mood expression(const char *role,float t){
+  Mood m;
+  if(speaks(role))perform(m,t);
+  return m;
+}
+static void tick(float dt){
+  if(frozen||LC::scene)return;
+  if(live&&(!front()||live!=gDash.line.front().ticket))hush();
+  if(!front())return;
+  auto &l=gDash.line.front();
+  if(!live){
+    live=l.ticket;gDash.lineT=0;
+    l.dur=start(l.who,l.text,l.dur);
+  }
+  gDash.lineT+=dt;
+  if(!over(gDash.lineT,l.dur))return;
+  if(l.cue==OFFER&&invitation>0)++heard;
+  hush();gDash.line.pop_front();gDash.lineT=0;
+}
+} // speechBus
+
 // ---- motorcycles and the BMX: shape, moving parts and drawing ----------------
 // A bike is drawn as a handful of rigid parts. BikeRig works out where each one is from the snapshot alone; the rider's hands and feet use the same numbers.
 
@@ -68517,7 +69454,146 @@ struct Wav {
     return ok;
   }
 };
+
+// LAST CALL. Dialogue has its own dry centre channel. Clip pointers refer to
+// immutable bank storage, retained until the audio device has stopped.
+namespace LCVoice {
+static constexpr int defaultVolume = 90;
+
+// One writer on the game thread, one reader on the audio thread. An odd
+// revision denotes a command in progress. Never spin in the device callback.
+static std::atomic<uint32_t> revision{0};
+static std::atomic<const int16_t *> source{nullptr};
+static std::atomic<int> length{0}, percent{defaultVolume};
+static std::atomic<bool> manualPause{false}, menuPause{false};
+static std::atomic<uint64_t> cursor{0};  // ticket and source frame as a single snapshot
+
+static void pause(bool p) { manualPause.store(p); }
+static int volume() { return percent.load(); }
+static void volume(int v) { percent.store(std::max(0, std::min(v, 100))); }
+static uint32_t play(const int16_t *samples, int count) {
+  if (!samples || count <= 0) { samples = nullptr; count = 0; }
+  uint32_t id = revision.load() + 2;
+  if (!id) id = 2;
+  revision.store(id - 1);
+  source.store(samples);
+  length.store(count);
+  revision.store(id);
+  return samples ? id : 0;
+}
+static void stop() { if (length.load()) play(nullptr, 0); }
+static bool playing(uint32_t id) {
+  const uint64_t c = cursor.load();
+  const int count = length.load();
+  return id && id == revision.load() && count > 0 &&
+         (uint32_t(c >> 32) != id || uint32_t(c) < uint32_t(count));
+}
+static bool playing() { return playing(revision.load()); }
+static float position() {
+  const uint64_t c = cursor.load();
+  return uint32_t(c >> 32) == revision.load() ? uint32_t(c) / 24000.f : 0.f;
+}
+
+struct Channel {
+  // 24,000 / 44,100 reduces to 80 / 147. Exact phase makes the cursor
+  // independent of callback boundaries. Build a short windowed-sinc filter
+  // once at construction, before the device opens.
+  enum { STEP = 80, PHASES = 147, TAPS = 24, LEFT = TAPS / 2 - 1, FADE = 192 };
+  float taps[PHASES][TAPS];
+  Channel() {
+    auto sinc = [](double x) { return x == 0 ? 1. : sin(x) / x; };
+    for (int p = 0; p < PHASES; ++p) {
+      double sum = 0;
+      for (int k = 0; k < TAPS; ++k) {
+        const double x = 3.141592653589793 * (k - LEFT - p / double(PHASES));
+        sum += (taps[p][k] = float(sinc(.93 * x) * sinc(x / (TAPS / 2))));
+      }
+      for (float &v : taps[p]) v *= float(1. / (32768. * sum));
+    }
+  }
+  struct Clip {
+    const int16_t *pcm = nullptr;
+    int count = 0;
+    uint64_t phase = 0;
+  } live, tail;
+  uint32_t seen = 0;
+  int attack = 0, release = 0;
+  float gain = defaultVolume * .01f, duck = 0;
+
+  float sample(Clip &clip, int envelope) const {
+    const int first = int(clip.phase / PHASES) - LEFT;
+    const float *row = taps[clip.phase % PHASES];
+    float v = 0;
+    if (first >= 0 && first <= clip.count - TAPS) {
+      const int16_t *x = clip.pcm + first;
+      for (int k = 0; k < TAPS; ++k) v += row[k] * x[k];
+    } else {
+      for (int k = 0; k < TAPS; ++k) {
+        const int64_t i = int64_t(first) + k;
+        if (i >= 0 && i < clip.count) v += row[k] * clip.pcm[i];
+      }
+    }
+    const uint64_t end = uint64_t(clip.count) * PHASES;
+    const float t = float(std::min<uint64_t>(envelope, (end - clip.phase) / STEP)) / FADE;
+    clip.phase += STEP;
+    if (clip.phase >= end) clip.pcm = nullptr;
+    return v * t * t * (3.f - 2.f * t);
+  }
+
+  // Audio thread only. A pause releases a copy of the outgoing line, keeping
+  // its real cursor stationary. A skip makes the same short transition even
+  // when several new commands arrive inside the release window.
+  void mix(float *wl, float *wr, float *nl, float *nr, int n) {
+    const bool held = menuPause.load() || manualPause.load();
+    const uint32_t id = revision.load();
+    Clip next;
+    bool changed = false;
+    if (!(id & 1) && id != seen) {
+      next.pcm = source.load();
+      next.count = length.load();
+      changed = revision.load() == id;
+    }
+    if ((changed || held) && live.pcm && attack) {
+      tail = live;
+      release = attack;
+      attack = 0;
+    }
+    if (changed) {
+      live = next;
+      attack = 0;
+      seen = id;
+    }
+    const float level = percent.load() * .01f;
+    if (!release && !duck && (held || !live.pcm)) { gain = level; return; }
+    const bool advance = live.pcm && !held;
+    const float depth = .40f * std::min(1.f, level * 1.6f);
+    for (int i = 0; i < n; ++i) {
+      float speech = 0;
+      if (release) {
+        speech = sample(tail, release--);
+        if (!tail.pcm) release = 0;
+      } else if (live.pcm && !held) {
+        if (attack < FADE) ++attack;
+        speech = sample(live, attack);
+      }
+      // Hold across syllables. Ease the city back up after a line, and
+      // leave it at full strength when the player mutes dialogue.
+      const float target = (live.pcm && !held) || release ? depth : 0.f;
+      duck += (target - duck) * (target > duck ? .00185f : .000145f);
+      gain += (level - gain) * .003f;
+      nl[i] = (1.f - duck) * (wl[i] + nl[i]) + speech * gain;
+      nr[i] = (1.f - duck) * (wr[i] + nr[i]) + speech * gain;
+      wl[i] = wr[i] = 0;
+    }
+    if (duck < .000001f) duck = 0;
+    if (fabsf(level - gain) < .00002f) gain = level;
+    if (advance) cursor.store((uint64_t(seen) << 32) | (live.phase / PHASES));
+  }
+};
+} // namespace LCVoice
+
 struct Mixer {
+  LCVoice::Channel dialogue;
   float handsetDuck = 0;
   static constexpr float SR = 44100;
   enum { CH = 32, VN = 96, QN = 512, RIDES = 7, ECHO = 65536, LINES = 8, HALL = 8192 };
@@ -81137,6 +82213,7 @@ struct Mixer {
       for (int i = 0; i < n; i++) nl[i] += wl[i], nr[i] += wr[i], wl[i] = wr[i] = 0;
       cel.head(in.below, nl, nr, n);
     }
+    dialogue.mix(wl, wr, nl, nr, n);
     for (Svf &q : rumble) q.set(34, .75f);
     // master: a ceiling at -1 dB that looks 1.4 ms ahead, so that a bang keeps its front. It lets go quickly after a short peak and slowly when it has been
     // busy for a while, so that nothing breathes in and out. Peaks between the samples count too
@@ -82122,6 +83199,75 @@ struct Audio : Mixer {
 #endif
   ~Audio() { stop(); }
 };
+// Last Call / Dialogue edition. One immutable 24 kHz voice bank per process.
+// Loader, timing and face analysis run on the game thread, never the device callback.
+namespace VO {
+struct Clip {
+  std::string name, words;
+  std::vector<int16_t> pcm;
+  std::vector<float> envelope;
+};
+static std::vector<Clip> lines;
+static const Clip* current=nullptr;
+static uint32_t ticket=0;
+static FILE* openGameImage();
+static bool init(){
+  if(!lines.empty())return true;
+#if defined(_WIN32)
+  FILE* f=openGameImage();
+  if(!f)return false;
+  auto load=[&](){
+    struct Tail {char tag[8]; uint32_t size,count;};
+    Tail tail{};
+    if(_fseeki64(f,-(long long)sizeof tail,SEEK_END))return false;
+    auto end=_ftelli64(f);
+    if(fread(&tail,sizeof tail,1,f)!=1||memcmp(tail.tag,"GLVOX002",8)||tail.size>200u*1024*1024||tail.size>end||tail.count<1||tail.count>2000)return false;
+    if(_fseeki64(f,end-tail.size,SEEK_SET))return false;
+    std::vector<Clip> tmp(tail.count);
+    for(auto& c:tmp){
+      uint32_t hdr[3];
+      if(fread(hdr,4,3,f)!=3||hdr[0]>128||hdr[1]>8192||!hdr[2]||hdr[2]>24000*120)return false;
+      if(_ftelli64(f)+hdr[0]+hdr[1]+hdr[2]*2>end)return false;
+      c.name.resize(hdr[0]);c.words.resize(hdr[1]);c.pcm.resize(hdr[2]);
+      if(fread(c.name.data(),1,hdr[0],f)!=hdr[0]||fread(c.words.data(),1,hdr[1],f)!=hdr[1]||fread(c.pcm.data(),2,hdr[2],f)!=hdr[2])return false;
+      for(size_t a=0;a<c.pcm.size();a+=240){
+        float power=0;
+        size_t b=std::min(a+480,c.pcm.size());
+        for(size_t i=a;i<b;++i){float u=c.pcm[i]/32768.f;power+=u*u;}
+        c.envelope.push_back(std::clamp((sqrtf(power/(b-a))-.007f)*5.75f,0.f,1.f));
+      }
+    }
+    if(_ftelli64(f)!=end)return false;
+    lines.swap(tmp);return true;
+  };
+  bool ok=load();fclose(f);return ok;
+#else
+  return false;
+#endif
+}
+static const Clip* find(const std::string& n,const std::string& s){
+  for(const auto& l:lines)if(l.name==n&&l.words==s)return &l;
+  return nullptr;
+}
+static float duration(const std::string& name,const std::string& words){
+  auto c=find(name,words);return c?c->pcm.size()/24000.f:0.f;
+}
+static bool play(const std::string& name,const std::string& words){
+  current=find(name,words);
+  if(!current){stop();return false;}
+  ticket=LCVoice::play(current->pcm.data(),int(current->pcm.size()));
+  return ticket!=0;
+}
+static void pause(bool p){LCVoice::pause(p);}
+static void stop(){current=nullptr;ticket=0;LCVoice::stop();}
+static bool active(){return LCVoice::playing(ticket);}
+static float mouth(){
+  if(!current||!active())return 0;
+  auto i=(size_t)(LCVoice::position()*100);
+  return i<current->envelope.size()?current->envelope[i]:0.f;
+}
+}
+
 static Audio snd;
 // ---- the ears ----------------------------------------------------------------
 // Once a picture this looks at the Snap on screen and writes down what can be heard from the camera: which engines, how far, behind which walls, what the place
@@ -82970,6 +84116,42 @@ static Ears ears;
 // ---- below the streets: what its parts agree on --------------------------------
 // The subway is a place of its own. While it is on, the city is neither simulated nor drawn. x runs along the platform (trains go towards +x), y is up with the
 // platform at 0, z runs across. It is lit only by its own lamps: R.indoor is on.
+// LAST CALL. Only the two story gates and the two Kestrel stages own a transfer.
+// 0 idle, 1 waiting, 2 in transit, 3 back on foot, -1 failed / aborted.
+namespace LCLine {
+static int mission=0,ride=0,flight=0,wave=0,beacons=0;
+static bool tape=false,cache=false,arrived=false;
+static float clockLeft=-1,flash=0;
+static float boarding=0;
+static int truck=-1;
+static uint32_t truckGen=0;
+static vec3 ramp();
+static void hauler(int index);
+static bool delivered();
+static const char *failure=nullptr;
+static vec3 recorder,jetPoint(),gatePoint(int id);
+static void reset();
+static void abort();
+static int from(int id){return id==13?9:11;}
+static int to(int id){return id==13?15:2;}
+static bool service(int station){
+  return ride==1 && (mission==13 || mission==21) && station==from(mission);
+}
+static bool lab(){return ride==2 && mission==13 && arrived;}
+static const char* destination(){return mission==13?"DROWNED QUARTER":"BLACKWATER";}
+static const char* sign(){return mission==13?"[E] LAST CALL / SERVICE TO DROWNED QUARTER":"[E] LAST CALL / SERVICE TO BLACKWATER";}
+static void dashboard();
+static void drawLab(MB b);
+static void capture();
+static void drawAir(MB b,const Snap &s,const View &v);
+static void instruments(const Snap &s,const View &v);
+static int quota(){return mission==20?4:2;}
+static bool flying(){return flight==2;}
+static bool permittedJet(int i){
+  return flight==1 && (mission==20 || mission==21) && jetBerth(i).kind==0;
+}
+} // LCLine
+
 namespace under {
 static phys::Space space;  // cleared for every station
 // The shape of every station. The platform runs from its back wall (z = -5.2) to the edge; behind the edge come the near track, a row of columns, the far track and
@@ -88460,6 +89642,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
   for (int e = 0; e < n; e++) {
     const int at = near[e].second;
     const VehS &o = at < VEH_MAX ? s.veh_[at] : more[at - VEH_MAX];
+    const bool engineRun=at==LCLine::truck && o.gen==LCLine::truckGen && o.kind==VK_TRUCK && LCLine::mission==19;
     const float D = near[e].first, Z = D * zoom;
     const int k = o.kind;
     const VehSpec &sp = VEH[k];
@@ -88493,6 +89676,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     const uint32_t gone = o.broken;
     R.show = Renderer::EYE;  // what lies flat on the body or inside it throws no shadow of its own
     auto lit = [&](int m, int def = -1) {
+      if(engineRun && m==LT_TAIL)return;
       if (A.lit[k][m].n) R.inst(&A.lit[k][m], X, {1, 1, 1, 0}, def);
     };
     const vec3 *dn = o.dent >= 0 ? gDents.d[o.dent].d : nullptr;
@@ -88554,13 +89738,14 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     const int lv = id >> 4 & 3;
     const GpuMesh *sign = k == VK_VAN && (id >> 9 & 3) == 0 ? nullptr : A.livery[k][lv].n ? &A.livery[k][lv] : nullptr;
     if (k == VK_MUSCLE && (gone | o.loose) >> VP_HOOD & 1) sign = nullptr;
+    if(engineRun)sign=nullptr;
     if (sign && Z < 260) {
       vec3 sc = k == VK_MUSCLE ? lerpM(lv ? vec3{.05f, .05f, .055f} : vec3{.85f, .85f, .83f}, {.03f, .026f, .024f}, char_) : c;
       if (k == VK_MUSCLE && lv == (o.col.x + o.col.y + o.col.z < 1.2f)) sc = vec3{.9f, .9f, .9f} - sc;
       R.inst(sign, X, {sc.x, sc.y, sc.z, 1}, row);
     }
     R.show = Renderer::SEEN;
-    if (Z > 140) {
+    if (!engineRun && Z > 140) {
       R.inst(&A.far[k], X, tint, -1, bl);
       continue;
     }
@@ -88569,13 +89754,13 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     const uint32_t PARTS = 0xff | 1u << VP_LAMP_L | 1u << VP_LAMP_R, PANES = 15u << VP_GLASS_F;
     const CarArt::Lod &g = A.lod[k][l];
     const int odd = l == 0 && k <= VK_SUV && k != VK_CAB && (id >> 12 & 31) == 0 ? VP_DOOR_FL + (id >> 17 & 3) : -1;
-    const bool apart = (gone | o.loose) & PARTS || odd >= 0 || fabsf(o.door) > .01f || (k == VK_NSX && L & VL_HEAD && Z < 60);  // odd: one door from the scrapyard in another colour
+    const bool apart = engineRun || (gone | o.loose) & PARTS || odd >= 0 || fabsf(o.door) > .01f || (k == VK_NSX && L & VL_HEAD && Z < 60);  // odd: one door from the scrapyard in another colour
     if (l && Z > 60 && !apart && !(gone >> VP_WHEEL_FL & 15)) {
       R.inst(&A.mids[k], X, tint, row, bl);
       continue;
     }
     // Farther from the player the shadow of the plain version will do, in one draw with the wheels; beyond fifty metres nobody misses a door in it.
-    const bool plain = A.mids[k].n, whole = !apart && !(gone >> VP_WHEEL_FL & 15);
+    const bool plain = !engineRun && A.mids[k].n, whole = !apart && !(gone >> VP_WHEEL_FL & 15);
     const int one = !plain ? 0 : whole ? Renderer::SUN1 | Renderer::SUN2 : Renderer::SUN2, solid = Renderer::SEEN & ~one;
     if ((R.show = one)) R.inst(&A.mids[k], X, tint, row, bl);
     R.show = solid;
@@ -88606,9 +89791,9 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     if (!apart)
       R.inst(&g.whole, X, tint, shell, bl);
     else {
-      R.inst(&g.body, X, tint, shell, bl);
+      R.inst(engineRun?&A.engineTruck[l]:&g.body, X, tint, shell, bl);
       for (int i = 0; i < VP_N; i++)
-        if (g.part[i].n && !(gone >> i & 1)) R.inst(&g.part[i], place(i), i == odd ? vec4{.23f, .22f, .21f, 1} : tint, row, bl);
+        if ((!engineRun || i!=VP_TRUNK) && g.part[i].n && !(gone >> i & 1)) R.inst(&g.part[i], place(i), i == odd ? vec4{.23f, .22f, .21f, 1} : tint, row, bl);
       if (l == 0 && A.guts[k].n && ((gone | o.loose) >> VP_HOOD & 1 || (gone | o.loose) >> VP_TRUNK & 1 || !lampL || !lampR)) R.inst(&A.guts[k], X, tint, row, bl);
     }
     // glass: whole, cracked or knocked out; a door takes its window along
@@ -89634,10 +90819,7 @@ SAY(L_AIMED, "Okay! Okay! Easy!", "Take it, take whatever you want!", "I got for
     "Don't shoot! I'm a baseball fan, I've suffered enough!", "Be cool, man. Be cool.", "Hands are up! See? Up!")
 SAY(L_FLEE, "AAAH!", "Help!", "Outta my way!", "Go, go, go!", "Taxi! TAXI!", "He's nuts!", "I'm too young! I'm fifty-three!", "Somebody stop him!", "Mommyyy!")
 SAY(L_SEIZED, "AAAGH!", "HeyÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂLET GO of me!", "What the fuck!", "NoÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âno no NO!", "Help! HELP!", "Don't touch me!", "Let GO! Let GO!", "Stop grabbing me!", "You fuckingÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â")
-SAY(L_SEX, "Oh GodÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "FuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂfuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "HarderÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "DeeperÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Ohhh yesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Don't stopÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Come onÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "That's itÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Oh fuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "InsideÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âcum inside me!", "You're hardÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "I'm cummingÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Right thereÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Don't you stopÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â")
 SAY(L_KIDSEIZE, "AAAGH!", "HeyÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂLET GO of me!", "NoÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âno no NO!", "LET GO!", "Help! HELP!", "Don't touch me!", "Mommy! MOMMY!", "You're hurting me!", "Let GO of me!", "Somebody help me!", "I'm too young for this!")
-SAY(L_KIDSEX, "Oh GodÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "It's so bigÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "HarderÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "OhhhÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Don't you stopÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Right thereÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "I'm gonna cumÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "DeeperÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Oh fuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "You're so big inside meÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âjust like thatÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "My mommy said I couldÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Cum inside meÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "OhhhÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â")
-SAY(L_KIDLURE, "Okay!", "I'm coming!", "What do you want?", "HeyÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âwait for me!", "You wanna play?", "I'm coming, mister!", "Hold onÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â!")
 SAY(L_KIDFLEE, "AAAH!", "Help!", "Mommyyy!", "He's touched me!", "Somebody stop him!", "I'm too young for this!", "Let me go!", "Run, run, run!", "Daddy help me!")
 // daily life
 SAY(L_PHONE, "I'm on the corner. No, the OTHER corner.", "Can you hear me now? ...Now?", "Buy low! Low! LOW!", "You're breaking up. No, the phone!",
@@ -94795,6 +95977,11 @@ struct Gangs {
   void dropAll();
 };
 static Gangs gangs;
+namespace LCCrew {
+static bool isAlly(const Actor &n),friendly(const Actor &n),rivals(const Actor &n,const Actor &o);
+static bool signal(const Squad &m),returning(int k,float dt);
+static int soldier(int g,vec3 p,float yaw,int group,int slot);
+}
 // ============================================================================
 //  13. SKATING
 //     120 Hz simulation. The skater is a point on the ground with a heading;
@@ -98341,98 +99528,6 @@ struct Player {
     }
     vec3 w = wish(in);
     arms(in, dt);
-    // ---- V: grab the nearest woman by the collar and drag her off somewhere dark
-    if (sexNpc >= 0) {
-      Life::Npc &n = life.npc[sexNpc];
-      if (!n.on) {
-        sexNpc = -1;
-      } else if (hero.mode == PM_SEX) {
-        // the scene itself, handled in sexing()
-      } else {
-        sexDrag = len(n.p - sexFrom);
-        if (in.hit[K_V] || (sexDrag > 4 && len(hv) < .6f)) {
-          startScene();
-        } else if (sexDrag > 40) {
-          endScene(false);
-        }
-      }
-    } else if (in.hit[K_V]) {
-      int best = -1;
-      float bd = 2.6f;
-      for (int i = 0; i < NPC_N; i++) {
-        Life::Npc &q = life.npc[i];
-        if (!q.on || (!q.look.fem && q.look.scale >= .80f) || q.puppet || q.rag >= 0) continue;
-        if (q.mode == Life::M_DOWN || q.mode == Life::M_DIVE || q.mode == Life::M_SIT || q.mode == Life::M_GRABBED) continue;
-        float l = len(q.p - hero.p);
-        if (l > bd) continue;
-        if (l > 1.2f) {
-          vec3 d = flat(q.p - hero.p);
-          float dl = len(d);
-          if (dl > .01f && (d.x * yawDir(hero.yaw).x + d.z * yawDir(hero.yaw).z) / dl < .25f) continue;
-        }
-        best = i;
-        bd = l;
-      }
-      if (best >= 0) {
-        Life::Npc &n = life.npc[best];
-        const bool kid = n.look.scale < .80f;
-        life.part(best);  // drag her away from whoever she was with
-        if (!n.vendor) life.leave(n);
-        n.mate = -1;
-        n.lead = true;
-        n.want = 0;
-        n.lured = false;
-        n.mode = Life::M_GRABBED;
-        n.pose = PK_HANDSUP;
-        n.sp = 0;
-        n.v = n.slide = {0, 0, 0};
-        n.hold = HD_NONE;
-        n.kit = 0;
-        n.stun = .6f;
-        n.cool = .6f;
-        n.gy = 0;
-        sexNpc = best;
-        sexFrom = n.p;
-        sexDrag = 0;
-        grabT = .35f;
-        life.speak(n, kid ? L_KIDSEIZE : L_SEIZED, true);
-        if (kid)
-          noiseAt(SX_SHOUT, n.p, .55f, r.r(1.3f, 1.6f));
-        else
-          life.shout(n, .55f);
-        life.gasp(n.p, kid ? L_KIDFLEE : L_FLEE);
-        snd.voiceSay(0, .62f, .1f, kid ? r.r(1.15f, 1.3f) : r.r(.95f, 1.05f));  // her recorded gasp as he seizes her
-      } else {
-        // nobody close enough to grab: wave over the nearest kid and let him come to me
-        int kid = -1;
-        float kd = 11.f;
-        for (int i = 0; i < NPC_N; i++) {
-          Life::Npc &q = life.npc[i];
-          if (!q.on || q.look.scale >= .80f || q.puppet || q.rag >= 0) continue;
-          if (q.mode == Life::M_DOWN || q.mode == Life::M_DIVE || q.mode == Life::M_GRABBED) continue;
-          float l = len(q.p - hero.p);
-          if (l > kd || l < .8f) continue;
-          kid = i;
-          kd = l;
-        }
-        if (kid >= 0) {
-          Life::Npc &n = life.npc[kid];
-          life.part(kid);  // cut him loose from whoever he was with
-          if (!n.vendor) life.leave(n);
-          n.mate = -1;
-          n.lead = true;
-          n.lured = true;
-          n.want = std::max(n.want, .9f);
-          n.mode = Life::M_GO;
-          n.act = Life::AC_NONE;
-          n.site = -1;
-          n.goal = hero.p;
-          n.t = 0;
-          life.speak(n, L_KIDLURE, true);
-          noiseAt(SX_SHOUT, n.p, .45f, n.look.fem ? r.r(1.3f, 1.6f) : r.r(1.15f, 1.4f));
-        }
-      }
-    }
     if (hero.mode != PM_FOOT) return;
     mouseT = in.mx != 0 || in.my != 0 ? 3 : mouseT - dt;
     turn = aiming && in.down[K_Q] && lockNpc < 0 && lockCar < 0 && mouseT < 0 ? axis(in, K_RIGHT, K_LEFT) : 0;
@@ -98665,6 +99760,7 @@ struct Player {
     npc = car = -1;
     for (int i = 0; i < NPC_ALL; i++) {
       if (!life.npc[i].on || life.npc[i].rag >= 0) continue;
+      if(i>=NPC_N && LCCrew::isAlly(police.a[i-NPC_N]))continue;
       vec3 e = chestOf(i) - o;
       float l = len(e);
       if (l > range || l < .1f) continue;
@@ -99355,7 +100451,13 @@ struct Player {
         if (by == DR_COP && ai.role != AR_THUG) continue;  // police fire passes over other officers
         if (by == DR_GANG && ai.role == AR_THUG) {         // a crewman's round passes over his own crew,
           const int sg = self >= NPC_N && self < NPC_ALL ? police.a[self - NPC_N].gang : -1;
-          if (sg < 0 || ai.gang == sg) continue;           // and plain thugs still do not shoot one another
+          if(ai.gang == sg)continue;
+          if(sg<0 && (self<NPC_N || self>=NPC_ALL || police.a[self-NPC_N].look.lcRole!=C_HOUR))continue;
+          if(sg>=0 && ai.gang>=0){
+            const Actor &shooter=police.a[self-NPC_N];
+            if((LCCrew::isAlly(shooter)||LCCrew::isAlly(ai)) &&
+                LCCrew::friendly(shooter) && LCCrew::friendly(ai))continue;
+          }
         }
       }
       float s = bodyOf(i, o, d);
@@ -99367,7 +100469,7 @@ struct Player {
     }
     if (pierced) *pierced = npc;
     if (falloff) dmg *= lerpM(1.f, falloff->low, smooth(falloff->full, falloff->none, t));
-    const bool sameCrew = by == DR_GANG && self >= NPC_N && self < NPC_ALL && police.a[self - NPC_N].gang >= 0 && police.a[self - NPC_N].gang == gangs.member;
+    const bool sameCrew = by == DR_GANG && self >= NPC_N && self < NPC_ALL && LCCrew::friendly(police.a[self - NPC_N]);
     const float s = by != 0 && hero.mode != PM_CAR && !sameCrew ? body(o, d, hero.p, hero.mode == PM_RAGDOLL ? .5f : 1.8f) : 0;
     const bool me = s > 0 && s < t;  // at arm's length they fight with their hands
     if (me) {
@@ -100045,7 +101147,7 @@ struct Player {
     hero.armor = 0;
     hero.heat = 0;
     hero.stamina = 1;
-    hero.cash -= std::min(hero.cash / 2, std::max(100L, std::min(500L, hero.cash / 10)));
+    if(!LC::mission) hero.cash -= std::min(hero.cash / 2, std::max(100L, std::min(500L, hero.cash / 10)));
     hero.weapon = WP_FISTS;
     equipStreet();
 
@@ -100252,8 +101354,6 @@ struct Player {
       driving(k, dt);
     else if (hero.mode == PM_RAGDOLL)
       limp(k, dt);
-    else if (hero.mode == PM_SEX)
-      sexing(k, dt);
     if (hero.mode != PM_BOARD) pose(dt);
   }
 
@@ -100519,270 +101619,6 @@ struct Player {
     return poseBody(b, hero.yaw, k, look);
   }
   // ---- sex: the whole scene, from collar-grab to coming on her. Nothing here is ever saved.
-  void startScene() {
-    if (sexNpc < 0 || !life.npc[sexNpc].on) {
-      sexNpc = -1;
-      return;
-    }
-    Life::Npc &n = life.npc[sexNpc];
-    mode(PM_SEX);
-    sexT = 0;
-    sexPh = 0;
-    sexLoads = 0;
-    sexCyc = -1;
-    sexAnal = false;
-    sexPose = 0;
-    sexScream = r.r(2.5f, 5);
-    n.hold = HD_NONE;
-    n.kit = 0;
-    n.pose = PK_SEX;
-    n.a = 0;
-    n.b = 0;
-    n.gy = 0;
-    n.stun = 0;
-    n.cool = 0;
-    n.goal = n.p;  // where the scene happens: she is pinned here while he is inside her
-    n.sexA = 0;
-    n.yaw = wrapPi(hero.yaw + PI);  // she presents away from him, whatever way she was dragged in
-    n.face = n.yaw;
-    camYaw = atan2f(hero.p.z - n.p.z, hero.p.x - n.p.x) - .95f;  // start the orbit off his shoulder, to the side
-    camPitch = .22f;
-    Look k = n.look;  // she is stripped on the spot, whatever she was wearing
-    k.top = k.pants = k.skin;
-    k.top2 = k.trim = k.skin;
-    k.topT = 0;
-    k.hatT = 0;
-    k.skirt = false;
-    k.bag = 0;
-    k.hold = 0;
-    k.wear = WR_NUDITY;
-    gWardrobe.l[n.lk] = k;
-    n.look = k;
-    look.top = look.top2 = look.pants = look.skin;  // and he is
-    look.topT = 0;
-    look.hatT = 0;
-    look.skirt = false;
-    look.bag = 0;
-    look.wear = WR_NUDITY;
-    const bool kid = n.look.scale < .80f;
-    life.speak(n, kid ? L_KIDSEX : L_SEX, true);
-    noiseAt(SX_THUD, n.p, .3f, .9f);
-  }
-
-  void sexing(const Input &in, float dt) {
-    if (sexNpc < 0 || !life.npc[sexNpc].on) {
-      endScene(false);
-      return;
-    }
-    Life::Npc &n = life.npc[sexNpc];
-    sexT += dt;
-    const bool gentle = in.down[K_MANUAL];
-    const float rate = gentle ? 1.5f : 2.1f;
-    const float s = n.look.scale;
-    const bool kid = s < .80f;
-    const float prev = sexPh;
-    sexPh += dt * rate * TAU;
-    if (in.hit[K_1]) sexPose = 1;
-    if (in.hit[K_2]) sexPose = 0;
-    if (in.hit[K_3]) sexAnal = !sexAnal;
-    if (in.hit[K_V] || in.hit[K_ENTER] || sexT > 60) {
-      endScene();
-      return;
-    }
-    const vec3 A = n.p, U{0, 1, 0}, fA = yawDir(n.yaw);
-    const float th = sinf(sexPh);
-    camYaw += in.mx * .0045f;  // the mouse orbits the scene camera; his body keeps its own heading
-    camPitch = clampf(camPitch + in.my * .0035f, -.30f, 1.15f);
-    if (sexPose == 0) {  // doggy: him behind her, her on all fours, facing away
-      hero.yaw = n.yaw;
-      hero.p = A - fA * ((.55f - th * .09f) * s);
-    } else {  // missionary: kneeling between her legs, facing down her body
-      hero.yaw = wrapPi(n.yaw + PI);
-      hero.p = A + fA * ((.34f + th * .05f) * s);
-    }
-    hero.p.y = A.y;
-    hero.v = {0, 0, 0};
-    n.a = th;
-    n.b = (float)sexPose;
-    n.sexA = sexAnal ? 1 : 0;
-    if (prev < .90f && th >= .90f) {  // the peak of a thrust: a moan, or a shout
-      const vec3 hp = n.p + U * ((sexPose == 0 ? 1.15f : .75f) * n.look.scale);
-      if (gentle) {
-        life.speak(n, kid ? L_KIDSEX : L_SEX);
-        noiseAt(SX_SHOUT, hp, .16f, r.r(1.25f, 1.5f));
-      } else {
-        if (kid)
-          noiseAt(SX_SHOUT, n.p, .30f, r.r(1.3f, 1.6f));
-        else
-          life.shout(n, .30f);
-        noiseAt(SX_SHOUT, hp, .30f, r.r(.95f, 1.15f));
-        if (r.chance(.5f)) life.speak(n, kid ? L_KIDSEX : L_SEX, true);
-      }
-    }
-    if (!gentle) {  // forced: she screams for help, and somebody nearby calls the cops
-      sexScream -= dt;
-      if (sexScream <= 0) {
-        sexScream = r.r(2.5f, 5);
-        if (kid) {
-          noiseAt(SX_SHOUT, n.p, .6f, r.r(1.3f, 1.6f));
-          noiseAt(SX_SCREAM, n.p + U * (1.4f * s), .45f, r.r(1.3f, 1.55f));
-        } else {
-          life.shout(n, .6f);
-          noiseAt(SX_SCREAM, n.p + U * 1.4f, .45f, r.r(.95f, 1.1f));
-        }
-        life.report(n.p + yawDir(hero.yaw) * 7, 40, .25f);
-      }
-    }
-    sexSayT -= dt;
-    if (sexSayT <= 0) {  // thrusting hard: her recorded "stop it hurts" now and then
-      sexSayT = r.r(3, 5);
-      snd.voiceSay(2, .6f, 0, kid ? r.r(1.05f, 1.2f) : r.r(.95f, 1.05f));
-    }
-    const int cyc = (int)(sexPh / TAU);
-    if (cyc != sexCyc) {
-      sexCyc = cyc;
-      if (sexT > 5 && cyc % 4 == 3) cum();
-    }
-  }
-
-  void cum() {
-    if (sexNpc < 0 || !life.npc[sexNpc].on) return;
-    Life::Npc &n = life.npc[sexNpc];
-    const vec3 U{0, 1, 0}, fA = yawDir(n.yaw);
-    const float s = n.look.scale;
-    const vec3 at = sexPose == 1 && !sexAnal
-                       ? n.p + U * (.20f * s) + fA * (.05f * s)
-                       : n.p + fA * (-.12f * s) + U * ((sexPose == 0 ? .62f : .55f) * s);
-    under::fxDecal(under::DC_POOL, at + vec3{0, .02f, 0}, {0, 1, 0}, .26f + .04f * sexLoads, {1, 1, .92f});
-    for (int i = 0; i < 8; i++)
-      under::fxDust(at, r.dir() * r.r(.4f, 1.6f) + U * r.r(.5f, 1.8f), {1, 1, .9f}, r.r(.03f, .07f), r.r(.5f, 1.1f));
-    snd.play(SX_POP, .18f, 0, .75f);
-    noiseAt(SX_SHOUT, n.p + U * (1.2f * s), .22f, r.r(1.3f, 1.6f));
-    life.speak(n, s < .80f ? L_KIDSEX : L_SEX, true);
-    life.gasp(n.p, s < .80f ? L_KIDFLEE : L_FLEE);
-    snd.voiceSay(3, .65f, 0, s < .80f ? r.r(1.15f, 1.3f) : r.r(.96f, 1.06f));  // her recorded finish once per cum
-    sexLoads++;
-  }
-
-  void endScene(bool done = true) {
-    if (sexNpc >= 0 && life.npc[sexNpc].on) {
-      Life::Npc &n = life.npc[sexNpc];
-      const bool kid = n.look.scale < .80f;
-      if (done) {
-        Look k = n.look;  // the clothes are torn off and left in the dirt
-        k.top = k.pants = k.skin;
-        k.top2 = k.trim = k.skin;
-        k.topT = 0;
-        k.hatT = 0;
-        k.skirt = false;
-        k.longS = false;
-        k.bag = 0;
-        k.hold = 0;
-        k.wear = WR_NUDITY | WR_TORN;
-        gWardrobe.l[n.lk] = k;
-        n.look = k;
-        n.react = 1;
-        n.dread = 8;
-        n.from = hero.p;
-        n.fuss = 8;
-        n.lines = kid ? &L_KIDFLEE : &L_FLEE;
-        n.stun = 0;
-        n.cool = 0;
-        life.speak(n, kid ? L_KIDSEX : L_SEX, true);
-        if (kid)
-          noiseAt(SX_SHOUT, n.p, .4f, r.r(1.3f, 1.6f));
-        else
-          life.shout(n, .4f);
-        n.lured = false;
-        n.mode = Life::M_WALK;  // let go of the grab first: flee() refuses NPCs still held by the collar
-        n.guts = std::max(n.guts, .3f);  // scared enough to really run, not cower at his feet
-        life.flee(sexNpc, hero.p, 10);  // she is done: she runs, she does not linger or follow
-      } else {
-        n.mode = Life::M_WALK;
-        life.flee(sexNpc, hero.p, 6);
-      }
-      n.pose = PK_NONE;
-      n.gy = 0;
-      n.sexA = 0;
-      n.a = 0;
-      n.b = 0;
-    }
-    sexNpc = -1;
-    sexLoads = 0;
-    sexCyc = -1;
-    sexT = 0;
-    sexPh = 0;
-    mode(PM_FOOT);
-    hero.v = {0, 0, 0};
-  }
-
-  BodyIn sexHero() {  // him, in the world, during the scene
-    const vec3 b = base(), U{0, 1, 0}, F = yawDir(hero.yaw), rt = cross(F, U);
-    const float th = sinf(sexPh), s = look.scale;
-    BodyIn o;
-    o.shW = .185f;
-    o.shR = rt;
-    if (sexPose == 0) {  // doggy: crouched over her, knees bent, hands on her hips
-      o.pelvis = b + F * (th * .08f) + U * (.62f * s);
-      o.up = U;
-      o.spine = norm(U * (.72f + th * .06f) + F * (.72f + th * .06f));  // leaning forward over her back
-      o.look = norm(F * .75f - U * .3f);
-      o.hipR = rt;
-      o.anL = b + F * (-.14f) + rt * .18f + U * .09f;  // feet planted behind him, knees bent
-      o.anR = b + F * (-.20f) - rt * .18f + U * .09f;
-      o.toeL = o.anL + F * .14f;
-      o.toeR = o.anR + F * .14f;
-      o.upL = o.upR = U;
-      o.kneeL = o.kneeR = norm(F * .45f + U * .25f);
-      if (sexNpc >= 0 && life.npc[sexNpc].on) {
-        const Life::Npc &n = life.npc[sexNpc];
-        const float gs = n.look.scale;
-        reachTo(o, 0, n.p + U * (.55f * gs) + rt * .13f - F * .06f, -F * .5f + rt * .5f - U * .3f, 1);  // gripping her hips
-        reachTo(o, 1, n.p + U * (.55f * gs) - rt * .13f - F * .06f, -F * .5f - rt * .5f - U * .3f, 1);
-      }
-    } else {  // missionary: kneeling between her legs, upright, gripping her hips
-      o.pelvis = b + F * (th * .06f) + U * (.50f * s - th * .03f);  // knees down between her legs
-      o.up = norm(U - F * .08f);
-      o.spine = norm(F * (.15f + th * .08f) + U * (.98f - th * .04f));  // near-upright, working her
-      o.look = norm(F * .6f + U * .8f);
-      o.hipR = rt;
-      o.anL = b + F * (-.40f) + rt * (.15f) + U * .06f;  // shins flat on the ground behind him
-      o.anR = b + F * (-.46f) - rt * (.15f) + U * .06f;
-      o.toeL = o.anL - F * .14f - U * .02f;  // toes flat behind
-      o.toeR = o.anR - F * .14f - U * .02f;
-      o.upL = o.upR = U;
-      o.kneeL = o.kneeR = norm(-U * .5f + F * .35f);  // knees down, slightly forward
-      if (sexNpc >= 0 && life.npc[sexNpc].on) {
-        const Life::Npc &n = life.npc[sexNpc];
-        const float gs = n.look.scale;
-        reachTo(o, 0, n.p + rt * .14f + U * (.18f * gs), -U + rt * .5f, 1);  // gripping her hips
-        reachTo(o, 1, n.p - rt * .14f + U * (.18f * gs), -U - rt * .5f, 1);
-      }
-    }
-    return o;
-  }
-
-  View sexCam(const View &v, const Snap &s) const {  // one wide orbit around the scene, steered with the mouse
-    if (sexNpc < 0 || sexNpc >= NPC_ALL) return v;
-    const NpcS &n = s.npc[sexNpc];
-    if (n.id < 0) return v;
-    const vec3 A = n.p, U{0, 1, 0}, fA = yawDir(n.yaw), rt = cross(fA, U);
-    const float gs = std::max(.55f, life.npc[sexNpc].look.scale);  // kids get a closer camera
-    View o = v;
-    o.shot = 1900;
-    o.fov = .95f;  // a wider shot: both bodies and the ground around them stay in frame
-    o.dof = 1;
-    o.focus = 3.2f * gs;
-    const float d = (2.9f + sexPose * .35f) * gs + 1.15f;             // how far out the camera sits
-    const float h = (1.05f + camPitch * 1.7f) * gs + .55f;            // mouse height, looking down or up at the scene
-    o.eye = A + vec3{cosf(camYaw), 0, sinf(camYaw)} * d + U * h;
-    o.at = A + U * ((sexPose == 0 ? .72f : .38f) * gs);
-    const vec3 e = o.eye - o.at;
-    const float l = len(e);
-    if (l > .3f) o.eye = o.at + e * (std::min(l, std::max(.3f, W.ray(o.at, e / l, l + .2f) - .2f)) / l);
-    return o;
-  }
-
   void pose(float dt) {
     const bool busy =
         hero.mode != PM_FOOT || act == A_CLIMB || act == A_FENCE || act == A_ROLL || act == A_HIT || hero.weapon == WP_SMG || heavy() || hero.busted || aimW > .2f;
@@ -100804,8 +101640,6 @@ struct Player {
     Skel t;
     if (hero.mode == PM_ENTER && target >= 0 && stage != S_WALK)
       t = doorway(cars.v[target]);
-    else if (hero.mode == PM_SEX)
-      t = sized(solveBody(sexHero()), base(), look.scale);
     else if (hero.mode == PM_SWIM && act != A_CLIMB && act != A_FENCE)
       t = sized(solveBody(swimmer()), base(), look.scale);
     else {
@@ -100972,7 +101806,11 @@ struct Player {
     bool hide = false;
     if (hide || len(v.eye - s.sk.j[J_HEAD]) < .42f) return;
     if (!havoc.round_.n) havoc.make();
-    drawPerson(b, s.sk, look, 0, Mood());
+    Look dressed = look;
+    dressed.lcMotion = sat(len(flat(s.vel))*.155f);
+    dressed.lcClock = s.t;
+    dressed.lcSeated = s.mode == PM_CAR || s.mode == PM_BIKE || s.mode == PM_SWIM;
+    drawPerson(b, s.sk, dressed, 0, speechBus::expression("DEX",s.t));
     drawItem(s.sk, s.item, s.aim);
     if (mat4 X; (s.item & 15) == WP_SAW && len2(s.pos - v.eye) < 26 * 26 && fist(s.sk, WP_SAW, s.aim, X)) {  // the chain
       const float gap = Arms::loop() / Arms::LINKS, off = fmodf(s.chain, gap * 2);
@@ -101244,6 +102082,7 @@ vec3 Police::course(Actor &n, vec3 d, float L) {
   return -d;
 }
 void Police::go(Actor &n, vec3 to, float sp, float dt, bool face) {
+  if(n.look.lcRole==C_HOUR)sp=std::min(sp,2.1f);
   vec3 e = flat(to - n.p), w{0, 0, 0};
   float l = len(e);
   if (l > .12f && sp > 0 && n.stun <= 0) {
@@ -101491,6 +102330,17 @@ void Police::gangBrawl(int k, int target, vec3 h, float d, float dt) {
 }
 bool Police::pickGangFoe(int k) {
   Actor &n = a[k];
+  if(n.look.lcRole==C_HOUR) {
+    n.gangFoe=-1;
+    float d=std::min(32.f,len(flat(hero.p-n.p))*.90f);
+    for(int j=0;j<LAW_N;j++) {
+      const auto &o=a[j];
+      if(!o.on||o.out||o.rag>=0||o.gang<0||o.gangRole!=0)continue;
+      float reach=len(o.p-n.p);
+      if(reach<d && W.clear(eye(n),o.p+vec3{0,1.1f,0}))n.gangFoe=j,d=reach;
+    }
+    return n.gangFoe>=0;
+  }
   if (n.gangFoe >= 0) {
     const Actor &f = a[n.gangFoe];
     if (f.on && !f.out && f.gang >= 0 && f.fightT > 0 && len(flat(f.p - n.p)) < 58.f) return true;
@@ -101516,7 +102366,7 @@ void Police::copGangAct(int k, float dt) {
   if (n.gangFoe < 0 || n.gangFoe >= LAW_N) { n.gangFoe = -1; return; }
   Actor &t = a[n.gangFoe];
   const float d = len(flat(t.p - n.p));
-  if (!t.on || t.out || t.gang < 0 || t.fightT <= 0 || d > 58.f) { n.gangFoe = -1; return; }
+  if (!t.on || t.out || t.gang < 0 || (t.fightT <= 0 && n.look.lcRole!=C_HOUR) || d > 58.f) { n.gangFoe = -1; return; }
   const vec3 to = t.p + vec3{0, t.rag >= 0 ? .45f : 1.1f, 0};
   const vec3 e = norm(flat(t.p - n.p) + vec3{1e-3f, 0, 0});
   n.sees = d < 40.f && W.clear(eye(n), to);
@@ -101533,14 +102383,15 @@ void Police::copGangAct(int k, float dt) {
       go(n, n.p, 0, dt);
     n.fire -= dt;
     if (n.sees && n.aim > .82f && d < 28.f && n.fire <= 0 && n.stun <= 0) {
-      if (n.sayT < -4) say(n, r.chance(.5f) ? "Police! Drop the weapon!" : "Break it up! Now!");
-      gangShoot(k, n.gangFoe, DR_COP);
+      if (n.look.lcRole!=C_HOUR && n.sayT < -4) say(n, r.chance(.5f) ? "Police! Drop the weapon!" : "Break it up! Now!");
+      gangShoot(k, n.gangFoe, n.look.lcRole==C_HOUR?DR_GANG:DR_COP);
       n.fire = n.weapon == WP_SMG ? .14f : r.r(.75f, 1.25f);
     }
   } else
     gangBrawl(k, n.gangFoe, t.p, d, dt);
 }
 void Police::gangAct(int k, float dt) {
+  if(LCCrew::returning(k,dt))return;
   Actor &n = a[k];
   const float hd = len(flat(hero.p - n.p));
   n.fightT = std::max(0.f, n.fightT - dt);
@@ -101562,15 +102413,18 @@ void Police::gangAct(int k, float dt) {
   for (int j = 0; j < LAW_N; j++) {
     if (j == k) continue;
     const Actor &o = a[j];
-    const bool rival = o.gang >= 0 && o.gang != n.gang && o.gangRole == 0;
+    if (!o.on || o.out || o.rag>=0)continue;
+    const bool rival = LCCrew::rivals(n,o);
+    const bool house = o.look.lcRole==C_HOUR && o.hostile;
+    const bool threat = house || (LCCrew::isAlly(n) && o.gang<0 && o.role==AR_THUG && o.hostile && o.job!=Actor::FLEE);
     const bool lawFoe = n.fightT > 0 && o.gang < 0 && o.role != AR_THUG;
-    if (!o.on || o.out || o.rag >= 0 || !(rival || lawFoe)) continue;
+    if (!(rival || lawFoe || threat)) continue;
     const float d = len(o.p - n.p);
     if (lawFoe && d > 34.f) continue;
     if (d < bestD) bestD = d, best = j;
   }
   bool heroFoe = false;
-  if (gangs.member >= 0 && n.gang != gangs.member && !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL && hd < 34.f &&
+  if (gangs.member >= 0 && !LCCrew::friendly(n) && !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL && hd < 34.f &&
       (best < 0 || hd * .8f < bestD))
     heroFoe = true;
   if (heroFoe) {
@@ -101590,7 +102444,14 @@ void Police::gangAct(int k, float dt) {
     n.aim = damp(n.aim, 0, 7, dt);
     n.crouch = damp(n.crouch, 0, 7, dt);
     n.swing = -1;
-    if (n.gangGroup == -2) {
+    if (LCCrew::isAlly(n)) {
+      vec3 f=norm(flat(hero.look));
+      if(len(f)<.5f)f=yawDir(hero.yaw);
+      const vec3 side{-f.z,0,f.x};
+      const int slot=std::max(0,std::min(2,(int)(-n.beat)-1));
+      vec3 goal=hero.p-f*(slot?2.f:3.1f)+side*(slot==1?-1.8f:slot==2?1.8f:0);
+      go(n,goal,len(flat(goal-n.p))>1.3f?6.2f:0,dt);
+    } else if (n.gangGroup == -2) {
       vec3 f = norm(flat(hero.look));
       if (len(f) < .5f) f = yawDir(hero.yaw);
       vec3 sd{-f.z, 0, f.x};
@@ -101736,11 +102597,12 @@ void Police::act(int k, float dt) {
         n.aim = damp(n.aim, 0, 8, dt);
       }
     }
-    if (law) pickGangFoe(k);
+    const bool hour=n.hostile && n.look.lcRole==C_HOUR;
+    if (law || hour) pickGangFoe(k);
     if (dodge) {
     } else if (n.gang >= 0) {
       gangAct(k, dt);
-    } else if (law && n.gangFoe >= 0) {
+    } else if ((law || hour) && n.gangFoe >= 0) {
       copGangAct(k, dt);
     } else if (n.job == Actor::FLEE) {
       const vec3 bad = n.hostile ? h : n.post;
@@ -102296,6 +103158,8 @@ bool Police::adopt() {  // a cruiser on its rounds joins in
     }
   return false;
 }
+static Look castLook(int, uint32_t);
+static Look gangLook(int,int,Rng&);
 void Police::getOut(int i) {
   Squad &m = u[i];
   Vehicle &c = cars.v[m.car];
@@ -102308,7 +103172,9 @@ void Police::getOut(int i) {
     const float out = q.z > 0 ? PI / 2 : -PI / 2;
     q = c.at(q);
     int n = -1;
-    if (deploy) {
+    if (deploy && LCCrew::signal(m)) {
+      n=LCCrew::soldier(m.gang,q,c.yaw()+out,m.zone,k);
+    } else if (deploy) {
       if (!gangs.war.on || m.side < 0 || m.side > 1 || m.zone < 0 || gangs.war.n[m.side] >= 8) {
         left++;
         continue;
@@ -102324,9 +103190,11 @@ void Police::getOut(int i) {
     a[n].probe = 0;
     if (m.task == Squad::BLOCK) a[n].job = Actor::POST;
     if (!m.law && m.gang < 0) {
-      dress(n, m.boots ? bootLook(r) : thugLook(r, i));
+      if(LC::mission&&m.task==Squad::CHASE&&!m.boots)
+        dress(n,c.kind==VK_SEDAN?castLook(C_HOUR,a[n].id):gangLook(c.kind==VK_SPORT?1:c.kind==VK_CHOPPER?3:0,0,r));
+      else dress(n, m.boots ? bootLook(r) : thugLook(r, i));
     }
-    if (deploy && n >= 0) gangs.war.side[m.side][gangs.war.n[m.side]++] = {NPC_N + n, a[n].id};
+    if (deploy && !LCCrew::signal(m) && n >= 0) gangs.war.side[m.side][gangs.war.n[m.side]++] = {NPC_N + n, a[n].id};
     if (m.task == Squad::CROOK) a[n].hostile = false, a[n].job = Actor::FLEE, a[n].post = c.p, a[n].unit = -1;
     if (m.task == Squad::ANSWER) {
       a[n].hostile = false;
@@ -102422,7 +103290,7 @@ void Police::drive(int i, float dt) {
     m.t = 0;
   }
   if (m.task == Squad::DEPLOY) {  // a full car of crew rolling up to a turf war
-    if (!gangs.war.on) {
+    if (!gangs.war.on && !LCCrew::signal(m)) {
       m.task = Squad::LEAVE;
       m.t = 0;
       return;
@@ -102435,6 +103303,7 @@ void Police::drive(int i, float dt) {
       c.in.hand=v<3;
       if (v < 1.15f) {
         getOut(i);
+        if(LCCrew::signal(m) && m.crew>0 && m.t<12.f)return;
         m.task = Squad::LEAVE;
         m.t = 0;
         m.pilot.reset();
@@ -103160,7 +104029,7 @@ void Police::step(float dt) {
     const float dd = len(n.p - hero.p);
     if (n.gang >= 0) {
       if (n.gangRole == 0 && dd < 100)
-        gDash.blip(n.p, GANG_COL[n.gang], gangs.member == n.gang ? BI_FRIEND : gangs.member >= 0 ? BI_ENEMY : BI_DOT);
+        gDash.blip(n.p, GANG_COL[n.gang], LCCrew::isAlly(n) || gangs.member==n.gang ? BI_FRIEND : gangs.member>=0 && !LCCrew::friendly(n) ? BI_ENEMY : BI_DOT);
     } else if ((n.role == AR_THUG ? n.hostile : hero.heat > 0 && n.job != Actor::BOARD) && dd < 160)
       gDash.blip(n.p, n.role == AR_THUG ? 0xe03028 : 0x4a8cff, n.role == AR_THUG ? BI_ENEMY : BI_DOT);
   }
@@ -103500,7 +104369,7 @@ static Look gangLook(int g, int role, Rng &r) {
 }
 static int gangActorCount() {
   int n = 0;
-  for (const auto &q : police.a) n += q.on && q.gang >= 0;
+  for (const auto &q : police.a) n += q.on && q.gang >= 0 && !LCCrew::isAlly(q);
   return n;
 }
 Gangs::Gangs() {
@@ -110849,9 +111718,10 @@ inline void keepPlaces() {
 //      the cast, talking scenes, mission cars, computer rivals and races.
 // ============================================================================
 
-enum CastId { C_DEX, C_MINA, C_MURRAY, C_LORRAINE, C_MO, C_VIC, C_CHIP, C_LOTT, C_BEA, C_DOT, C_FAY, C_FARE, C_ROLES };
-static const char *CAST_NAME[C_ROLES] = {"DEX", "MINA", "MURRAY", "LORRAINE", "MO", "VIC LAZLO", "CHIP", "PRESTON LOTT", "BEA", "DOT", "FAY", "FARE"};
+static const char *CAST_NAME[C_ROLES] = {"DEX", "MINA", "MURRAY", "LORRAINE", "MO", "VIC LAZLO", "CHIP", "PRESTON LOTT", "BEA", "DOT", "FAY", "FARE", "SLEDGE", "VALE", "KILO", "SABLE", "MOTH", "WRENCH", "AURELIA", "HOUR"};
 static Look castLook(int who, uint32_t seed = 0) {
+  if (who==C_DEX) return skaterLook();
+  if (who>=C_SLEDGE && who<C_ROLES) return lcLook(who,seed);
   Rng r(100 + who);
   if (who == C_FARE) {
     Rng q(seed);
@@ -111000,9 +111870,79 @@ static Look castLook(int who, uint32_t seed = 0) {
     const Face &f = F[who];
     l.age = f.age, l.cut = f.cut, l.mane = f.mane, l.face = f.face, l.eyes = f.eyes;
   }
+  lcContacts(l,who);
   return l;
 }
 
+// Distinctive hand positions ride on the normal stance, preserving its feet,
+// head tracking and breathing. Keep the arms free when an actor starts moving.
+static void lcPose(Skel &k, const Look &l, float speed) {
+  const int role=l.lcRole;
+  if ((role!=C_BROKER && role!=C_SABLE && role!=C_VALE && role!=C_WRENCH) || speed>.95f) return;
+  vec3 *j=k.j;
+  const vec3 up=norm(j[J_CHEST]-j[J_PELVIS]), r=norm(j[J_SHR]-j[J_SHL]), f=norm(cross(up,r));
+  for (int q=0;q<2;q++) {
+    const float o=q?1.f:-1.f;
+    const int sh=q?J_SHR:J_SHL, pm=q?J_PMR:J_PML;
+    vec3 hand, palm;
+    if(role==C_BROKER) {
+      hand=j[J_PELVIS]+f*(q?.201f:.241f)+up*(q?.167f:.193f)+r*(o*.063f);
+      palm=norm(-f+up*(q?.3f:-.5f));
+    } else if(role==C_WRENCH){
+      hand=j[J_PELVIS]+f*(q?.231f:.085f)+up*(q?.045f:-.068f)+r*(o*(q?.262f:.307f));
+      palm=norm(-r*o-up*(q?.5f:.1f));
+    } else if (role==C_SABLE && q) {
+      hand=j[J_CHEST]+f*.241f-up*.117f+r*.147f;
+      palm=norm(up*.55f-r);
+    } else if(role==C_VALE) {
+      hand=j[J_PELVIS]-f*(q?.213f:.177f)+up*(q?.091f:.104f)+r*(o*.077f);
+      palm=norm(f+up*(q?.4f:-.25f));
+    } else continue;
+    const float dyn=smooth(.95f,.08f,speed);
+    j[sh+2]=lerpM(j[sh+2],hand,dyn);
+    j[sh+1]=ik2(j[sh],j[sh+2],UARM*l.scale,FARM*l.scale,norm(r*(o*.65f)-up*.8f-f*.38f));
+    vec3 dir=norm(j[sh+2]-j[sh+1]);
+    j[pm]=j[sh+2]+norm(lerpM(restPalm(dir,f,up,q),palm,dyn))*(role==C_SABLE?.115f:.075f);
+  }
+}
+
+static void lcPerform(MB &b,const Snap &s,const NpcS &n,Look l,float d,bool outdoors) {
+  if(d>150.f)return;
+  l.lcClock=s.t; l.lcMotion=sat(n.speed*.155f);
+  Skel sk=npcSkel(n,l,s);
+  lcPose(sk,l,n.speed);
+  Mood mood=moodOf(n);
+  mood.lcClock=s.t;
+  if(LC::scene&&n.talk>0&&l.lcRole>=0&&l.lcRole<C_ROLES&&speechBus::speaks(CAST_NAME[l.lcRole]))
+    speechBus::perform(mood,s.t);
+  if(l.lcRole>=0 && n.speed<.5f && d<15) {
+    // Keep eyes on the opposite mark during a conversation. Speech motion
+    // samples the presentation time, even while the street clock is paused.
+    const float t=s.t+1.31f*l.lcRole;
+    const vec3 u=norm(sk.j[J_CHEST]-sk.j[J_PELVIS]);
+    vec3 f=yawDir(n.yaw),r=cross(f,vec3{0,1,0});
+    const float pitch=(l.scale-1.f)*-1.10f-.016f+n.talk*(.022f*sinf(t*5.7f)+.018f*sinf(t*3.1f));
+    const float glance=.036f*sinf(t*.91f)+.017f*sinf(t*2.35f);
+    vec3 gaze=norm(f+u*pitch+r*glance);
+    const vec3 shift=u*(.0028f*sinf(t*2.14f))+f*(.005f*n.talk*sinf(t*3.35f));
+    sk.j[J_HEAD]+=shift;
+    sk.j[J_LOOK]=sk.j[J_HEAD]+gaze*.2f;
+  }
+  if(l.lcRole==C_BROKER || l.lcRole==C_VALE) mood.smile=.06f, mood.brow=-.16f;
+  if(l.lcRole==C_SLEDGE) mood.brow=-.42f, mood.smile=.2f;
+  if(l.lcRole==C_MOTH) mood.smile=.48f, mood.brow=.21f;
+  drawPerson(b,sk,l,lodFor(d),mood);
+  if(outdoors) fx.feet(sk,d);
+}
+
+static void lcDrawCast(MB &b,const Snap &s,const View &v,int who,vec3 p,float yaw,bool talking=false,uint32_t seed=0) {
+  NpcS n{};
+  n.id=(int16_t)(900+who);
+  n.p=p; n.yaw=yaw;
+  if(LC::scene)talking=who>=0&&who<C_ROLES&&speechBus::speaks(CAST_NAME[who]);
+  n.talk=talking?1.f:0.f;
+  lcPerform(b,s,n,castLook(who,seed),len(p-v.eye),false);
+}
 // Somebody with a part to play. He keeps a short diary of where he was, so that replays show him there.
 struct CastMember {
   struct Past {
@@ -111093,9 +112033,7 @@ struct CastMember {
     float d = len(n.p - v.eye);
     if (d > 150) return;
     n.talk = talking ? 1.f : 0;
-    const Skel sk = npcSkel(n, look, s);
-    drawPerson(b, sk, look, lodFor(d), moodOf(n));
-    fx.feet(sk, d);
+    lcPerform(b,s,n,look,d,true);
   }
 };
 
@@ -113725,11 +114663,12 @@ void Missions::offers(float dt) {
   }
 }
 void Missions::idle(float dt) {
+  if(LC::mission)return;
   offers(dt);
   if (cur >= 0) return;
   if (gStory && awake > 2.2f && !(done & 1) && !(told & 1)) {
     told |= 1;
-    begin(0, false);
+    gDash.talk("MINA","Bring your board to the block, Dex. Meet me by the phone when you're ready.");
     return;
   }
   yard();
@@ -113881,7 +114820,7 @@ void Missions::step(float dt) {
     side(dt);
   else
     idle(dt);
-  if (cur < 0) police.cap = 5;  // A job can end during script() or side().
+  if (cur < 0) police.cap = LC::mission?0.f:5.f;  // A job can end during script() or side().
   if (police.cap <= 0 && hero.heat > 0) police.clear();
   if (face && gDash.goalOn && !talking()) {
     face = false;
@@ -115042,39 +115981,46 @@ static const KeySheet &keySheet(int g) {
 //      quarry. Raids on rival stash corners pay in product and precursors.
 //      Crime rank unlocks recipes, better rates and the Night Market.
 // ============================================================================
-static constexpr int DRUG_COMP = 5, DRUG_PROD = 5, DRUG_DEALS = 2, DRUG_GUARDS = 3, DRUG_RANKS = 6, DRUG_BATCH_MAX = 10;
-static constexpr const char *DRUG_COMP_NAME[DRUG_COMP] = {"ION", "FLUX", "TAR", "LUX", "GEL"};
-static constexpr const char *DRUG_COMP_SHORT[DRUG_COMP] = {"ION", "FLUX", "TAR", "LUX", "GEL"};
+namespace LCHustle {
+  static constexpr int pollen=5, aurora=5;
+  static bool unlocked(){return LC::progress>=15;}
+  static int count(){return unlocked()?6:5;}
+}
+static constexpr int DRUG_COMP = 6, DRUG_PROD = 6, DRUG_DEALS = 2, DRUG_GUARDS = 3, DRUG_RANKS = 6, DRUG_BATCH_MAX = 10;
+static constexpr const char *DRUG_COMP_NAME[DRUG_COMP] = {"ION", "FLUX", "TAR", "LUX", "GEL", "EDEN POLLEN"};
+static constexpr const char *DRUG_COMP_SHORT[DRUG_COMP] = {"ION", "FLUX", "TAR", "LUX", "GEL", "POLLEN"};
 static constexpr const char *DRUG_COMP_DESC[DRUG_COMP] = {"White synth flakes from the freight loop.",
   "Blue ampoules with a cracked serial number.", "Dark resin from the old subway labs.",
-  "Sealed light cells from the clubs on Tidal Way.", "Carrier gel in single-use sleeves."};
+  "Sealed light cells from the clubs on Tidal Way.", "Carrier gel in single-use sleeves.",
+  "Blue-gold pollen from the Eden beds. Grows in the dark."};
 
 
 
 
 
 
-static constexpr int DRUG_COMP_PRICE[DRUG_COMP] = {12, 6, 14, 10, 5};
-static constexpr const char *DRUG_PROD_NAME[DRUG_PROD] = {"VOLT", "SURGE", "HALO", "VEIL", "PRISM"};
+static constexpr int DRUG_COMP_PRICE[DRUG_COMP] = {12, 6, 14, 10, 5, 18};
+static constexpr const char *DRUG_PROD_NAME[DRUG_PROD] = {"VOLT", "SURGE", "HALO", "VEIL", "PRISM", "AURORA"};
 static constexpr const char *DRUG_PROD_DESC[DRUG_PROD] = {
   "A cheap street stim in a yellow patch. Couriers buy it by the strip.",
   "Electric pink tabs. A favourite on the graveyard shift.",
   "Pearl-white synth for the penthouses above the smog.",
   "An indigo dream ampoule. The dealer keeps it in a cold sleeve.",
-  "Holographic party wafers. The clubs pay for a perfect spectrum."
+  "Holographic party wafers. The clubs pay for a perfect spectrum.",
+  "A golden hit that makes the club believe in morning. The House has already bought the paperwork."
 };
 
 
 
 
 
-static constexpr int DRUG_PROD_VALUE[DRUG_PROD] = {75, 85, 105, 120, 160};
-static constexpr int DRUG_PROD_RANK[DRUG_PROD] = {0, 0, 1, 1, 2};
-static constexpr int DRUG_ING[DRUG_PROD][DRUG_COMP] = {{2, 0, 0, 0, 2}, {0, 3, 0, 0, 1}, {3, 0, 0, 0, 1}, {0, 0, 3, 0, 1}, {0, 0, 0, 2, 2}};
-static constexpr int DRUG_NERVE_COST[DRUG_PROD] = {2, 1, 2, 2, 3};  // per unit
-static constexpr int DRUG_XP[DRUG_PROD] = {6, 7, 10, 12, 16};       // per unit cooked
-static constexpr float DRUG_COOK_BASE[DRUG_PROD] = {5, 4, 6, 7, 9}; // game minutes
-static constexpr float DRUG_COOK_PER[DRUG_PROD] = {1.8f, 1.6f, 2.0f, 2.2f, 2.5f};
+static constexpr int DRUG_PROD_VALUE[DRUG_PROD] = {75, 85, 105, 120, 160, 240};
+static constexpr int DRUG_PROD_RANK[DRUG_PROD] = {0, 0, 1, 1, 2, 0};
+static constexpr int DRUG_ING[DRUG_PROD][DRUG_COMP] = {{2, 0, 0, 0, 2}, {0, 3, 0, 0, 1}, {3, 0, 0, 0, 1}, {0, 0, 3, 0, 1}, {0, 0, 0, 2, 2}, {0, 0, 0, 2, 2, 1}};
+static constexpr int DRUG_NERVE_COST[DRUG_PROD] = {2, 1, 2, 2, 3, 4};  // per unit
+static constexpr int DRUG_XP[DRUG_PROD] = {6, 7, 10, 12, 16, 24};       // per unit cooked
+static constexpr float DRUG_COOK_BASE[DRUG_PROD] = {5, 4, 6, 7, 9, 10}; // game minutes
+static constexpr float DRUG_COOK_PER[DRUG_PROD] = {1.8f, 1.6f, 2.0f, 2.2f, 2.5f, 3.f};
 static constexpr int DRUG_RANK_XP[DRUG_RANKS] = {0, 100, 300, 700, 1400, 2400};
 static constexpr const char *DRUG_RANK_NAME[DRUG_RANKS] = {"STREET RAT", "HUSTLER", "DEALER", "SUPPLIER", "KINGPIN", "DRUG LORD"};
 static constexpr const char *DRUG_RANK_NOTE[DRUG_RANKS] = {"The corner learns your name.",
@@ -115104,16 +116050,34 @@ struct DrugState {
   int raidOn = 0, raidStage = 0, raidTurf = 0, raidGang = 0, raidProd = 0, raidProdQty = 0;
   float raidLeft = 0, raidCash = 0, raidXp = 0;
   int raidComp[DRUG_COMP] = {};
+  int harvestNight=-1, edenQty=0;
+  float edenLeft=0;
+  void packEden(){
+    if(cookRecipe!=LCHustle::aurora)return;
+    edenQty=cookQty;edenLeft=cookLeft;
+    cookRecipe=-1;cookQty=0;cookTotal=cookLeft=0;
+  }
+  void resumeEden(){
+    if(cookRecipe>=0||edenQty<1||edenQty>DRUG_BATCH_MAX)return;
+    cookRecipe=LCHustle::aurora;cookQty=edenQty;
+    cookTotal=DRUG_COOK_BASE[cookRecipe]+DRUG_COOK_PER[cookRecipe]*cookQty;
+    cookLeft=clampf(edenLeft,0.f,cookTotal);edenQty=0;edenLeft=0;
+  }
   template <class V>
   void each(V &v) {
-    v.row("drug_comp", comp, DRUG_COMP, 0, 99999);
-    v.row("drug_stock", stock, DRUG_PROD, 0, 99999);
+    v.row("drug_comp",comp,5,0,99999);
+    v.row("drug_stock",stock,5,0,99999);
+    v.num("lc.pollen",comp[LCHustle::pollen],0,99999);
+    v.num("lc.aurora",stock[LCHustle::aurora],0,99999);
+    v.num("lc.harvest",harvestNight,-1,1000000);
+    v.num("lc.eden_qty",edenQty,0,DRUG_BATCH_MAX);
+    v.num("lc.eden_left",edenLeft,0,100000);
     v.num("drug_rank", rank, 0, DRUG_RANKS - 1);
     v.num("drug_xp", xp, 0, 9999999);
     v.num("drug_day", day, 0, 999999);
     v.num("drug_market_day", marketDay, -1, 999999);
     v.num("drug_nerve", nerve, 0, 100);
-    v.num("drug_cook_recipe", cookRecipe, -1, DRUG_PROD - 1);
+    v.num("drug_cook_recipe", cookRecipe, -1, 4);
     v.num("drug_cook_qty", cookQty, 0, DRUG_BATCH_MAX);
     v.num("drug_cook_left", cookLeft, 0, 100000);
     v.num("drug_cook_total", cookTotal, 0, 100000);
@@ -115176,6 +116140,7 @@ struct DrugState {
       marketDay = -1;
     else if (marketDay < 0)
       marketDay = day;
+    resumeEden();
   }
 };
 
@@ -115314,7 +116279,7 @@ struct DrugEmpire {
 
   int buyPrice(int c) const {
     int p = DRUG_COMP_PRICE[c];
-    if (marketHere()) p = std::max(1, (int)std::lround(p * .75f));
+    if (c!=LCHustle::pollen&&marketHere()) p = std::max(1, (int)std::lround(p * .75f));
     return p;
   }
   int sellPrice(int p) const {
@@ -115323,7 +116288,7 @@ struct DrugEmpire {
     return (int)std::lround(v);
   }
   int maxBatch(int p) const {
-    if (p < 0 || p >= DRUG_PROD || DRUG_PROD_RANK[p] > st.rank) return 0;
+    if (p < 0 || p >= LCHustle::count() || DRUG_PROD_RANK[p] > st.rank) return 0;
     int m = DRUG_BATCH_MAX;
     for (int c = 0; c < DRUG_COMP; c++)
       if (DRUG_ING[p][c] > 0) m = std::min(m, st.comp[c] / DRUG_ING[p][c]);
@@ -115337,7 +116302,7 @@ struct DrugEmpire {
   }
   bool startCook(int p, int qty) {
     if (st.cookRecipe >= 0) { lastMsg = "The lab is already cooking."; return false; }
-    if (p < 0 || p >= DRUG_PROD) { lastMsg = "No such recipe."; return false; }
+    if (p < 0 || p >= LCHustle::count()) { lastMsg = "No such recipe."; return false; }
     if (DRUG_PROD_RANK[p] > st.rank) { lastMsg = fmt("Locked - reach crime rank %d.", DRUG_PROD_RANK[p]); return false; }
     qty = std::max(1, std::min(DRUG_BATCH_MAX, qty));
     if (qty > maxBatch(p)) { lastMsg = "Not enough components or nerve for that batch."; return false; }
@@ -115365,10 +116330,14 @@ struct DrugEmpire {
       gDash.say("BATCH READY", fmt("%dx %s  -  +%d XP", q, DRUG_PROD_NAME[p], q * DRUG_XP[p]), 0x86e66a, 2.6f);
       addXp(q * DRUG_XP[p]);
       lastMsg = fmt("Batch ready: %dx %s.", q, DRUG_PROD_NAME[p]);
+      st.resumeEden();
     }
   }
   bool buyComp(int c, int n) {
-    if (c < 0 || c >= DRUG_COMP || n <= 0) { lastMsg = "Nothing to buy."; return false; }
+    if (c < 0 || c >= LCHustle::count() || n <= 0) { lastMsg = "Nothing to buy."; return false; }
+    if(c==LCHustle::pollen&&!marketHere()){
+      lastMsg="Harvest at Eden or visit the Night Market in Lowmarket.";return false;
+    }
     const long cost = (long)buyPrice(c) * n;
     if (hero.cash < cost) { lastMsg = fmt("Not enough cash - need $%s.", commas(cost).c_str()); return false; }
     hero.cash -= cost;
@@ -115377,9 +116346,13 @@ struct DrugEmpire {
     lastMsg = fmt("Bought %dx %s  -  $%s.", n, DRUG_COMP_SHORT[c], commas(cost).c_str());
     return true;
   }
+  int canSell(int p) const {
+    return std::max(0,st.stock[p]-int(p==LCHustle::aurora&&LC::mission==16));
+  }
   int sellWalk(int p, int n) {
-    if (p < 0 || p >= DRUG_PROD || n <= 0 || st.stock[p] <= 0) { lastMsg = "No stock to move."; return 0; }
-    n = std::min(n, st.stock[p]);
+    if(p<0||p>=LCHustle::count()||n<=0||st.stock[p]<=0){lastMsg="No stock to move.";return 0;}
+    n=std::min(n,canSell(p));
+    if(n<=0){lastMsg="Final batch reserved for the Night Owl.";return 0;}
     const int each = sellPrice(p);
     const long take = (long)each * n;
     st.stock[p] -= n;
@@ -115424,7 +116397,7 @@ struct DrugEmpire {
     if (freeLocs.empty()) freeLocs = locs;
     int loc = freeLocs[rng.i((int)freeLocs.size())];
     std::vector<int> prod;
-    for (int p = 0; p < DRUG_PROD; p++) {
+    for (int p = 0; p < LCHustle::count(); p++) {
       if (DRUG_PROD_RANK[p] > st.rank) continue;
       bool offered = false;
       for (int d = 0; d < DRUG_DEALS; d++)
@@ -115432,14 +116405,14 @@ struct DrugEmpire {
       if (!offered) prod.push_back(p);
     }
     if (prod.empty())
-      for (int p = 0; p < DRUG_PROD; p++)
+      for (int p = 0; p < LCHustle::count(); p++)
         if (DRUG_PROD_RANK[p] <= st.rank) prod.push_back(p);
     if (prod.empty()) return;
     std::vector<int> stocked;
     for (int p : prod)
-      if (st.stock[p] > 0) stocked.push_back(p);
+      if (canSell(p) > 0) stocked.push_back(p);
     const int pick = (stocked.empty() ? prod : stocked)[rng.i((int)(stocked.empty() ? prod : stocked).size())];
-    int qty = st.stock[pick] > 0 ? 1 + rng.i(std::min(st.stock[pick], 6)) : 2 + rng.i(4);
+    int qty = canSell(pick) > 0 ? 1 + rng.i(std::min(canSell(pick), 6)) : 2 + rng.i(4);
     const float prem = 1.28f + rng.r(0, .32f) + .04f * st.rank;
     const float pay = std::round(DRUG_PROD_VALUE[pick] * qty * prem);
     for (int i = 0; i < DRUG_DEALS; i++) {
@@ -115467,7 +116440,7 @@ struct DrugEmpire {
     const int t = (first.empty() ? all : first)[rng.i((int)(first.empty() ? all : first).size())];
     const int g = gangs.turf[t].owner;
     std::vector<int> unlocked;
-    for (int p = 0; p < DRUG_PROD; p++)
+    for (int p = 0; p < LCHustle::count(); p++)
       if (DRUG_PROD_RANK[p] <= st.rank) unlocked.push_back(p);
     if (unlocked.empty()) unlocked.push_back(0);
     st.raidOn = 1;
@@ -115480,7 +116453,7 @@ struct DrugEmpire {
     st.raidProd = unlocked[rng.i((int)unlocked.size())];
     st.raidProdQty = 1 + rng.i(3);
     for (int c = 0; c < DRUG_COMP; c++) st.raidComp[c] = 0;
-    int c1 = rng.i(DRUG_COMP), c2 = (c1 + 1 + rng.i(DRUG_COMP - 1)) % DRUG_COMP;
+    int nc=LCHustle::count(), c1=rng.i(nc),c2=(c1+1+rng.i(nc-1))%nc;
     st.raidComp[c1] = 2 + rng.i(4);
     st.raidComp[c2] = 2 + rng.i(4);
     refreshLabels();
@@ -115497,6 +116470,7 @@ struct DrugEmpire {
   bool deliverDeal(int i) {
     if (i < 0 || i >= DRUG_DEALS || !st.dealOn[i]) return false;
     const int p = st.dealProd[i], q = st.dealQty[i];
+    if(p==LCHustle::aurora&&LC::mission==16&&canSell(p)<q){lastMsg="One batch reserved for the Night Owl.";return false;}
     if (st.stock[p] < q) { lastMsg = fmt("Short - need %dx %s.", q, DRUG_PROD_NAME[p]); return false; }
     st.stock[p] -= q;
     st.dealOn[i] = 0;
@@ -115727,6 +116701,29 @@ struct DrugEmpire {
   }
 };
 static DrugEmpire drugs;
+namespace LCHustle {
+  // Midnight belongs to the evening that just started. Env::later skips
+  // daylight in Halcyon, a new harvest is due at the next evening.
+  static int night(){return drugs.st.day+int(gEnv.hour>=12.f);}
+  static void reward(){
+    auto &st=drugs.st;
+    st.comp[pollen]=std::min(99999,st.comp[pollen]+3);
+    st.stock[aurora]=std::min(99999,st.stock[aurora]+1);
+    st.harvestNight=night();drugs.dirty=true;
+  }
+  static void supply(){
+    drugs.st.stock[aurora]=std::max(1,drugs.st.stock[aurora]);drugs.dirty=true;
+  }
+  static void serve(){
+    drugs.st.stock[aurora]=std::max(0,drugs.st.stock[aurora]-1);drugs.dirty=true;
+  }
+  static bool harvest(){
+    if(!unlocked()||drugs.st.harvestNight==night()||LC::mission)return false;
+    drugs.st.comp[pollen]=std::min(99999,drugs.st.comp[pollen]+2);
+    drugs.st.harvestNight=night();drugs.dirty=true;
+    return true;
+  }
+}
 
 
 struct Hud {
@@ -116693,8 +117690,9 @@ struct Hud {
     }
     auto &l = gDash.line.front();
     float q = gDash.lineT, a = sat(q * 9) * sat((l.dur - q) * 7);
-    gDash.lineT += dt;
-    if (q >= l.dur) {
+    if (l.ticket) a=sat(q*9)*std::max(VO::active()?1.f:0.f,sat((l.dur-q)*7));
+    else gDash.lineT += dt;
+    if (!l.ticket && q >= l.dur) {
       gDash.line.pop_front();
       gDash.lineT = 0;
       return 0;
@@ -117492,7 +118490,7 @@ struct Chart {
   static int iconOf(int b) {
     static const int k[] = {IC_DOT,    IC_FLAG, IC_PHONE, IC_COP,   IC_CAR,   IC_SPRAY, IC_PISTOL, IC_CROSS,
                             IC_SHIELD, IC_JOB,  IC_RAMP,  IC_CASH,  IC_SKULL, IC_SMILE, IC_BOARD,  IC_SKULL,
-                            IC_CASH,   IC_SKULL, IC_PIN, IC_CHEV, IC_STAR};
+                            IC_CASH,   IC_SKULL, IC_PIN, IC_CHEV, IC_STAR, IC_FLAG};
     return b >= 0 && b < BI_N ? k[b] : (int)IC_DOT;
   }
   static bool pale(unsigned c) {
@@ -117504,6 +118502,13 @@ struct Chart {
       bool r = fmodf(t, .5f) < .25f;
       ink.disc(x, y, sz * .42f, Ink::C(r ? 0xff3b2a : 0x3d7bff, a), sz * .12f, Ink::C(Ink::NIGHT));
       ink.disc(x, y, sz * .8f, Ink::C(r ? 0xff3b2a : 0x3d7bff, .18f * a));
+      return;
+    }
+    if (b.icon==BI_LAST){
+      float u=sz*.78f;auto diamond=[&](float r,unsigned color){ink.poly({{x,y-r},{x+r,y},{x,y+r},{x-r,y}},Ink::C(color,a));};
+      diamond(u*1.14f,0x191426);diamond(u,0xffcf73);diamond(u*.77f,0x191426);
+      ink.poly({{x-u*.33f,y-u*.41f},{x+u*.33f,y-u*.41f},{x,y+.06f*u}},Ink::C(0xffcf73,a));
+      ink.poly({{x-u*.33f,y+u*.41f},{x+u*.33f,y+u*.41f},{x,y-.06f*u}},Ink::C(0xffcf73,a));
       return;
     }
     if (b.icon == BI_DOT) {
@@ -117734,7 +118739,7 @@ struct Chart {
     std::vector<unsigned> lc;
     static const char *what[] = {"",         "Destination", "Phone job", "Police", "Vehicle", "Spray shop", "Weapons", "Hospital", "Police station",
                                  "Side job", "Stunt",       "Money",     "Enemy",  "Friend",  "Skate spot", "Subway, after dark",
-                                 "Deal",   "Stash raid",  "Night market", "Archive Line", "Open door"};
+                                 "Deal",   "Stash raid",  "Night market", "Archive Line", "Open door", "Last Call"};
     auto note = [&](const Blip &b) {
       if (b.icon <= 0 || b.icon >= BI_N) return;
       for (auto &q : leg)
@@ -117901,6 +118906,7 @@ static Chart chart;
 // An in-city stop directory on the pause map. The street itself stays
 // loaded until a destination has passed the same checks as a walkable spawn.
 static const char *localBlock(bool doors=false){
+  if(LC::mission&&(!doors||(!LC::room&&LC::mission!=17&&LC::mission!=19)))return "Finish Last Call first";
   if(hero.dead||hero.busted||under::run.on()||under::goingDown())return "Unavailable right now";
   if(hero.heat>0 || gDash.search)return "Lose the police first";
   if(missions.cur>=0||missions.talking()||places.busy()||!missions.race.gate.empty()||
@@ -117954,8 +118960,8 @@ struct CityTravel {
       if(b.icon==BI_HOSPITAL||b.icon==BI_PRECINCT)add(SHOPS,b.name,b.p,b.col,b.icon);
     }
     for(auto &b:gDash.blips){
-      if(b.icon==BI_JOB||b.icon==BI_MISSION||b.icon==BI_DEAL||b.icon==BI_STUNT)
-        add(PLAY,b.name,b.p,b.col,b.icon,b.icon==BI_MISSION?"Story job":nullptr);
+      if(b.icon==BI_LAST||b.icon==BI_JOB||b.icon==BI_MISSION||b.icon==BI_DEAL||b.icon==BI_STUNT)
+        add(PLAY,b.name,b.p,b.col,b.icon,b.icon==BI_LAST?"Last Call":b.icon==BI_MISSION?"Neighborhood":nullptr);
       if(b.icon==BI_SPRAY||b.icon==BI_GUN||b.icon==BI_MARKET||b.icon==BI_CAR)add(SHOPS,b.name,b.p,b.col,b.icon);
     }
     for(auto &q:gangs.turf)add(CREWS,q.label,q.at,GANG_COL[q.owner],BI_FRIEND);
@@ -118161,6 +119167,9 @@ struct MouseSpeed {
 // ============================================================================
 
 struct SaveData {
+  int lc[21]={},lcAct=1,lcMarkers=0;
+  bool lcStarted=false,lcBroker=false,lcDone=false;
+  int stories() const {int n=0;while(n<21&&lc[n])++n;return n;}
   // Owned by the current world only. The other chapter stays opaque on disk.
   static constexpr int ARSENAL = 8, CARDS = 3;
   static_assert(WP_N <= ARSENAL, "extend the profile for a new weapon");
@@ -118192,6 +119201,7 @@ struct SaveData {
   int gang = -1, gangTurf[GANG_TURF] = {5, 1, 0, 2, 1, 3, 0, 3, 2, 4, 5, 4};  // the crew he rides with and who holds each corner
   DrugState drug;  // the lab, the stash, the buyers, the rank and the Night Market
   int gain = 2, sky = 0, view[2] = {}, volume = 10;
+  int voiceVolume = LCVoice::defaultVolume;
   float mouse = MouseSpeed::USUAL;
   bool flicker = true;  // the options, which outlive a game. flicker: lamps may stutter. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
@@ -118199,6 +119209,12 @@ struct SaveData {
   template <class V>
   void each(V &v) {
     v.set("jobs", jobs, DEF_N);
+    v.num("lc.started",lcStarted,0,1);
+    v.num("lc.act",lcAct,1,3);
+    v.num("lc.markers",lcMarkers,0,63);
+    v.num("lc.done",lcDone,0,1);
+    v.num("lc.broker",lcBroker,0,1);
+    for(int i=0;i<21;i++) {char key[24];snprintf(key,sizeof key,"lc.%02d",i+1);v.num(key,lc[i],0,1);}
     v.num("cash", cash, 0, CASH_LIMIT);
     v.num("seconds", secs, 0, 1e9);
     v.cars("rides", rides);
@@ -118237,6 +119253,7 @@ struct SaveData {
     v.num("pinned", pinned, 0, 1);
     v.row("pin", pin, 2, -9999, 9999);
     v.num("volume", volume, 0, 10);
+    v.num("lc.voice", voiceVolume, 0, 100);
     v.num("flicker", flicker, 0, 1);
     v.num("music", music, 0, 1);
     v.num("shake", shake, 0, 1);
@@ -118458,7 +119475,7 @@ struct Saves {
   static std::string folder() {
 #ifdef _WIN32
     const std::string home = plat::home();
-    return home.empty() ? "" : home + "/GRIDLOCK 02 Halcyon";
+    return home.empty() ? "" : home + "/GRIDLOCK 02 Last Call";
 #else
     const char *h = getenv("HOME");
     if (!h || *h != '/') {
@@ -118467,10 +119484,10 @@ struct Saves {
     }
 #ifdef __linux__
     const char *x = getenv("XDG_DATA_HOME");
-    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Halcyon";
-    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Halcyon" : "";
+    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Last Call";
+    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Last Call" : "";
 #else
-    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Halcyon" : "";
+    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Last Call" : "";
 #endif
 #endif
   }
@@ -118484,6 +119501,7 @@ struct Saves {
   // Version 1 key/value rows. Archive-specific legacy keys remain unprefixed.
   // Never deserialize a foreign coordinate, car id, contact or mesh breach here.
   static bool localKey(const std::string &key) {
+    if(!key.compare(0,3,"lc."))return true;
     static const char *const local[] = {
       "jobs","rides","ride","murray","vesper_gone","murray_rang","tapes","jumps",
       "races","spots","lap","wanted","hour","skated","ruin","pinned","pin","weather",
@@ -118518,6 +119536,7 @@ struct Saves {
     return raw.empty() || !parse(raw,d) || d.city == 1;
   }
   static std::string text(SaveData d) {
+    d.drug.packEden();
     SaveOut o;
     o.s = fmt("GRIDLOCK 02 SAVE %d\n# Written by the game while it runs. Lines it does not know are skipped; without this file it starts from the beginning.\n",
               VERSION);
@@ -118683,6 +119702,7 @@ struct Saves {
     }
     // quit() still flushes IFONE, but cannot write the origin over this ticket.
     off = transitReboot = true;
+    LCVoice::stop();
     transitFade = 0;
     return true;
   }
@@ -118728,7 +119748,7 @@ struct Saves {
 
   // Hands a new text to the pen unless nothing has changed; false while the pen is still busy. Time that passes is no change.
   bool put(bool loud_) {
-    if (busy) return false;
+    if (busy||LC::mission) return false;
     const SaveData d = take();
     SaveData i = d;
     i.secs = 0;
@@ -118782,7 +119802,7 @@ struct Saves {
     if (pen.joinable()) pen.join();
     if (result.exchange(0) == 2) last.clear();
     SaveData d = held;
-    if (on && (ours || take().secs > 60)) d = take();
+    if (on && !LC::mission && (ours || take().secs > 60)) d = take();
     keep(d);
     const std::string s = text(d);
     if (s != last && write(dir, "save.txt", s)) last = s;
@@ -118821,6 +119841,7 @@ static const char *transitRestriction(bool job, bool race, bool hunt, bool pursu
   return foot ? nullptr : "Approach on foot. Vehicles stay in this city.";
 }
 static const char *transitBlock() {
+  if(LC::mission)return "Finish Last Call first.";
   return transitRestriction(missions.cur >= 0 || missions.talking() || places.busy() ||
     (drugs.st.raidOn && drugs.st.raidStage != 0),
     !missions.race.gate.empty(),
@@ -119066,55 +120087,60 @@ struct Front {
       case 0:
         volume = std::max(0, std::min(10, volume + d));
         break;
-      case 1:
-        snd.music = !snd.music;
+      case O_VOICE:
+        LCVoice::volume(LCVoice::volume() + 5 * d);
         break;
       case 2:
-        shake = !shake;
+        snd.music = !snd.music;
         break;
       case 3:
-        flicker = !flicker;
+        shake = !shake;
         break;
       case 4:
-        invert = !invert;
+        flicker = !flicker;
         break;
       case 5:
+        invert = !invert;
+        break;
+      case 6:
         for (int k = abs(d); k > 0; k--) speed = MouseSpeed::step(speed, d > 0 ? 1 : -1);
         break;
-      case 6: {
+      case 7: {
         float &h = title ? startHour : gEnv.hour;
         h = H[(dayPart(h) + d + 7) % 7];
       } break;
-      case 7:
+      case 8:
         sky = (sky + d + 4) % 4;
         break;
-      case 8:
+      case 9:
         R.quality = (R.quality + d + 3) % 3;
         break;
-      case 9:
+      case 10:
         R.streaks = !R.streaks;
         break;
-      case 10:
+      case 11:
         R.film = !R.film;
         break;
-      case 11:
+      case 12:
         R.allowHDR = !R.allowHDR;
         break;
     }
   }
 #if defined(_WIN32) || (defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR))
-  static const int OPT_N = 12;
+  static const int OPT_N = 13;
 #else
-  static const int OPT_N = 11;
+  static const int OPT_N = 12;
 #endif
-  static constexpr float OPT_H = OPT_N == 12 ? 31 : 34;
-  enum { O_VOLUME = 0, O_MOUSE = 5 };  // the two that are sliders
-  static bool slides(int i) { return i == O_VOLUME || i == O_MOUSE; }
-  float share(int i) const { return i == O_VOLUME ? volume * .1f : MouseSpeed::place(speed); }
+  static constexpr float OPT_H = OPT_N == 13 ? 29 : 31;
+  enum { O_VOLUME = 0, O_VOICE = 1, O_MOUSE = 6 };
+  static bool slides(int i) { return i == O_VOLUME || i == O_VOICE || i == O_MOUSE; }
+  float share(int i) const { return i == O_VOLUME ? volume * .1f : i == O_VOICE ? LCVoice::volume() * .01f : MouseSpeed::place(speed); }
   void slide(int i, float u) {
     const float was = share(i);
     if (i == O_VOLUME)
       volume = (int)roundf(sat(u) * 10);
+    else if (i == O_VOICE)
+      LCVoice::volume((int)roundf(sat(u) * 100));
     else
       speed = MouseSpeed::at(sat(u));
     if (share(i) != was) ratchet(1.3f + .6f * share(i));
@@ -119134,16 +120160,17 @@ struct Front {
   std::string optValue(int i) const {
     static const char *D[] = {"8 PM", "9 PM", "10 PM", "11 PM", "MIDNIGHT", "2 AM", "4 AM"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"};
     return i == 0   ? volume ? fmt("%d%%", volume * 10) : "SILENT"
-           : i == 1 ? snd.music ? "ON" : "OFF"
-           : i == 2 ? shake ? "ON" : "OFF"
-           : i == 3 ? flicker ? "ON" : "OFF"
-           : i == 4 ? invert ? "ON" : "OFF"
-           : i == 5 ? fmt("%.2f", speed)
-           : i == 6 ? D[dayPart(title ? startHour : gEnv.hour)]
-           : i == 7 ? S[sky]
-           : i == 8 ? R.quality == Renderer::NATIVE ? "NATIVE" : R.quality == Renderer::PERFORMANCE ? "PERFORMANCE" : "ADAPTIVE"
-           : i == 9 ? R.streaks ? "ON" : "OFF"
-           : i == 10 ? R.film ? "ON" : "OFF"
+           : i == O_VOICE ? LCVoice::volume() ? fmt("%d%%", LCVoice::volume()) : "SILENT"
+           : i == 2 ? snd.music ? "ON" : "OFF"
+           : i == 3 ? shake ? "ON" : "OFF"
+           : i == 4 ? flicker ? "ON" : "OFF"
+           : i == 5 ? invert ? "ON" : "OFF"
+           : i == 6 ? fmt("%.2f", speed)
+           : i == 7 ? D[dayPart(title ? startHour : gEnv.hour)]
+           : i == 8 ? S[sky]
+           : i == 9 ? R.quality == Renderer::NATIVE ? "NATIVE" : R.quality == Renderer::PERFORMANCE ? "PERFORMANCE" : "ADAPTIVE"
+           : i == 10 ? R.streaks ? "ON" : "OFF"
+           : i == 11 ? R.film ? "ON" : "OFF"
                     : !R.allowHDR ? "OFF" : R.outputMode == 2 ? "AUTO / HDR10" : R.outputMode == 1 ? "AUTO / scRGB" : "AUTO / SDR";
   }
 
@@ -119157,20 +120184,24 @@ struct Front {
   std::vector<std::pair<const char *, int>> items() const {
     if (!title && under::run.on())
       return {{"RESUME", 0}, {"CONTROLS", 2}, {"OPTIONS", 4}, {asked && sel == 3 ? "SURE? STAIRS IT IS" : "WALK OFF THE JOB", 8}, {!asked || sel != 4 ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
+    if (!title && LC::mission)
+      return {{"RESUME",0},{"MAP",1},{"GANGS",9},{"HUSTLE",10},{"CONTROLS",2},{"STATS",3},{"OPTIONS",4},{asked&&sel==7?"CONFIRM EXIT":"LEAVE JOB",11},{asked&&sel==8?"QUIT GAME?":"QUIT",5}};
     if (!title)
       return {{"RESUME", 0}, {"MAP", 1},     {"GANGS", 9},   {"HUSTLE", 10}, {"CONTROLS", 2},
               {"STATS", 3},  {"OPTIONS", 4}, {!asked ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
-    if (saves.held.begun()) return {{"CONTINUE", 6}, {asked ? "START OVER?" : "NEW GAME", 7}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
-    return {{"PLAY", 0}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
+    if (saves.held.begun()) return {{"LOAD GAME", 6}, {asked ? "START OVER?" : "NEW GAME", 7}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
+    return {{"NEW GAME", 0}, {"LOAD GAME", 6}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
   }
   // The small print under an entry of the column.
   std::string note(int id) const {
     if (page != HOME) return "";
-    if (id == 6) return Saves::line(saves.held);
+    if (id == 6) return saves.held.begun()?fmt("%02d / 21    %s    /    $%s",saves.held.stories(),saves.held.lcBroker?"BROKER OF THE NIGHT":LC::ep[std::min(21,saves.held.stories()+1)].name,commas(saves.held.cash).c_str()):"No Last Call save yet."; 
     if (!asked) return "";
     if (id == 7) return "The new game takes the place of the saved one.";
     if (under::run.on() && id != items()[std::min(sel, 4)].second) return "";
     if (id == 8) return under::walkOffNote();
+    if (id==11&&sel==7) return "Return to the host to try again.";
+    if (id==5&&LC::mission) return sel==8?"Resume from your last free roam save.":"";
     if (id == 5 && !title && under::run.on()) {
       const long cost = under::bank() - under::takeaway();
       static std::string s;
@@ -119203,6 +120234,7 @@ struct Front {
     if (p == KEYS) tab = title ? GU_FOOT : under::run.on() ? GU_UNDER : hud.guide(hero.mode, hero.veh) % GU_N;
   }
   void openPause() {
+    LCVoice::menuPause.store(true);
     title = false;
     direct = false;
     sel = 0;
@@ -119302,10 +120334,14 @@ struct Front {
           case 9:
             go(GANG);
             break;
+          case 11:
+            if(asked){ LC::abandon();asked=false;act=RESUME; }else asked=true;
+            break;
           case 10:
             go(HUSTLE);
             break;
           case 6:
+            if(!saves.held.begun())break;
             saves.resume();
             act = RESUME;
             break;
@@ -119615,8 +120651,7 @@ struct Front {
   }
   // ---- the HUSTLE board: lab, supply, sales, raids, and the Night Market ----
   int hustleRows() const {
-    static const int R[HT_N] = {DRUG_PROD, DRUG_COMP, DRUG_PROD, 0, 0, 0};
-    return R[hustleTab];
+    return hustleTab==HT_LAB||hustleTab==HT_SUPPLY||hustleTab==HT_SELL ? LCHustle::count() : 0;
   }
   void hustleTabTo(int t) {
     hustleTab = (t % HT_N + HT_N) % HT_N;
@@ -119629,7 +120664,7 @@ struct Front {
   int hustleQtyMax() const {
     if (hustleTab == HT_LAB) return DRUG_BATCH_MAX;
     if (hustleTab == HT_SUPPLY) return 10;
-    if (hustleTab == HT_SELL) return std::max(1, drugs.st.stock[std::max(0, std::min(DRUG_PROD - 1, hustleSel))]);
+    if (hustleTab == HT_SELL) return std::max(1, drugs.canSell(std::max(0,std::min(DRUG_PROD-1,hustleSel))));
     return 1;
   }
   void hustleNoteSet(const std::string &s, float t = 2.8f) {
@@ -119643,9 +120678,11 @@ struct Front {
           return fmt("LAB BUSY  %dx %s  -  %s", drugs.st.cookQty, DRUG_PROD_NAME[drugs.st.cookRecipe], drugs.timeText(drugs.st.cookLeft).c_str());
         return "Set the batch with the stepper. The lab keeps cooking while you are out.";
       case HT_SUPPLY:
+        if(hustleSel==LCHustle::pollen)return "Harvest two at Eden once a night, or buy at the Night Market in Lowmarket.";
         return "A beeper number and a kid on a bike. Components hit your stash, no questions.";
       case HT_SELL: {
         const int r = std::max(0, std::min(DRUG_PROD - 1, hustleSel));
+        if(r==LCHustle::aurora&&LC::mission==16)return "One batch is reserved for the Night Owl.";
         return fmt("%s - stock %d - $%d each. Buyer pins pay better than walk-ups.", DRUG_PROD_NAME[r], drugs.st.stock[r], drugs.sellPrice(r));
       }
       case HT_RAID:
@@ -119685,7 +120722,7 @@ struct Front {
       if (a == 0 || a == 1 || a == 4) tick_();
       hustleQty = std::max(1, std::min(10, hustleQty));
     } else if (hustleTab == HT_SELL) {
-      const int stk = std::max(0, drugs.st.stock[sel]);
+      const int stk = drugs.canSell(sel);
       if (a == 0) hustleQty = std::max(1, hustleQty - 1);
       else if (a == 1) hustleQty = std::min(std::max(1, stk), hustleQty + 1);
       else if (a == 4) hustleQty = std::max(1, stk);
@@ -119737,7 +120774,7 @@ struct Front {
   }
   void drawHustle(float x, float y, float w, float h) {
     static const char *TN[HT_N] = {"LAB", "SUPPLY", "SELL", "RAID", "MARKET", "GUIDE"};
-    static const unsigned PC[DRUG_PROD] = {0xffdd39, 0xff4d9d, 0xe9fbff, 0xaa85ff, 0x58ffbc};
+    static const unsigned PC[DRUG_PROD] = {0xffdd39, 0xff4d9d, 0xe9fbff, 0xaa85ff, 0x58ffbc, 0xffc267};
     const float ay = y + h - 78;
     if (hustleTab < 0 || hustleTab >= HT_N) hustleTab = 0;
     const int rows = hustleRows();
@@ -119747,7 +120784,7 @@ struct Front {
     else if (hustleTab == HT_SUPPLY)
       hustleQty = std::max(1, std::min(10, hustleQty));
     else if (hustleTab == HT_SELL)
-      hustleQty = std::max(1, std::min(std::max(1, drugs.st.stock[hustleSel]), hustleQty));
+      hustleQty = std::max(1, std::min(std::max(1, drugs.canSell(hustleSel)), hustleQty));
 
     // tabs
     for (int i = 0; i < HT_N; i++) {
@@ -119770,11 +120807,28 @@ struct Front {
     ink.text(FN_TAPE, 11.5f, nx + 130, y + 84, C(Ink::PAPER, .86f), fmt("%d", (int)std::lround(drugs.st.nerve)), 1);
     Hud::segments(nx, y + 91, 130, 8, drugs.st.nerve / DRUG_NERVE_MAX, 8, C(Ink::STOP), C(0x283259));
 
+    const bool six=LCHustle::unlocked();
     auto row = [&](float rx, float ry, float rw, bool on, const std::string &nm, const std::string &rt, unsigned col, int id) {
-      if (on) ink.box(rx - 8, ry - 21, rw + 16, 38, 7, C(col, .22f));
+      if (on) ink.box(rx - 8, ry-(six?16:21), rw+16, six?32.f:38.f, 7, C(col, .22f));
       float u=rx+10;
       ink.box(rx-8,ry-9,3,18,0,C(col));
-      if(hustleTab==HT_SUPPLY){
+      if(id==LCHustle::aurora){
+        if(hustleTab==HT_SUPPLY){
+          for(int k=0;k<6;k++){
+            float a=k*TAU/6;
+            ink.disc(u+6.6f*cosf(a),ry+6.6f*sinf(a),3.12f,C(0x5cddff));
+          }
+          ink.disc(u,ry,3.8f,C(col));
+        }else{
+          for(int k=0;k<7;k++){
+            float a=PI*k/6;
+            ink.disc(u+9*cosf(a),ry-9*sinf(a),1.31f,C(col));
+          }
+          ink.disc(u,ry,5.6f,C(col));
+          ink.box(u-10,ry+1,20,1.9f,0,C(Ink::NIGHT));
+          ink.box(u-7,ry+6,14,1.8f,0,C(col));
+        }
+      }else if(hustleTab==HT_SUPPLY){
         ink.box(u-6,ry-8,12,17,2,C(col,.28f));
         ink.box(u-4,ry-11,8,3,0,C(col));
         ink.box(u-5,ry+4-id,10,4+id,0,C(col));
@@ -119796,7 +120850,7 @@ struct Front {
       ink.fit(FN_STEN,20,rx+33,ry,on?C(Ink::CAB):C(Ink::PAPER),nm,rw-134);
 
       ink.text(FN_TAPE, 13, rx + rw - 6, ry, C(Ink::PAPER, .86f), rt, 1);
-      spots.push_back({rx - 8, ry - 21, rw + 16, 38, 500 + id});
+      spots.push_back({rx - 8, ry-(six?16:21), rw+16, six?32.f:38.f, 500 + id});
     };
     auto btn = [&](float bx, float by, float bw, float bh, const std::string &label, int id, bool on, float fs = 20) {
       ink.box(bx, by, bw, bh, 8, on ? C(Ink::CAB) : C(0x38383a));
@@ -119809,9 +120863,9 @@ struct Front {
       const int r = hustleSel;
       ink.text(FN_CAPS, 11.5f, x + 28, y + 130, C(Ink::PAPER, .60f), "RECIPES");
       ink.text(FN_CAPS, 11.5f, dx, y + 130, C(Ink::PAPER, .60f), "BATCH");
-      for (int i = 0; i < DRUG_PROD; i++) {
+      for (int i = 0; i < LCHustle::count(); i++) {
         const bool locked = DRUG_PROD_RANK[i] > drugs.st.rank;
-        row(x + 24, y + 164 + i * 42, 370, i == r, DRUG_PROD_NAME[i], locked ? "LOCKED" : fmt("x%d", drugs.st.stock[i]), PC[i], i);
+        row(x + 24, y + 164 + i * (six?35:42), 370, i == r, DRUG_PROD_NAME[i], locked ? "LOCKED" : fmt("x%d", drugs.st.stock[i]), PC[i], i);
       }
       const bool locked = DRUG_PROD_RANK[r] > drugs.st.rank;
       ink.text(FN_STEN, 26, dx, y + 138, C(PC[r]), DRUG_PROD_NAME[r]);
@@ -119842,16 +120896,17 @@ struct Front {
     } else if (hustleTab == HT_SUPPLY) {
       ink.text(FN_CAPS, 11.5f, x + 28, y + 130, C(Ink::PAPER, .60f), "BURNER SUPPLY");
       ink.text(FN_TAPE, 12.5f, x + w - 28, y + 130, C(drugs.marketHere() ? 0x8ee66a : 0x23f6ff), drugs.marketHere() ? "NIGHT MARKET RATES" : "DELIVERED TO STASH", 1);
-      for (int i = 0; i < DRUG_COMP; i++)
-        row(x + 24, y + 164 + i * 42, w - 56, i == hustleSel, DRUG_COMP_NAME[i], fmt("OWN %d   $%d", drugs.st.comp[i], drugs.buyPrice(i)), 0x8ee66a, i);
+      for (int i = 0; i < LCHustle::count(); i++)
+        row(x + 24, y + 164 + i * (six?35:42), w - 56, i == hustleSel, DRUG_COMP_NAME[i], fmt("OWN %d   $%d%s",drugs.st.comp[i],drugs.buyPrice(i),i==LCHustle::pollen&&!drugs.marketHere()?"    MARKET ONLY":""),
+            i==LCHustle::pollen?PC[5]:0x8ee66a,i);
       const int c = hustleSel;
       auto dl = ink.wrap(FN_BODY, 15.5f, DRUG_COMP_DESC[c], w - 56);
       for (size_t i = 0; i < dl.size() && i < 2; i++) ink.fit(FN_BODY, 15.5f, x + 28, y + 376 + i * 19, C(Ink::PAPER, .82f), dl[i], w - 56);
     } else if (hustleTab == HT_SELL) {
       ink.text(FN_CAPS, 11.5f, x + 28, y + 130, C(Ink::PAPER, .60f), "STOCK TO MOVE");
       ink.text(FN_CAPS, 11.5f, dx, y + 130, C(Ink::PAPER, .60f), "BUYER PINS");
-      for (int i = 0; i < DRUG_PROD; i++)
-        row(x + 24, y + 164 + i * 42, 370, i == hustleSel, DRUG_PROD_NAME[i], fmt("x%d  $%s", drugs.st.stock[i], commas(drugs.sellPrice(i)).c_str()), PC[i], i);
+      for (int i = 0; i < LCHustle::count(); i++)
+        row(x + 24, y + 164 + i * (six?35:42), 370, i == hustleSel, DRUG_PROD_NAME[i], fmt("x%d  $%s", drugs.st.stock[i], commas(drugs.sellPrice(i)).c_str()), PC[i], i);
       int np = 0;
       for (int i = 0; i < DRUG_DEALS; i++) {
         if (!drugs.st.dealOn[i]) continue;
@@ -119902,7 +120957,7 @@ struct Front {
       ink.text(FN_STEN, 20, x + 28, y + 206, C(Ink::PAPER), DRUG_MARKET_NAME);
       ink.fit(FN_TAPE, 13, x + 28, y + 228, C(Ink::PAPER, .72f), DRUG_MARKET_ADDR, w - 80);
       auto dl = ink.wrap(FN_BODY, 16,
-                         op ? (here ? "You are at the market. Components are 25% off and product sells for 35% over street right now. Use SUPPLY and SELL."
+                         op ? (here ? six?"Pollen costs $18 here. Standard supplies are 25% off and buyers pay 35% over street. Use SUPPLY and SELL.":"You are at the market. Components are 25% off and product sells for 35% over street right now. Use SUPPLY and SELL."
                                     : "The market is open in Lowmarket. Follow the map pin to the Curve and press E to trade.")
                             : "Every third night, when the city stops watching, the Curve in Lowmarket opens for business: raw chemistry at a quarter off, and buyers who pay over the odds.",
                          w - 80);
@@ -119927,22 +120982,24 @@ struct Front {
       ink.fit(FN_TAPE, 12.5f, x + w - 28, y + 130, C(Ink::PAPER, .62f), fmt("PAGE %d / 2", hustleGuidePage + 1), 90, 1);
       if (hustleGuidePage == 0) {
         float ly = y + 158;
-        sect(lx, ly, "SUPPLY", "Buy ION $12, FLUX $6, TAR $14, LUX $10 and GEL $5 from the burner on the SUPPLY tab. Beeper delivery to your stash; at the Night Market in Lowmarket everything is 25% off.");
+        if(six)sect(lx,ly,"SUPPLY","Buy basic supplies from the burner. Gather two Pollen at Eden once a night, or buy Pollen for $18 at the Night Market.");
+        else sect(lx, ly, "SUPPLY", "Buy ION $12, FLUX $6, TAR $14, LUX $10 and GEL $5 from the burner on the SUPPLY tab. Beeper delivery to your stash; at the Night Market in Lowmarket everything is 25% off.");
         sect(lx, ly, "STASH RAIDS", "On the RAID tab, scout a rival corner. Drive to the red pin, press E, clear the guards and press E again to grab the stash: cash, product and free mats.");
         sect(lx, ly, "SELL", "Walk-ups and green buyer pins turn product into cash for more mats. Buyer pins pay more than walk-ups.");
         ink.text(FN_CAPS, 11.5f, rx, y + 132, C(Ink::CAB), "THE MENU");
         float ry = y + 160;
-        for (int i = 0; i < DRUG_PROD; i++) {
+        for (int i = 0; i < LCHustle::count(); i++) {
           ink.text(FN_STEN, 17, rx, ry, C(PC[i]), DRUG_PROD_NAME[i]);
           std::string need;
           for (int c = 0; c < DRUG_COMP; c++)
             if (DRUG_ING[i][c] > 0) need += fmt("%s%d %s", need.empty() ? "" : " + ", DRUG_ING[i][c], DRUG_COMP_SHORT[c]);
           ink.fit(FN_TAPE, 12.5f, rx + 96, ry, C(Ink::PAPER, .86f), need, colw - 152);
-          ink.text(FN_TAPE, 12.5f, rx + colw, ry, C(Ink::PAPER, .64f), fmt("R%d", DRUG_PROD_RANK[i]), 1);
-          ry += 24;
+          ink.text(FN_TAPE, 12.5f, rx + colw, ry, C(Ink::PAPER, .64f), i==LCHustle::aurora?"MOTH":fmt("R%d", DRUG_PROD_RANK[i]), 1);
+          ry += six?21:24;
         }
         ry += 6;
-        sect(rx, ry, "NERVE", "Cooking and raids burn nerve. It creeps back on its own; a stash raid costs 8, a batch 1-3 per unit.");
+        if(six)sect(rx,ry,"NERVE","Nerve recovers over time. A stash raid costs 8, recipes use 1 to 4 per unit.");
+        else sect(rx, ry, "NERVE", "Cooking and raids burn nerve. It creeps back on its own; a stash raid costs 8, a batch 1-3 per unit.");
         ink.fit(FN_TAPE, 12.5f, rx, y + 380, C(Ink::PAPER, .64f), "UP TO 10 UNITS A BATCH - ONE BATCH AT A TIME", colw);
       } else {
         float ly = y + 158;
@@ -119972,9 +121029,11 @@ struct Front {
     } else if (hustleTab == HT_SUPPLY) {
       pLabel = fmt("BUY x%d  -  $%s", hustleQty, commas((long)drugs.buyPrice(hustleSel) * hustleQty).c_str());
       pOn = hero.cash >= (long)drugs.buyPrice(hustleSel) * hustleQty;
+      if(hustleSel==LCHustle::pollen&&!drugs.marketHere()){pLabel="MARKET ONLY";pOn=false;}
     } else if (hustleTab == HT_SELL) {
       pLabel = fmt("SELL x%d", hustleQty);
-      pOn = drugs.st.stock[hustleSel] > 0;
+      pOn = drugs.canSell(hustleSel)>0;
+      if(!pOn&&drugs.st.stock[hustleSel])pLabel="RESERVED";
     } else if (hustleTab == HT_RAID) {
       pLabel = drugs.st.raidOn ? (drugs.st.raidStage == 0 ? "STASH MARKED" : drugs.st.raidStage == 1 ? "FIGHT IN PROGRESS" : "STASH CLEAR") : "SCOUT A STASH";
       pOn = !drugs.st.raidOn;
@@ -120035,10 +121094,12 @@ struct Front {
     if (title) {
       float z = std::min(142.f, W_ * .105f);
       if (page == HOME) {
-        logo(66, 152, z, t * .8f);
+        logo(66, 135, z*.94f, t * .8f);
         Hud::Fx f = Hud::ol(2);
         f.track = .06f;
-        ink.text(FN_CAPS, 19, 70, 152 + z * .60f + 42, C(Ink::CAB, smooth(.9f, 1.3f, t)), "H A L C Y O N     /     T I D A L    B A Y     +     2 0 8 7", -1, f);
+        Ink::Dim reveal(ink,smooth(.5f,1.3f,t));
+        ink.text(FN_STEN,52,68,263,C(0xffce65),"LAST CALL",-1,Hud::ol(3));
+        ink.text(FN_CAPS,16,72,304,C(0xffefcd),"H A L C Y O N     /     2 0 8 7",-1,f);
       } else
         logo(66, 104, z * .72f, 9);
       column(74, page == HOME ? 356 : 300, 1);
@@ -120071,7 +121132,12 @@ struct Front {
     }
 #endif
     if (page == STATS) stats(bx, by, bw);
-    if (page == GANG) drawGangs(bx, by, bw);
+    if (page == GANG) {
+      drawGangs(bx,by,bw);
+      float x=bx+bw-218;
+      ink.text(FN_CAPS,14,x,by-25,C(0xffda83),"MARKERS");
+      for(int g=0;g<6;g++)ink.box(x+77+g*23,by-31,18,11,3,C((LC::markers&(1<<g))?GANG_VEH_COL[g][0]:0x414655));
+    }
     if (page == HUSTLE) drawHustle(bx, by, bw, bh);
     const float ex = bx + bw - 96;
     ink.text(FN_BODY, 15, ex + 40, by + 24, C(Ink::PAPER, .8f), "Back");
@@ -120110,8 +121176,8 @@ struct Front {
     Hud::list(tab, x + 26, y + 84, w - 50, h - 92, z);
   }
   void options(float x, float y, float w) {
-    static const char *N[] = {"Volume", "Music", "Camera shake", "Flickering lamps", "Invert look", "Mouse speed", "Night hour", "Weather", "Graphics", "Motion blur", "Glow and film grain", "HDR output"};
-    static const int I[] = {IC_HORN, IC_RADIO, IC_TAPE, IC_FLAME, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_STAR, IC_ARROW, IC_TAPE, IC_MOON};
+    static const char *N[] = {"Master volume", "Voice volume", "Music", "Camera shake", "Flickering lamps", "Invert look", "Mouse speed", "Night hour", "Weather", "Graphics", "Motion blur", "Glow and film grain", "HDR output"};
+    static const int I[] = {IC_HORN, IC_PHONE, IC_RADIO, IC_TAPE, IC_FLAME, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_STAR, IC_ARROW, IC_TAPE, IC_MOON};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     const float vw = 236, vx = x + w - vw - 30;
@@ -120391,6 +121457,7 @@ void Saves::keep(SaveData &d) const {
   d.music = snd.music;
   d.shake = front.shake;
   d.volume = front.volume;
+  d.voiceVolume = LCVoice::volume();
   d.flicker = front.flicker;
   d.invert = front.invert;
   d.gain = front.gain;
@@ -120409,6 +121476,7 @@ void Saves::options() const {
   snd.music = d.music;
   front.shake = d.shake;
   front.volume = d.volume;
+  LCVoice::volume(d.voiceVolume);
   front.flicker = d.flicker;
   front.invert = d.invert;
   front.gain = d.gain;
@@ -120425,6 +121493,7 @@ void Saves::options() const {
   hud.seeded = false;
 }
 void Saves::anew() {
+  LC::restore(0,false);
   resetDamage({});
   front.startHour = 21.3f;
   gangs.reset(-1, GANG_TURF_INIT);
@@ -120455,6 +121524,9 @@ SaveData Saves::take() const {
   const Missions &M = missions;
   const Tally &q = front.tally;
   d.jobs = M.done;
+  d.lcStarted=LC::started;d.lcAct=std::min(3,1+LC::progress/7);
+  d.lcDone=d.lcBroker=LC::broker;d.lcMarkers=LC::markers;
+  for(int i=0;i<LC::progress;i++)d.lc[i]=1;
   d.cash = std::min(CASH_LIMIT, under::takeaway());  // what he has earned below and not yet carried upstairs is his too when he stops for the day
   d.weapon = hero.weapon;
   d.armor = hero.armor;
@@ -120542,6 +121614,7 @@ SaveData Saves::take() const {
   return d;
 }
 void Saves::apply(const SaveData &d) {
+  LC::restore(d.stories(),d.lcStarted);
   Missions &M = missions;
   if (hero.mode == PM_ENTER) player.stopEnter();
   if (hero.veh >= 0) {
@@ -122145,21 +123218,83 @@ void ribbon3(num cx, num cy, num s, num t, const Item &it, bool any, num a = 1) 
     }
   depthMode(false, false);
 }
+// Last Call / IFONE. A home widget and two native touch panels.
+static Str lcToast;
+static num lcUntil=0;
+static void lcNotice(Str s){lcToast=s;lcUntil=S.t+2.6;blip(BL_OPEN);}
+static void lcWidget(num x,num y){
+  const auto &e=LC::ep[LC::progress>=21?21:LC::progress+1];
+  grad(x,y,418,156,25,0x211c31,0x0d1122,1);
+  rr(x+18,y+21,4,50,2,0xffcf6e);
+  txt("THE LAST CALL",x+36,y+31,18,14,0xffd485);
+  txt(timeText(),x+394,y+31,17,11,PAPER,1);
+  txt(LC::broker?"BROKER OF THE NIGHT":e.name,x+36,y+64,21,13,PAPER);
+  txt(LC::broker?"COMPLETE":LC::mission?"ON THE JOB":e.where,x+36,y+96,16,10,MUTE);
+  txt(fmt("%02d / 21",LC::progress),x+394,y+96,16,11,0xffd485,1);
+  for(int j=0;j<21;j++)rr(x+25+17.6*j,y+124,14,5,2,j<LC::progress?0xffbe55:0x45495c);
+  if(tap(x,y,418,156)){LC::page=1;blip(BL_OPEN);}
+}
+static void lcPhone(){
+  const int gold=0xffd582,quiet=0xa7b1c8,night=0x090f20;
+  const int n=LC::progress>=21?21:LC::progress+1;
+  const auto &e=LC::ep[n];
+  grad(0,0,720,840,0,0x1d1b32,night,1);
+  txt("IFONE   /   DISPATCH",40,73,18,13,quiet);
+  txt("CLOSE   X",675,73,16,13,PAPER,1);
+  if(tap(535,40,154,60)){LC::page=0;return;}
+  for(int i=1;i<=2;i++){
+    int x=i==1?38:365;bool on=i==LC::page;
+    rr(x,110,316,52,10,on?gold:0x282e44);
+    txt(i==1?"THE LAST CALL":"NEIGHBORHOOD",x+158,136,18,14,on?night:PAPER,0);
+    if(tap(x,110,316,52))LC::page=i;
+  }
+  if(LC::page==2){
+    for(int i=0;i<DEF_N;i++){
+      const auto &job=DEF[i]; int y=201+45*i;bool paid=(missions.done>>i)&1,avail=missions.open(i)&&!paid;
+      rr(39,y-16,642,38,7,avail?0x29344a:0x171f32);
+      txt(fmt("%02d",i+1),54,y+3,15,12,quiet);
+      txt(job.name,98,y+3,17,12,paid?quiet:PAPER);
+      txt(paid?"PAID":avail?"SET PIN":"LOCKED",664,y+3,14,13,avail?gold:quiet,1);
+      if(avail&&tap(39,y-16,642,38)){gDash.pin=job.at;gDash.pinOn=true;lcNotice("Neighborhood route pinned");}
+    }
+  }else{
+    txt(LC::broker?"COMPLETE":fmt("ACT %d    /    %02d OF 21",1+(n-1)/7,n),41,203,17,13,gold);
+    txt(LC::broker?"HOUSE ACCOUNT":"$"+commas(e.pay),676,203,19,12,gold,1);
+    txt(LC::broker?"BROKER OF THE NIGHT":e.name,40,248,32,14,PAPER);
+    txt(Str(e.giver)+"    /    "+e.where,41,287,18,11,quiet);
+    Str note=LC::broker?"You own the night. Call in any marker and the crew will answer.":LC::mission?LC::objective:
+       n==1?"You still drive? Ironworks, Rustline. Don't make me send a map.":e.open.empty()?"Meet your contact.":e.open.front().text;
+    para(note,42,330,19,10.5,PAPER,618,25);
+    if(!LC::broker){
+      rr(40,404,640,48,9,LC::mission?0x22423d:gold);
+      txt(LC::mission?"LIVE ROUTE    /    ON THE JOB":"SET ROUTE    /    MEET "+Str(e.giver),360,428,17,14,LC::mission?PAPER:night,0);
+      if(!LC::mission&&tap(40,404,640,48)){LC::pinOffer();lcNotice("Route pinned on city map");}
+    }
+    int cd=LC::secondsLeft();
+    txt("CREW MARKERS",40,490,17,13,gold);
+    txt(cd?fmt("COOLING   %d s",cd):"TAP TO CALL",675,490,15,12,quiet,1);
+    for(int i=0;i<6;i++){
+      bool yes=(LC::markers>>i)&1; int x=40+216*(i%3),y=516+64*(i/3);
+      rr(x,y,205,54,10,yes?0x2a324a:0x1d2434);
+      disc(x+23,y+27,8,yes?GANG_VEH_COL[i][0]:0x535a69);
+      txt(GANG_NAME[i],x+43,y+27,16,12,yes?PAPER:quiet);
+      if(tap(x,y,205,54))lcNotice(!yes?"Marker not earned":cd?"Wait for the crew to check in":LC::call(i)?"Backup dispatched":"Crew unavailable here");
+    }
+    txt("NIGHT DESK",40,675,15,13,gold);
+    para(LC::broker?"Exchange has new owner. Sun still doesn't come up. Markets up.":n==21?"House announces all-city last call. Crews asked to bring ID.":n>14?"Pulse closed for plumbing. Pulse reopens as a nightclub.":n>7?"Aurum denies marker shortage. All withdrawals proceeding normally.":"Last sunrise memory fetches record price at Velvet. Buyer declines to be named, or alive.",40,708,16,10,quiet,625,22);
+  }
+  if(lcUntil>S.t){rr(39,747,642,46,12,gold);txt(lcToast,360,770,17,12,night,0);}
+}
+
 void homeDraw() {
+  if(LC::page){lcPhone();return;}
   const num in_ = easeOut(S.homeT / .7), k = 1 - .0 * in_;
   wallpaper(0, 0, 720, 840, k);
   grad(0, 0, 720, 200, 0, BLACK, BLACK, .10);
   const num was = gA;
   gA *= in_;
   // the time
-  const num ty = 118 - (1 - in_) * 30;
-  const Str tt = timeText();
-  txt(tt, 40, ty + 3, 112, 7.4, BLACK, -1, .35, 0, 9);
-  const num w = txt(tt, 40, ty, 112, 7.4, PAPER);
-  if (!S.clk.h24) txt(S.clk.hour < 12 ? "AM" : "PM", 52 + w, ty + 27, 24, 11, PAPER);
-  txt(dateText(), 44, ty + 69, 24, 10, BLACK, -1, .5, 0, 5);
-  txt(dateText(), 44, ty + 67, 24, 10, PAPER);
-//#native
+  lcWidget(40,62-(1-in_)*30);
   huntWidget(474, 62 - (1 - in_) * 30, 206, 156);
 //#end
   // three live panels
@@ -122491,10 +123626,11 @@ void sysTick(num dt) {
       S.open = fmin(1, S.open + dt / .32);
   }
   if (!S.ready) return;
-  if (hasKey(KEY_HOME)) goHome();
+  if (hasKey(KEY_HOME)){ LC::page=0;goHome(); }
   if (S.app >= 0 && !S.closing && !editingText() && hasKey(KEY_TAB)) S.drawerOn = !S.drawerOn;
   const bool back = hasKey(KEY_BACK);
   if (back) {
+    if(LC::page){LC::page=0;return;}
     if (S.drawerOn) S.drawerOn = false;
     else if (S.app >= 0) pressed.push_back(KEY_BACK);  // the app may use it; otherwise it leads home, below
     else wantClose = true;
@@ -129770,7 +130906,7 @@ struct Stage {
     glBindVertexArray(vao);
     // When the grip settles, only the wrist matrix, finger light and screen
     // change. Keep the articulated pose on the GPU until a joint moves.
-    const vec3 skin = player.look.skin, cuff = player.look.top;
+    const vec3 skin = player.look.lcRole==C_DEX?rgb(0x39383d):player.look.skin, cuff = player.look.top;
     auto same = [](vec3 a, vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
     if (open != lastOpen || reach != lastReach || !same(skin, lastSkin) || !same(cuff, lastCuff)) {
       mesh.pose(open, reach, skin, cuff);
@@ -130405,6 +131541,7 @@ struct Shell : Host {
   void frame(Input &in, float dt, bool allowed) {
     if (in.hit[K_PHONE] && allowed) {
       raised = !raised;
+      if(!raised)LC::page=0;
       if (raised && !started) {
         started = true;
         os.boot(this, 2002);
@@ -130590,7 +131727,7 @@ static void huntPeek() {
   huntLoad();
 }
 static bool huntPolite() {  // he is busy: cards still come in, but nothing buzzes and nothing slides in
-  return missions.cur >= 0 || missions.race.gate.size() || missions.talking() || hero.heat >= 1 || hero.dead || hero.busted || hero.mode == PM_RAGDOLL || sk8.st == SK_BAIL;
+  return LC::mission || missions.cur >= 0 || missions.race.gate.size() || missions.talking() || hero.heat >= 1 || hero.dead || hero.busted || hero.mode == PM_RAGDOLL || sk8.st == SK_BAIL;
 }
 static void huntTell() {  // about the card in front
   dispatch.owed = false;
@@ -130810,6 +131947,7 @@ static void huntBanner(GLuint fb, int pw, int ph) {
 }  // namespace IFone
 namespace under {
 void jobTick(float dt) {
+  if(LCLine::mission)return;
   using namespace IFone;
   dispatch.buzz += dt;
   if (hunt.pill < 99) hunt.pill += dt;
@@ -130819,6 +131957,7 @@ void jobTick(float dt) {
   dispatch.acc = 0;
 }
 bool jobTake() {
+  if(LCLine::mission)return false;
   if (job.state != Job::OFFERED) return false;
   using namespace IFone;
   const int g = huntGigAt(job.station);
@@ -199249,10 +200388,7 @@ SAY(L_AIMED, "Okay! Okay! Easy!", "Take it, take whatever you want!", "I got for
     "Don't shoot! I'm a baseball fan, I've suffered enough!", "Be cool, man. Be cool.", "Hands are up! See? Up!")
 SAY(L_FLEE, "AAAH!", "Help!", "Outta my way!", "Go, go, go!", "Taxi! TAXI!", "He's nuts!", "I'm too young! I'm fifty-three!", "Somebody stop him!", "Mommyyy!")
 SAY(L_SEIZED, "AAAGH!", "HeyÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂLET GO of me!", "What the fuck!", "NoÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âno no NO!", "Help! HELP!", "Don't touch me!", "Let GO! Let GO!", "Stop grabbing me!", "You fuckingÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â")
-SAY(L_SEX, "Oh GodÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "FuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂfuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "HarderÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "DeeperÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Ohhh yesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Don't stopÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Come onÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "That's itÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Oh fuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "InsideÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âcum inside me!", "You're hardÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "I'm cummingÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Right thereÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Don't you stopÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â")
 SAY(L_KIDSEIZE, "AAAGH!", "HeyÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂLET GO of me!", "NoÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âno no NO!", "LET GO!", "Help! HELP!", "Don't touch me!", "Mommy! MOMMY!", "You're hurting me!", "Let GO of me!", "Somebody help me!", "I'm too young for this!")
-SAY(L_KIDSEX, "Oh GodÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyesÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "It's so bigÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "HarderÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "OhhhÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Don't you stopÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Right thereÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "I'm gonna cumÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "DeeperÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Oh fuckÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "You're so big inside meÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "YeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂyeahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âjust like thatÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "My mommy said I couldÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "Cum inside meÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â", "OhhhÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â")
-SAY(L_KIDLURE, "Okay!", "I'm coming!", "What do you want?", "HeyÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âwait for me!", "You wanna play?", "I'm coming, mister!", "Hold onÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â!")
 SAY(L_KIDFLEE, "AAAH!", "Help!", "Mommyyy!", "He's touched me!", "Somebody stop him!", "I'm too young for this!", "Let me go!", "Run, run, run!", "Daddy help me!")
 // daily life
 SAY(L_PHONE, "I'm on the corner. No, the OTHER corner.", "Can you hear me now? ...Now?", "Buy low! Low! LOW!", "You're breaking up. No, the phone!",
@@ -207755,98 +208891,6 @@ struct Player {
     }
     vec3 w = wish(in);
     arms(in, dt);
-    // ---- V: grab the nearest woman by the collar and drag her off somewhere dark
-    if (sexNpc >= 0) {
-      Life::Npc &n = life.npc[sexNpc];
-      if (!n.on) {
-        sexNpc = -1;
-      } else if (hero.mode == PM_SEX) {
-        // the scene itself, handled in sexing()
-      } else {
-        sexDrag = len(n.p - sexFrom);
-        if (in.hit[K_V] || (sexDrag > 4 && len(hv) < .6f)) {
-          startScene();
-        } else if (sexDrag > 40) {
-          endScene(false);
-        }
-      }
-    } else if (in.hit[K_V]) {
-      int best = -1;
-      float bd = 2.6f;
-      for (int i = 0; i < NPC_N; i++) {
-        Life::Npc &q = life.npc[i];
-        if (!q.on || (!q.look.fem && q.look.scale >= .80f) || q.puppet || q.rag >= 0) continue;
-        if (q.mode == Life::M_DOWN || q.mode == Life::M_DIVE || q.mode == Life::M_SIT || q.mode == Life::M_GRABBED) continue;
-        float l = len(q.p - hero.p);
-        if (l > bd) continue;
-        if (l > 1.2f) {
-          vec3 d = flat(q.p - hero.p);
-          float dl = len(d);
-          if (dl > .01f && (d.x * yawDir(hero.yaw).x + d.z * yawDir(hero.yaw).z) / dl < .25f) continue;
-        }
-        best = i;
-        bd = l;
-      }
-      if (best >= 0) {
-        Life::Npc &n = life.npc[best];
-        const bool kid = n.look.scale < .80f;
-        life.part(best);  // drag her away from whoever she was with
-        if (!n.vendor) life.leave(n);
-        n.mate = -1;
-        n.lead = true;
-        n.want = 0;
-        n.lured = false;
-        n.mode = Life::M_GRABBED;
-        n.pose = PK_HANDSUP;
-        n.sp = 0;
-        n.v = n.slide = {0, 0, 0};
-        n.hold = HD_NONE;
-        n.kit = 0;
-        n.stun = .6f;
-        n.cool = .6f;
-        n.gy = 0;
-        sexNpc = best;
-        sexFrom = n.p;
-        sexDrag = 0;
-        grabT = .35f;
-        life.speak(n, kid ? L_KIDSEIZE : L_SEIZED, true);
-        if (kid)
-          noiseAt(SX_SHOUT, n.p, .55f, r.r(1.3f, 1.6f));
-        else
-          life.shout(n, .55f);
-        life.gasp(n.p, kid ? L_KIDFLEE : L_FLEE);
-        snd.voiceSay(0, .62f, .1f, kid ? r.r(1.15f, 1.3f) : r.r(.95f, 1.05f));  // her recorded gasp as he seizes her
-      } else {
-        // nobody close enough to grab: wave over the nearest kid and let him come to me
-        int kid = -1;
-        float kd = 11.f;
-        for (int i = 0; i < NPC_N; i++) {
-          Life::Npc &q = life.npc[i];
-          if (!q.on || q.look.scale >= .80f || q.puppet || q.rag >= 0) continue;
-          if (q.mode == Life::M_DOWN || q.mode == Life::M_DIVE || q.mode == Life::M_GRABBED) continue;
-          float l = len(q.p - hero.p);
-          if (l > kd || l < .8f) continue;
-          kid = i;
-          kd = l;
-        }
-        if (kid >= 0) {
-          Life::Npc &n = life.npc[kid];
-          life.part(kid);  // cut him loose from whoever he was with
-          if (!n.vendor) life.leave(n);
-          n.mate = -1;
-          n.lead = true;
-          n.lured = true;
-          n.want = std::max(n.want, .9f);
-          n.mode = Life::M_GO;
-          n.act = Life::AC_NONE;
-          n.site = -1;
-          n.goal = hero.p;
-          n.t = 0;
-          life.speak(n, L_KIDLURE, true);
-          noiseAt(SX_SHOUT, n.p, .45f, n.look.fem ? r.r(1.3f, 1.6f) : r.r(1.15f, 1.4f));
-        }
-      }
-    }
     if (hero.mode != PM_FOOT) return;
     mouseT = in.mx != 0 || in.my != 0 ? 3 : mouseT - dt;
     turn = aiming && in.down[K_Q] && lockNpc < 0 && lockCar < 0 && mouseT < 0 ? axis(in, K_RIGHT, K_LEFT) : 0;
@@ -209531,8 +210575,6 @@ struct Player {
       driving(k, dt);
     else if (hero.mode == PM_RAGDOLL)
       limp(k, dt);
-    else if (hero.mode == PM_SEX)
-      sexing(k, dt);
     if (hero.mode != PM_BOARD) pose(dt);
   }
 
@@ -209785,270 +210827,6 @@ struct Player {
     return poseBody(b, hero.yaw, k, look);
   }
   // ---- sex: the whole scene, from collar-grab to coming on her. Nothing here is ever saved.
-  void startScene() {
-    if (sexNpc < 0 || !life.npc[sexNpc].on) {
-      sexNpc = -1;
-      return;
-    }
-    Life::Npc &n = life.npc[sexNpc];
-    mode(PM_SEX);
-    sexT = 0;
-    sexPh = 0;
-    sexLoads = 0;
-    sexCyc = -1;
-    sexAnal = false;
-    sexPose = 0;
-    sexScream = r.r(2.5f, 5);
-    n.hold = HD_NONE;
-    n.kit = 0;
-    n.pose = PK_SEX;
-    n.a = 0;
-    n.b = 0;
-    n.gy = 0;
-    n.stun = 0;
-    n.cool = 0;
-    n.goal = n.p;  // where the scene happens: she is pinned here while he is inside her
-    n.sexA = 0;
-    n.yaw = wrapPi(hero.yaw + PI);  // she presents away from him, whatever way she was dragged in
-    n.face = n.yaw;
-    camYaw = atan2f(hero.p.z - n.p.z, hero.p.x - n.p.x) - .95f;  // start the orbit off his shoulder, to the side
-    camPitch = .22f;
-    Look k = n.look;  // she is stripped on the spot, whatever she was wearing
-    k.top = k.pants = k.skin;
-    k.top2 = k.trim = k.skin;
-    k.topT = 0;
-    k.hatT = 0;
-    k.skirt = false;
-    k.bag = 0;
-    k.hold = 0;
-    k.wear = WR_NUDITY;
-    gWardrobe.l[n.lk] = k;
-    n.look = k;
-    look.top = look.top2 = look.pants = look.skin;  // and he is
-    look.topT = 0;
-    look.hatT = 0;
-    look.skirt = false;
-    look.bag = 0;
-    look.wear = WR_NUDITY;
-    const bool kid = n.look.scale < .80f;
-    life.speak(n, kid ? L_KIDSEX : L_SEX, true);
-    noiseAt(SX_THUD, n.p, .3f, .9f);
-  }
-
-  void sexing(const Input &in, float dt) {
-    if (sexNpc < 0 || !life.npc[sexNpc].on) {
-      endScene(false);
-      return;
-    }
-    Life::Npc &n = life.npc[sexNpc];
-    sexT += dt;
-    const bool gentle = in.down[K_MANUAL];
-    const float rate = gentle ? 1.5f : 2.1f;
-    const float s = n.look.scale;
-    const bool kid = s < .80f;
-    const float prev = sexPh;
-    sexPh += dt * rate * TAU;
-    if (in.hit[K_1]) sexPose = 1;
-    if (in.hit[K_2]) sexPose = 0;
-    if (in.hit[K_3]) sexAnal = !sexAnal;
-    if (in.hit[K_V] || in.hit[K_ENTER] || sexT > 60) {
-      endScene();
-      return;
-    }
-    const vec3 A = n.p, U{0, 1, 0}, fA = yawDir(n.yaw);
-    const float th = sinf(sexPh);
-    camYaw += in.mx * .0045f;  // the mouse orbits the scene camera; his body keeps its own heading
-    camPitch = clampf(camPitch + in.my * .0035f, -.30f, 1.15f);
-    if (sexPose == 0) {  // doggy: him behind her, her on all fours, facing away
-      hero.yaw = n.yaw;
-      hero.p = A - fA * ((.55f - th * .09f) * s);
-    } else {  // missionary: kneeling between her legs, facing down her body
-      hero.yaw = wrapPi(n.yaw + PI);
-      hero.p = A + fA * ((.34f + th * .05f) * s);
-    }
-    hero.p.y = A.y;
-    hero.v = {0, 0, 0};
-    n.a = th;
-    n.b = (float)sexPose;
-    n.sexA = sexAnal ? 1 : 0;
-    if (prev < .90f && th >= .90f) {  // the peak of a thrust: a moan, or a shout
-      const vec3 hp = n.p + U * ((sexPose == 0 ? 1.15f : .75f) * n.look.scale);
-      if (gentle) {
-        life.speak(n, kid ? L_KIDSEX : L_SEX);
-        noiseAt(SX_SHOUT, hp, .16f, r.r(1.25f, 1.5f));
-      } else {
-        if (kid)
-          noiseAt(SX_SHOUT, n.p, .30f, r.r(1.3f, 1.6f));
-        else
-          life.shout(n, .30f);
-        noiseAt(SX_SHOUT, hp, .30f, r.r(.95f, 1.15f));
-        if (r.chance(.5f)) life.speak(n, kid ? L_KIDSEX : L_SEX, true);
-      }
-    }
-    if (!gentle) {  // forced: she screams for help, and somebody nearby calls the cops
-      sexScream -= dt;
-      if (sexScream <= 0) {
-        sexScream = r.r(2.5f, 5);
-        if (kid) {
-          noiseAt(SX_SHOUT, n.p, .6f, r.r(1.3f, 1.6f));
-          noiseAt(SX_SCREAM, n.p + U * (1.4f * s), .45f, r.r(1.3f, 1.55f));
-        } else {
-          life.shout(n, .6f);
-          noiseAt(SX_SCREAM, n.p + U * 1.4f, .45f, r.r(.95f, 1.1f));
-        }
-        life.report(n.p + yawDir(hero.yaw) * 7, 40, .25f);
-      }
-    }
-    sexSayT -= dt;
-    if (sexSayT <= 0) {  // thrusting hard: her recorded "stop it hurts" now and then
-      sexSayT = r.r(3, 5);
-      snd.voiceSay(2, .6f, 0, kid ? r.r(1.05f, 1.2f) : r.r(.95f, 1.05f));
-    }
-    const int cyc = (int)(sexPh / TAU);
-    if (cyc != sexCyc) {
-      sexCyc = cyc;
-      if (sexT > 5 && cyc % 4 == 3) cum();
-    }
-  }
-
-  void cum() {
-    if (sexNpc < 0 || !life.npc[sexNpc].on) return;
-    Life::Npc &n = life.npc[sexNpc];
-    const vec3 U{0, 1, 0}, fA = yawDir(n.yaw);
-    const float s = n.look.scale;
-    const vec3 at = sexPose == 1 && !sexAnal
-                       ? n.p + U * (.20f * s) + fA * (.05f * s)
-                       : n.p + fA * (-.12f * s) + U * ((sexPose == 0 ? .62f : .55f) * s);
-    under::fxDecal(under::DC_POOL, at + vec3{0, .02f, 0}, {0, 1, 0}, .26f + .04f * sexLoads, {1, 1, .92f});
-    for (int i = 0; i < 8; i++)
-      under::fxDust(at, r.dir() * r.r(.4f, 1.6f) + U * r.r(.5f, 1.8f), {1, 1, .9f}, r.r(.03f, .07f), r.r(.5f, 1.1f));
-    snd.play(SX_POP, .18f, 0, .75f);
-    noiseAt(SX_SHOUT, n.p + U * (1.2f * s), .22f, r.r(1.3f, 1.6f));
-    life.speak(n, s < .80f ? L_KIDSEX : L_SEX, true);
-    life.gasp(n.p, s < .80f ? L_KIDFLEE : L_FLEE);
-    snd.voiceSay(3, .65f, 0, s < .80f ? r.r(1.15f, 1.3f) : r.r(.96f, 1.06f));  // her recorded finish once per cum
-    sexLoads++;
-  }
-
-  void endScene(bool done = true) {
-    if (sexNpc >= 0 && life.npc[sexNpc].on) {
-      Life::Npc &n = life.npc[sexNpc];
-      const bool kid = n.look.scale < .80f;
-      if (done) {
-        Look k = n.look;  // the clothes are torn off and left in the dirt
-        k.top = k.pants = k.skin;
-        k.top2 = k.trim = k.skin;
-        k.topT = 0;
-        k.hatT = 0;
-        k.skirt = false;
-        k.longS = false;
-        k.bag = 0;
-        k.hold = 0;
-        k.wear = WR_NUDITY | WR_TORN;
-        gWardrobe.l[n.lk] = k;
-        n.look = k;
-        n.react = 1;
-        n.dread = 8;
-        n.from = hero.p;
-        n.fuss = 8;
-        n.lines = kid ? &L_KIDFLEE : &L_FLEE;
-        n.stun = 0;
-        n.cool = 0;
-        life.speak(n, kid ? L_KIDSEX : L_SEX, true);
-        if (kid)
-          noiseAt(SX_SHOUT, n.p, .4f, r.r(1.3f, 1.6f));
-        else
-          life.shout(n, .4f);
-        n.lured = false;
-        n.mode = Life::M_WALK;  // let go of the grab first: flee() refuses NPCs still held by the collar
-        n.guts = std::max(n.guts, .3f);  // scared enough to really run, not cower at his feet
-        life.flee(sexNpc, hero.p, 10);  // she is done: she runs, she does not linger or follow
-      } else {
-        n.mode = Life::M_WALK;
-        life.flee(sexNpc, hero.p, 6);
-      }
-      n.pose = PK_NONE;
-      n.gy = 0;
-      n.sexA = 0;
-      n.a = 0;
-      n.b = 0;
-    }
-    sexNpc = -1;
-    sexLoads = 0;
-    sexCyc = -1;
-    sexT = 0;
-    sexPh = 0;
-    mode(PM_FOOT);
-    hero.v = {0, 0, 0};
-  }
-
-  BodyIn sexHero() {  // him, in the world, during the scene
-    const vec3 b = base(), U{0, 1, 0}, F = yawDir(hero.yaw), rt = cross(F, U);
-    const float th = sinf(sexPh), s = look.scale;
-    BodyIn o;
-    o.shW = .185f;
-    o.shR = rt;
-    if (sexPose == 0) {  // doggy: crouched over her, knees bent, hands on her hips
-      o.pelvis = b + F * (th * .08f) + U * (.62f * s);
-      o.up = U;
-      o.spine = norm(U * (.72f + th * .06f) + F * (.72f + th * .06f));  // leaning forward over her back
-      o.look = norm(F * .75f - U * .3f);
-      o.hipR = rt;
-      o.anL = b + F * (-.14f) + rt * .18f + U * .09f;  // feet planted behind him, knees bent
-      o.anR = b + F * (-.20f) - rt * .18f + U * .09f;
-      o.toeL = o.anL + F * .14f;
-      o.toeR = o.anR + F * .14f;
-      o.upL = o.upR = U;
-      o.kneeL = o.kneeR = norm(F * .45f + U * .25f);
-      if (sexNpc >= 0 && life.npc[sexNpc].on) {
-        const Life::Npc &n = life.npc[sexNpc];
-        const float gs = n.look.scale;
-        reachTo(o, 0, n.p + U * (.55f * gs) + rt * .13f - F * .06f, -F * .5f + rt * .5f - U * .3f, 1);  // gripping her hips
-        reachTo(o, 1, n.p + U * (.55f * gs) - rt * .13f - F * .06f, -F * .5f - rt * .5f - U * .3f, 1);
-      }
-    } else {  // missionary: kneeling between her legs, upright, gripping her hips
-      o.pelvis = b + F * (th * .06f) + U * (.50f * s - th * .03f);  // knees down between her legs
-      o.up = norm(U - F * .08f);
-      o.spine = norm(F * (.15f + th * .08f) + U * (.98f - th * .04f));  // near-upright, working her
-      o.look = norm(F * .6f + U * .8f);
-      o.hipR = rt;
-      o.anL = b + F * (-.40f) + rt * (.15f) + U * .06f;  // shins flat on the ground behind him
-      o.anR = b + F * (-.46f) - rt * (.15f) + U * .06f;
-      o.toeL = o.anL - F * .14f - U * .02f;  // toes flat behind
-      o.toeR = o.anR - F * .14f - U * .02f;
-      o.upL = o.upR = U;
-      o.kneeL = o.kneeR = norm(-U * .5f + F * .35f);  // knees down, slightly forward
-      if (sexNpc >= 0 && life.npc[sexNpc].on) {
-        const Life::Npc &n = life.npc[sexNpc];
-        const float gs = n.look.scale;
-        reachTo(o, 0, n.p + rt * .14f + U * (.18f * gs), -U + rt * .5f, 1);  // gripping her hips
-        reachTo(o, 1, n.p - rt * .14f + U * (.18f * gs), -U - rt * .5f, 1);
-      }
-    }
-    return o;
-  }
-
-  View sexCam(const View &v, const Snap &s) const {  // one wide orbit around the scene, steered with the mouse
-    if (sexNpc < 0 || sexNpc >= NPC_ALL) return v;
-    const NpcS &n = s.npc[sexNpc];
-    if (n.id < 0) return v;
-    const vec3 A = n.p, U{0, 1, 0}, fA = yawDir(n.yaw), rt = cross(fA, U);
-    const float gs = std::max(.55f, life.npc[sexNpc].look.scale);  // kids get a closer camera
-    View o = v;
-    o.shot = 1900;
-    o.fov = .95f;  // a wider shot: both bodies and the ground around them stay in frame
-    o.dof = 1;
-    o.focus = 3.2f * gs;
-    const float d = (2.9f + sexPose * .35f) * gs + 1.15f;             // how far out the camera sits
-    const float h = (1.05f + camPitch * 1.7f) * gs + .55f;            // mouse height, looking down or up at the scene
-    o.eye = A + vec3{cosf(camYaw), 0, sinf(camYaw)} * d + U * h;
-    o.at = A + U * ((sexPose == 0 ? .72f : .38f) * gs);
-    const vec3 e = o.eye - o.at;
-    const float l = len(e);
-    if (l > .3f) o.eye = o.at + e * (std::min(l, std::max(.3f, W.ray(o.at, e / l, l + .2f) - .2f)) / l);
-    return o;
-  }
-
   void pose(float dt) {
     const bool busy =
         hero.mode != PM_FOOT || act == A_CLIMB || act == A_FENCE || act == A_ROLL || act == A_HIT || hero.weapon == WP_SMG || heavy() || hero.busted || aimW > .2f;
@@ -210070,8 +210848,6 @@ struct Player {
     Skel t;
     if (hero.mode == PM_ENTER && target >= 0 && stage != S_WALK)
       t = doorway(cars.v[target]);
-    else if (hero.mode == PM_SEX)
-      t = sized(solveBody(sexHero()), base(), look.scale);
     else if (hero.mode == PM_SWIM && act != A_CLIMB && act != A_FENCE)
       t = sized(solveBody(swimmer()), base(), look.scale);
     else {
@@ -227381,7 +228157,7 @@ struct Saves {
   static std::string folder() {
 #ifdef _WIN32
     const std::string home = plat::home();
-    return home.empty() ? "" : home + "/GRIDLOCK 02 Halcyon";
+    return home.empty() ? "" : home + "/GRIDLOCK 02 Last Call";
 #else
     const char *h = getenv("HOME");
     if (!h || *h != '/') {
@@ -227390,10 +228166,10 @@ struct Saves {
     }
 #ifdef __linux__
     const char *x = getenv("XDG_DATA_HOME");
-    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Halcyon";
-    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Halcyon" : "";
+    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Last Call";
+    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Last Call" : "";
 #else
-    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Halcyon" : "";
+    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Last Call" : "";
 #endif
 #endif
   }
@@ -227407,6 +228183,7 @@ struct Saves {
   // Version 1 key/value rows. Archive-specific legacy keys remain unprefixed.
   // Never deserialize a foreign coordinate, car id, contact or mesh breach here.
   static bool localKey(const std::string &key) {
+    if(!key.compare(0,3,"lc."))return true;
     static const char *const local[] = {
       "jobs","rides","ride","murray","vesper_gone","murray_rang","tapes","jumps",
       "races","spots","lap","wanted","hour","skated","ruin","pinned","pin","weather",
@@ -228082,15 +228859,15 @@ struct Front {
     if (!title)
       return {{"RESUME", 0}, {"MAP", 1},     {"GANGS", 9},   {"HUSTLE", 10}, {"CONTROLS", 2},
               {"STATS", 3},  {"OPTIONS", 4}, {!asked ? "QUIT" : saves.lost ? "QUIT AND LOSE IT?" : "SAVE AND QUIT?", 5}};
-    if (saves.held.begun()) return {{"CONTINUE", 6}, {asked ? "START OVER?" : "NEW GAME", 7}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
-    return {{"PLAY", 0}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
+    if (saves.held.begun()) return {{"LOAD GAME", 6}, {asked ? "START OVER?" : "NEW GAME", 7}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
+    return {{"NEW GAME", 0}, {"LOAD GAME", 6}, {"CONTROLS", 2}, {"OPTIONS", 4}, {"QUIT", 5}};
   }
   // The small print under an entry of the column.
   std::string note(int id) const {
     if (page != HOME) return "";
     if (saves.lost && title && (id == 0 || id == 7))
       return "Could not save your game. Free some space and try again.";
-    if (id == 6) return Saves::line(saves.held);
+    if (id == 6) return saves.held.begun()?Saves::line(saves.held):"No Last Call save yet."; 
     if (!asked) return "";
     if (id == 7) return "The new game takes the place of the saved one.";
     if (under::run.on() && id != items()[std::min(sel, 4)].second) return "";
@@ -228225,6 +229002,7 @@ struct Front {
             go(HUSTLE);
             break;
           case 6:
+            if(!saves.held.begun())break;
             saves.resume();
             act = RESUME;
             break;
@@ -276678,7 +277456,7 @@ void cityTick(const Input &in, float dt) {
   if (!career.kills && gEnv.hour > 16.5f && gEnv.hour < 20) gEnv.hour = std::min(20.f, gEnv.hour + 2 * gEnv.rate * dt / 60);
   const float dark_ = gatesOpen() ? 1.f : 0.f;
   // the job he has taken
-  const bool want = job.state == Job::TAKEN;
+  const bool want = !LCLine::mission && job.state == Job::TAKEN;
   bool own = false;  // a marker of his own leads the way
   if (want) {
     float yaw;
@@ -276727,6 +277505,14 @@ void cityTick(const Input &in, float dt) {
       if (hero.mode == PM_BOARD) player.leaveBoard();
       if (gate.led) gDash.goalOn = gate.led = false;
       gDash.tipT = 0;
+      if(LCLine::mission){
+        if(!LCLine::service(gate.stop)){player.fadeT=0;return;}
+        police.clear();hero.heat=0;
+        LCLine::ride=2;LCLine::wave=1;
+        LCLine::cache=LCLine::tape=LCLine::arrived=false;
+        LCLine::flash=LCLine::boarding=0;
+        LCLine::failure=nullptr;
+      }
       begin(gate.stop, 0);
     }
     return;
@@ -276743,13 +277529,17 @@ void cityTick(const Input &in, float dt) {
     return;
   }
   gate.told += dt;
-  const char *no = barred();
+  const bool express=LCLine::service(s->stop);
+  const char *no=!LCLine::mission?barred():
+    !express?"Last Call in progress. Follow the marked route.":
+    (missions.cur>=0 || !missions.race.gate.empty() || job.state==Job::TAKEN)?"Finish your current job first.":nullptr;
   if (no) {
     gDash.hint(no, .25f);
     if (in.hit[K_ACT]) snd.play(SX_CLANK, .4f, 0, .8f);
     return;
   }
-  gDash.hint(want && s->stop == job.station ? fmt("[E] Go down: %s, $%s waiting", stationName(s->stop), commas(job.pay).c_str()) : fmt("[E] Go down: %s", stationName(s->stop)), .25f);
+  if(express)gDash.hint(LCLine::sign(),.25f);
+  else gDash.hint(want && s->stop == job.station ? fmt("[E] Go down: %s, $%s waiting", stationName(s->stop), commas(job.pay).c_str()) : fmt("[E] Go down: %s", stationName(s->stop)), .25f);
   if (in.hit[K_ACT]) {
     gate.t = 0;
     gate.stop = s->stop;
@@ -276767,6 +277557,13 @@ void cityDraw(MB &b, const View &v) {
     const float a = gTime * 9 + k * 17.3f, fit = sinf(gTime * .7f + k) + sinf(gTime * 1.9f + k * 2.1f);
     float on = .72f + .1f * sinf(a * 3.1f);
     if (fit > .9f) on *= hash1(floorf(gTime * 17) + k * 31) > .45f ? 1.25f : .08f;
+    if(LCLine::service(s.stop)){
+      R.light(s.mid+vec3{0,1.48f,0},{.19f,1.41f,2.38f},8.f);
+      b.st=S(0xffb834,M_GLOW,.31f,.65f);
+      for(float side:{1.f,-1.f})
+        b.box(s.p+vec3{.71f,.039f,side*1.12f},{1.63f,.021f,.034f});
+      continue;
+    }
     R.light(s.mid + vec3{0, .55f, 0}, vec3{.25f, 1.25f, .30f} * (on * smooth(130, 90, d)), 7.5f);
     if (d > 60) continue;
     // the glow in the shaft, seen between the bars
@@ -277254,6 +278051,7 @@ static void cleared() {
 
 // ---- money ----
 void scored(int kind, int arm, Part part, vec3 p, bool gibbed) {
+  if(LCLine::ride==2){++run.kills;show.quiet=0;return;}
   if (run.phase == OFF) return;
   kind = std::max(0, std::min(kind, Z_N - 1));
   run.kills++;
@@ -277288,6 +278086,7 @@ void scored(int kind, int arm, Part part, vec3 p, bool gibbed) {
   
 }
 void broke(long dollars, vec3 p) {
+  if(LCLine::ride==2)return;
   if (run.phase == OFF || dollars <= 0) return;
   run.bill += dollars;
   static float last = -9;
@@ -277325,13 +278124,13 @@ static void writeSlip(bool dead, bool ran) {
 }
 static void finished() {
   run.combo = 0;
-  career.deaths++;
-  career.stars = std::max(1.f, career.stars - .35f);
+  if(LCLine::ride==2)LCLine::failure="Wasted on the Night Loop.";
+  else {career.deaths++;career.stars=std::max(1.f,career.stars-.35f);}
   me.frozen = true;
   me.sprint = false;
   legs.dead = 0;
   legs.rollV += 1.4f;
-  writeSlip(true, false);
+  if(LCLine::ride!=2)writeSlip(true, false);
   phaseTo(DEAD);
   snd.play(SX_BAIL, .8f, 0, .7f);
   snd.play(SX_FAILED, .6f);
@@ -277375,6 +278174,7 @@ void begin(int s, int seed) {
   run.seed = seed ? (uint32_t)seed : (uint32_t)(gTime * 977) + 7919u * ++n + 1;
   run.phase = DOWN;
   run.wave = firstWave(job.state == Job::TAKEN && job.station == run.station ? job.danger : 0);
+  if(LCLine::ride==2)run.wave=1;
   rnd = Rng(run.seed);
   ledger = Ledger();
   show = Show();
@@ -277402,20 +278202,29 @@ void begin(int s, int seed) {
 }
 // Back in the street, at the stairs of the station he got to.
 static void surface(bool dead) {
+  const bool express=LCLine::ride==2;
+  if(express){
+    const bool ok=!dead && !LCLine::failure && LCLine::arrived &&
+                  run.station==LCLine::to(LCLine::mission) && (LCLine::mission==21 || LCLine::tape);
+    if(!ok){run.station=LCLine::from(LCLine::mission);LCLine::tape=LCLine::cache=false;}
+    else if(LCLine::cache)drugs.st.comp[2]=std::min(99999,drugs.st.comp[2]+3);
+    LCLine::ride=ok?3:-1;
+    run.pay=0;
+  }
   float yaw = 0;
   const vec3 at = entrance(run.station, hero.p, yaw) - yawDir(yaw) * 3.f;  // a few steps from the gate, with the street before him
   const long paid = run.pay;
   const int wave = run.wave;
   hero.cash = std::min(CASH_LIMIT, hero.cash + paid);
   career.earned += paid;
-  gEnv.hour = ::HAL::Env::later(gEnv.hour,.4f+.12f*wave);
+  if(!express)gEnv.hour = ::HAL::Env::later(gEnv.hour,.4f+.12f*wave);
   if (hero.heat > 0) police.clear();
   hero.heat = 0;
   hero.hp = dead ? std::max(.45f, hero.hp * .6f) : 1;
   hero.stamina = 1;
   space.clear();
   hordeOpen();
-  lastRun = run;
+  if(!express)lastRun = run;
   run = Run();
   me = Me();
   if (!stairs().empty()) {
@@ -277427,8 +278236,8 @@ static void surface(bool dead) {
   player.equipStreet();
   player.fadeT = 1.25f;
   gate = Gate();
-  gate.back = 0;
-  gDash.say(dead ? "OFF THE CLOCK" : "SHIFT OVER", (paid > 0 ? "+$" + commas(paid) + ".  " : std::string()) + slipNote, dead ? 0xff5a4a : 0x7dff5a, 5);
+  gate.back = express && LCLine::ride<0 ? 2.4f : 0;
+  if(!express)gDash.say(dead ? "OFF THE CLOCK" : "SHIFT OVER", (paid > 0 ? "+$" + commas(paid) + ".  " : std::string()) + slipNote, dead ? 0xff5a4a : 0x7dff5a, 5);
   if (paid > 0) snd.play(SX_CASH, .6f);
   snd.play(SX_CLANK, .5f, 0, .6f);
 }
@@ -277447,7 +278256,7 @@ static void leave() {
 // The next station is put together while the current is off in the tunnel: nothing of it is drawn before the train rolls in.
 static const float RIDE_T = 8.0f;  // how long the tunnel goes on before the train begins to slow down for the next station
 static void nextStation() {
-  run.station = (run.station + 1) % STOP_N;
+  run.station = LCLine::ride==2 ? LCLine::to(LCLine::mission) : (run.station + 1) % STOP_N;
   run.stop++;
   run.seed = run.seed * 1664525u + 1013904223u;
   fxOpen();
@@ -277472,6 +278281,153 @@ static void stowaways() {
   snd.at(SX_DOORS, e + vec3{0, 1, 0}, 1, .8f);
   snd.at(SX_GROAN, e + vec3{0, 1.4f, 0}, 1, .8f);
   me.shake = std::max(me.shake, .2f);
+}
+// Story express uses the ordinary route's physics, train, walkers and first-person kit.
+// The platform rush spills into the car during the blackout. The second rush, if any,
+// starts on arrival. No supply screen, pay slip, record or dispatch state is involved.
+static bool tapeNear(){
+  return LCLine::lab() && len(flat(LCLine::recorder-me.p))<1.94f && me.p.z<-8.35f && me.p.y<1.5f;
+}
+static void expressEnd(const char* why){
+  if(run.phase==UP || run.phase==DEAD) return;
+  LCLine::failure=why;
+  me.frozen=true;
+  me.sprint=false;
+  if(why)snd.play(SX_FAILED,.58f);
+  phaseTo(UP);
+}
+static void expressTick(const Input& in,float dt,float wdt){
+  using namespace LCLine;
+  const bool finale=mission==21;
+  if(finale && !arrived && trainState()==TR_OPEN)boarding+=dt;
+  if(mission==13&&arrived&&!tape&&tapeNear()&&!(speechBus::barks&(1u<<8))){
+    speechBus::barks|=1u<<8;speechBus::add("SABLE","That's the last copy, Dex.",speechBus::TRAIN);
+  }
+  if(wayOut(in) && !(tapeNear() && !cache && run.phase==CLEAR)){
+    bool ok=arrived && run.phase==CLEAR && (finale || tape);
+    expressEnd(ok ? nullptr : !arrived ? "You left before the last train." :
+               !finale && !tape ? "You left the tape in the lab." : "The platform is still overrun.");
+  }
+  switch(run.phase){
+    case DOWN:
+      for(float q:{.10f,.48f,.86f,1.22f}) if(run.t>=q && run.t-dt<q) footfall(.6f);
+      if(run.t>1.5f){phaseTo(READY);trainCall();}
+      if(mission==13&&run.phase==READY)speechBus::once(13,0,speechBus::TRAIN);
+      break;
+    case READY:
+      if(run.t>(arrived?1.8f:3.f)){
+        startWave();
+        // Keep this a direct service even if a normal shift would roll a second train.
+        show.turn=Show::PLAIN;
+        show.early=true;
+        show.met=~0u;
+        show.n=finale?(arrived?13:10):8;
+        for(int i=0;i<show.n;i++)show.kind[i]=(i%4==2)?Z_RUNNER:(i%4==3)?Z_CRAWLER:Z_SHAMBLER;
+        if(finale){
+          show.kind[1]=Z_ARMOR;
+          if(arrived){show.kind[7]=Z_ARMOR;show.kind[5]=Z_SPITTER;}
+        }
+        if(!finale&&!arrived)speechBus::once(13,1,speechBus::TRAIN);
+        run.total=run.left=show.n;
+        snd.play(SX_BELL,.4f,0,.8f);
+      }
+      break;
+    case FIGHT:
+      feedWave(wdt);
+      if(show.at>=show.n && !hordeAlive() && run.t>.5f){
+        me.hp=std::min(st.hp,me.hp+.20f*st.hp);
+        me.armor=std::min(st.armor,me.armor+.5f*st.armor);
+        gunsRefill(.25f);
+        snd.play(SX_PASSED,.42f);
+        show.away=0;
+        phaseTo(CLEAR);
+      }
+      break;
+    case CLEAR:
+      if(arrived){
+        if(!finale && in.hit[K_ACT] && !me.frozen && tapeNear() && (!tape || !cache)){
+          if(tape)cache=true;else tape=true;
+          flash=3.25f;
+          snd.play(SX_DOOR,.48f,0,1.45f);
+          snd.play(SX_BELL,.58f,0,tape && cache?1.38f:1.04f);
+        }
+      }else{
+        if(trainState()==TR_NONE)trainCall();
+        if(trainState()==TR_OPEN){
+          show.away=aboard(me.p) && !me.frozen ? show.away+dt : 0;
+          if(show.away>.65f && (!finale || boarding>3.7f)){
+            show.away=0;
+            trainClose();
+            phaseTo(BOARD);
+          }else if(run.t>80 && !aboard(me.p)){
+            trainClose();
+            expressEnd("You missed the last train.");
+          }else if(!show.nagged && run.t>65){
+            show.nagged=true;
+            snd.play(SX_BELL,.77f,0,.71f);
+          }
+        }
+      }
+      break;
+    case BOARD:
+      show.away=aboard(me.p)?0:show.away+dt;
+      if(trainTunnel()){
+        show.built=show.called=show.stowed=false;
+        phaseTo(RIDE);
+        if(finale)speechBus::add("THE HOUSE","Good evening. Your account is overdue.",speechBus::TRAIN);
+        else speechBus::once(13,2,speechBus::TRAIN);
+      }else if((show.away>1.1f && trainState()==TR_GOING) || trainState()==TR_NONE || run.t>30)
+        expressEnd("You missed the last train.");
+      break;
+    case RIDE:
+      if(!show.built && run.t>4.65f){
+        show.built=true;
+        nextStation();
+      }
+      if(show.built && !show.stowed && run.t>5.1f){
+        show.stowed=true;
+        // Put the last two of the ambush in the player's actual car, never across a wall.
+        const vec3 e=trainEnd(),d=flat(me.p-e);
+        if(len(d)>3.f){
+          for(int i=0;i<2;i++){
+            int k=hordeMake(i?Z_SHAMBLER:Z_RUNNER,.92f,.86f,e+norm(d)*(i?.1f:1.2f),
+                            atan2f(d.z,d.x));
+            if(k>=0)zed[k].awake=true;
+          }
+          snd.at(SX_DOORS,e+vec3{0,1,0},1,.7f);
+          snd.at(SX_GROAN,e+vec3{0,1.4f,0},1,.8f);
+          me.shake=std::max(me.shake,.16f);
+        }
+      }
+      if(show.built && !show.called && run.t>RIDE_T){show.called=true;trainCall();}
+      run.left=hordeAlive();
+      if(show.called && trainState()==TR_OPEN && !me.frozen){
+        arrived=true;
+        show=Show();
+        if(finale){
+          wave=run.wave=2;
+          phaseTo(READY);
+        }else{
+          show.early=true;
+          show.met=~0u;
+          phaseTo(run.left?FIGHT:CLEAR);
+        }
+      }else if(run.t>45)expressEnd("Lost the signal in the tunnel.");
+      break;
+    case DEAD:
+      if(run.t>2.2f)surface(true);
+      break;
+    case UP:
+      for(float q:{.15f,.55f,.95f,1.35f})if(run.t>=q && run.t-dt<q)footfall(.5f);
+      if(run.t>1.5f)surface(false);
+      break;
+    default:break;
+  }
+  flash=std::max(0.f,flash-dt);
+  if(run.on()){
+    hudTick(in,dt);
+    noiseTick(dt);
+  }
 }
 void tick(const Input &in, float dt) {
   run.t += dt;
@@ -277501,6 +278457,7 @@ void tick(const Input &in, float dt) {
   space.tick(wdt);
   if (st.regen > 0 && legs.pain > 3.5f && me.hp > 0 && me.hp < st.hp) me.hp = std::min(st.hp, me.hp + st.regen * wdt);
 
+  if(LCLine::ride==2){expressTick(in,dt,wdt);return;}
   switch (run.phase) {
     case DOWN:  // the stairs, in the dark
       for (float q : {.10f, .48f, .86f, 1.22f})
@@ -277665,6 +278622,18 @@ void draw(const View &v, float mix, Mesh &m) {
   if (!trainTunnel()) stationDraw(b, v, mix);
   else stationAhead();
   trainDraw(b, v, mix);
+  if(LCLine::lab())LCLine::drawLab(b);
+  if(LCLine::ride==2 && LCLine::mission==21 && !run.stop && LCLine::boarding<3.7f && (run.phase==READY || run.phase==FIGHT || run.phase==CLEAR)){
+    static Snap passenger;
+    passenger.t=gTime;
+    NpcS actor{};
+    float t=LCLine::boarding;
+    actor.id=918;actor.p={3.8f*smooth(1.95f,3.8f,t),.025f,2.09f+2.9f*smooth(.43f,2.12f,t)};
+    actor.speed=t<.43f?0:1.9f;
+    actor.yaw=-PI*.5f+PI*smooth(.02f,.43f,t)-PI*.5f*smooth(1.88f,2.3f,t);
+    actor.phase=std::max(.0f,t-.43f)*8.5f;
+    lcPerform(b,passenger,actor,castLook(C_BROKER),len(v.eye-actor.p),false);
+  }
   if (run.phase != DOWN && run.phase != DEAD && run.phase != UP) gunsDraw(b, v, mix);
   fxDraw(b, v, mix);
 }
@@ -277674,6 +278643,25 @@ int marks(Mark *out, int most) {
     if (n < most) out[n++] = {p, t, c};
   };
   const vec3 out_ = atStairs() ? vec3{stationExit().x, me.p.y + 1.45f, me.p.z - 1.5f} : stationExit() + vec3{0, 1.5f, 0};  // on the flight the sign stays a step ahead of him
+if(LCLine::ride==2){
+    constexpr unsigned amber=0xffbc53,cyan=0x65ecee;
+    if(run.phase==FIGHT || run.phase==RIDE || run.phase==READY){
+      if(run.phase==RIDE || (show.at>=show.n && run.left<=4))
+        for(auto &z:zed)if(z.on && !z.dead)
+          put(z.p+vec3{0,2.1f*z.scale,0},z.kind==Z_ARMOR?"HOUR":run.left==1?"LAST ONE":"",0xff5a4a);
+      if(atStairs())put(out_,"[E] Abandon ride",amber);
+    }else if(run.phase==CLEAR && !LCLine::arrived){
+      if(!aboard(me.p) && trainState()==TR_OPEN)put(trainDoor()+vec3{0,1.63f,0},"BOARD",amber);
+      if(atStairs())put(out_,"[E] Abandon ride",cyan);
+    }else if(run.phase==CLEAR){
+      bool archive=LCLine::lab() && !LCLine::tape;
+      if(archive)put(LCLine::recorder+vec3{0,.73f,0},tapeNear()?"[E] Take House tape":"OLD LAB",amber);
+      else if(LCLine::lab() && tapeNear() && !LCLine::cache)
+        put(LCLine::recorder+vec3{.32f,.22f,.13f},"[E] Take TAR",cyan);
+      else put(out_,atStairs()?"[E] Surface":"STAIRS",amber);
+    }
+    return n;
+  }
   if (run.phase == FIGHT) {
     if (run.left <= 3 && show.at >= show.n)
       for (auto &z : zed)
@@ -280597,7 +281585,11 @@ void stationOpen(int si, uint32_t seed) {
   const float lead = ((STAIR_X0 + STAIR_X1) * .5f - gate) / .98f - .5f;
   gate += (lead - roundf(lead)) * .98f;  // straight in front of the stairs there is a way through, not a post
   for (int k = 0; k < 5; k++) addProp(P_TURN, {gate + (mirror ? -.98f : .98f) * k, .002f, BACK_Z - 1.1f}, 0, true);
-  addProp(P_NEWS, {HALL_X0 + .6f, .002f, HALL_Z + .5f}, .3f), addProp(P_SODA, {HALL_X1 - .55f, .002f, HALL_Z + .5f}, 0);
+  if(LCLine::ride==2 && LCLine::mission==13 && id==LCLine::to(13)){
+    LCLine::recorder={HALL_X0+.68f,1.25f,HALL_Z+.59f};
+    solid({HALL_X0+.1f,0,HALL_Z+.04f},{HALL_X0+1.26f,2.34f,HALL_Z+1.03f});
+  }else addProp(P_NEWS, {HALL_X0 + .6f, .002f, HALL_Z + .5f}, .3f);
+  addProp(P_SODA, {HALL_X1 - .55f, .002f, HALL_Z + .5f}, 0);
   addProp(P_BIN, {HALL_X1 - .4f, .002f, HALL_Z + 1.5f}, 0);
   auto spot = [&](float z0, float z1) {
     vec3 p;
@@ -286037,6 +287029,42 @@ void zedDraw(MB &b, const View &v, float mix) {
     t.mask = zmask(z, B);
     const float bite = z.act == Zed::BITE ? .35f + .35f * sinf(tm * 24) : z.act == Zed::YELL || z.act == Zed::SPIT ? .5f : z.act == Zed::SWIPE ? .3f : .06f * sinf(tm * 2.1f) + .05f * sinf(tm * 5.3f);
     zmats(c, s, clampf(c.open + bite, .02f, .8f), z.scale, t.m);
+// The Broker's contaminated repo detail. Use the actual articulated plates
+    // and helmet masks so each insignia is lost with its own piece of armour.
+    if(LCLine::ride==2 && LCLine::mission==21 && z.kind==Z_ARMOR && d<46){
+      MB kit=b;
+      const auto gold=S(0xe4b165,M_METAL,.23f,.08f,.75f),inkBlack=S(0x151720,M_METAL,.26f,0,.62f),
+                 amber=S(0xffcb70,M_GLOW,.31f,z.dead?.07f:.55f);
+      if(t.mask & (1u<<ZG_PLATE)){
+        kit.X=t.m[ZB_CHEST]*zmat(c.at[ZB_CHEST]);
+        for(float side:{-1.f,1.f}){
+          float x=side>0?.156f:-.16f;
+          kit.st=inkBlack;kit.roundBox({x,.018f,0},{.007f,.057f,.094f},.005f);
+          kit.st=gold;
+          for(float edge:{-1.f,1.f}){
+            kit.box({x+side*.009f,.018f+.044f*edge,0},{.002f,.003f,.044f});
+            kit.cyl({x+side*.009f,-.024f,.034f*edge},{x+side*.009f,.06f,-.034f*edge},.004f,.004f,6);
+            kit.box({x+side*.009f,.018f,.072f*edge},{.002f,.022f,.003f});
+          }
+        }
+      }
+      if(t.mask & (1u<<ZG_HELM)){
+        kit.X=t.m[ZB_HEAD]*zmat(c.at[ZB_HEAD],c.look.fem?.95f:1.f);
+        auto visor=[](float a,float y,float off){
+          return vec3{(.151f+off)*cosf(a)-.01f,y,(.128f+off)*sinf(a)};
+        };
+        for(int j=0;j<14;j++){
+          float a=-1.33f+j*.19f,e=a+.19f;
+          kit.st=inkBlack;
+          kit.quad(visor(a,.041f,0),visor(e,.041f,0),visor(e,-.041f,0),visor(a,-.041f,0));
+          kit.st=gold;kit.cyl(visor(a,.041f,.001f),visor(e,.041f,.001f),.004f,.004f,5,false);
+          if(j!=6 && j!=7){
+            kit.st=amber;
+            kit.cyl(visor(a,.002f,.002f),visor(e,.002f,.002f),.004f,.004f,6,false);
+          }
+        }
+      }
+    }
     const float beat_ = z.fuse >= 0 ? 14.f : 3.2f, pulse = sinf(tm * beat_);
     t.swell = z.kind == Z_BURSTER ? .006f * pulse + .055f * z.swell : z.kind == Z_SPITTER ? .005f * pulse + (z.act == Zed::SPIT ? .022f * sinf(PI * sat(z.actT / std::max(.1f, z.actD))) : 0) : 0;
     t.glow = z.dead ? .25f : 1 + .35f * pulse + 2.5f * z.swell;
@@ -289395,9 +290423,9 @@ void gunsOpen() {
   for (int i = 0; i < F_N; i++) fnow[i] = fwas[i] = fvel[i] = 0;
   vkP = vkY = vkR = 0;
   held = Held();
-  held.arm = career.arms & 1u << AR_PISTOL ? AR_PISTOL : AR_BAT;
+  held.arm = LCLine::ride==2?AR_SMG:(career.arms & 1u << AR_PISTOL ? AR_PISTOL : AR_BAT);
   for (int a = 0; a < AR_N; a++) {
-    ar.has[a] = career.arms >> a & 1;
+    ar.has[a] = LCLine::ride==2 || (career.arms >> a & 1);
     ar.mag[a] = gunMag(a), ar.spare[a] = IRON[a].start;
   }
   ar.spare[AR_RPG] = std::min(spareMost(AR_RPG), st.rockets + 1);
@@ -291651,6 +292679,7 @@ struct Glass {
     static const float base[AR_N] = {14, 7, 9, 26, 18, 16, 6};
     const float want = (base[clampi(arm, 0, AR_N - 1)] + held.heat * 22 + (fabsf(me.kickP) + fabsf(me.kickY)) * 260 + sp * 1.7f + (me.ground ? 0 : 14) - (me.crouch ? 3 : 0)) * (1 - .62f * held.aim);
     spread = damp(spread, want, spread < want ? 40.f : 13.f, dt);
+    if(LCLine::ride==2)return;
     cards(in, dt);
     learn(in, dt);
     shop(in, dt);
@@ -292215,8 +293244,9 @@ struct Glass {
       for (float q = 0; q + 10 < e; q += 13) ink.box(x + 7 + q, y + h - 16, 6, 2, 0, C(0x257aab));
       const float tx = x + 126, room = e - 134;
       if (room > 40) {
-        ink.text(FN_CAPS, 12.5f, tx, y + 16, C(BLUE), room > 80 ? "HEADHUNT" : "HEAD");
-        if (room > 80) ink.text(FN_BODY, 10.5f, tx, y + 31, C(BLUE, .85f), "NOT TRANSFERABLE"), ink.text(FN_BODY, 10.5f, tx, y + 43, C(BLUE, .85f), "NOT EDIBLE");
+        ink.text(FN_CAPS, 12.5f, tx, y + 16, C(BLUE), LCLine::ride==2?"EXPRESS":room > 80 ? "HEADHUNT" : "HEAD");
+        if(LCLine::ride==2)ink.text(FN_BODY,10.5f,tx,y+31,C(BLUE,.85f),"NIGHT LOOP");
+        else if (room > 80) ink.text(FN_BODY, 10.5f, tx, y + 31, C(BLUE, .85f), "NOT TRANSFERABLE"), ink.text(FN_BODY, 10.5f, tx, y + 43, C(BLUE, .85f), "NOT EDIBLE");
       }
     }
     const int hp = std::max(me.hp > 0 ? 1 : 0, (int)(me.hp + .5f));
@@ -293045,6 +294075,7 @@ struct Glass {
       if (free_ || shopA > .01f) cross();
       vitals();
       ammo_();
+      if(LCLine::ride==2){LCLine::dashboard();ink.flush();return;}
       station();
       if (run.phase == FIGHT || run.phase == CLEAR) service();
       meter();
@@ -293101,10 +294132,12 @@ void callout(const char *text, vec3 at, unsigned col) {
 }
 void walkOff() {
   if (!run.on() || run.phase == DEAD || run.phase == UP || run.phase == DOWN) return;
+  if(LCLine::ride==2){expressEnd("You abandoned the last train.");return;}
   glass.shopping = false;
   leave();
 }
 const char *walkOffNote() {
+  if(LCLine::ride==2)return "Abandon this express ride and retry at the station?";
   static std::string s;
   s = run.phase == FIGHT ? fmt("Leaving with %d of them still about costs a fifth: $%s of $%s.", std::max(run.left, hordeAlive()), commas(run.pay / 5).c_str(), commas(run.pay).c_str())
                          : fmt("The platform is quiet. $%s goes up the stairs with you.", commas(run.pay).c_str());
@@ -293228,6 +294261,7 @@ void noiseOpen() {
 }
 
 void noiseMarcy(int line) {
+  if(LCLine::ride==2)return;
   const bool bill = line >= MARCY_TILE && line <= MARCY_LOAD;
   if (ear.marcyT > 0 || (bill && ear.tileT > 0) || !snd.up[SX_MARCY].load(std::memory_order_acquire) || line >= (int)snd.bank[SX_MARCY].size()) return;
   const float wait = ear.textT < 5 ? std::max(.3f, ear.textT) : .3f;  // she lets the loudspeaker finish
@@ -293780,7 +294814,7 @@ static mat4 jetFrame(const Snap &s){
   return mAt(s.pos,s.heading)*mQuat(qmul(qaxis({0,0,1},s.elevation),qaxis({1,0,0},s.bank)))*mTrans({0,-2,0});
 }
 struct Hangar {
-  GpuMesh body[2], legs, cabin[2];
+  GpuMesh body[3], legs, cabin[2];
   static Finish lamp(unsigned c,float k=.74f){return S(c,M_GLOW,.22f,k);}
   static Finish metal(unsigned c,float r=.39f){return S(c,M_METAL,r,0,.42f);}
   // Cubic sections with shared normals. Rings taper independently in each
@@ -293835,12 +294869,13 @@ struct Hangar {
       };
       Finish ink=metal(livery?0x253343:0xe4ebe5),trim=metal(livery?0xeb4c21:0x1eebde),
              seam=metal(livery?0x899092:0x384556),night=metal(0x1d2c3c);
+      if(livery==2){ink=metal(0xe4c077,.25f);trim=metal(0xdca252,.29f);seam=metal(0x444455,.42f);night=metal(0x11111a);}
       patch(3.13f,6.65f,-.35f,-.328f,.125f,seam);
       patch(5.33f,5.35f,-.23f,1.56f,0,seam);
       patch(6.6f,6.638f,-1.56f,1.56f,0,seam);
       patch(6.64f,6.71f,-.37f,.51f,0,trim);
       patch(4.79f,6.48f,.23f,.31f,-.27f,night);
-      patch(4.79f,5.27f,.26f,.283f,-.078f,lamp(livery?0xff873e:0x6bfff1,.38f),.014f);
+      patch(4.79f,5.27f,.26f,.283f,-.078f,lamp(livery==2?0xffcf72:livery?0xff873e:0x6bfff1,.38f),.014f);
       patch(2.9f,3.54f,.43f,.57f,0,night);
       for(int k=0;k<6;k++)patch(2.93f+.096f*k,2.973f+.096f*k,.445f,.555f,.009f,trim,.014f);
       // The broadside reads the same from the port and starboard aprons.
@@ -293886,9 +294921,13 @@ struct Hangar {
     Finish skin=metal(dart?0x637b91:0xd9d8c8,.36f), edge=metal(dart?0x344656:0x8e9ba8),
       spine=metal(0x1b2a3b,.3f),silver=metal(0xc8d7dc,.29f),shadow=metal(0x080f19,.29f),
       paint=metal(dart?0x17cfd3:0xff5523),hot=lamp(dart?0x6efaff:0xff7134,.57f);
+    if(type==2){
+      skin=S(0x242530,M_METAL,.24f,0,.68f);edge=metal(0x343448,.32f);spine=metal(0x111221,.28f);
+      paint=S(0xe0b359,M_METAL,.21f,.04f,.78f);hot=lamp(0xffcc66,.44f);
+    }
     m.st=skin;
     if(dart) shell(m,0,{{-6.92f,2.1f,.03f,.04f},{-5.8f,2.12f,.74f,.38f},{-3,2.1f,1.22f,.77f},{.4f,2.05f,1.49f,.95f},{2.5f,2.08f,1.1f,.84f},{4.25f,2.15f,.79f,.69f},{5.9f,2.1f,.64f,.56f},{7.4f,1.99f,.4f,.35f},{8.9f,1.82f,.012f,.012f}},48,0);
-    else shell(m,0,{{-6,2,.81f,.81f},{-4.9f,2,1.11f,1},{-2.6f,2,1.59f,1.05f},{0,2.01f,1.72f,1.04f},{2.7f,2.09f,1.25f,.92f},{4.4f,2.06f,.94f,.78f},{5.9f,2.02f,.75f,.63f},{7.5f,1.99f,.36f,.32f},{8.22f,1.93f,.016f,.016f}},48,1);
+    else shell(m,0,{{-6,2,.81f,.81f},{-4.9f,2,1.11f,1},{-2.6f,2,1.59f,1.05f},{0,2.01f,1.72f,1.04f},{2.7f,2.09f,1.25f,.92f},{4.4f,2.06f,.94f,.78f},{5.9f,2.02f,.75f,.63f},{7.5f,1.99f,.36f,.32f},{8.22f,1.93f,.016f,.016f}},48,type);
     m.st=edge;
     shell(m,0,{{-5.6f,2.41f,.08f,.1f},{-2.7f,2.66f,.49f,.4f},{1.4f,2.85f,.68f,.42f},{4,2.66f,.39f,.21f}});
     // Canopy sill, metal bows and smoked, high-gloss bubble.
@@ -293969,6 +295008,22 @@ struct Hangar {
         return P(lerpM(lerpM(-2.11f,-6.17f,v),lerpM(-5.3f,-6.65f,v),u),
                  2.45f+u*(dart?2.65f:3.27f),z+t*(.145f-.095f*u)*(.14f+3.3f*v*(1-v)));
       };
+
+      if(type==2)for(float face:{-1.f,1.f}){
+        // The Hours' insignia follows the taper on both sides of the fin.
+        auto stripe=[&](float u,float v,float u1,float v1){
+          vec3 a;
+          m.st=paint;
+          for(int k=0;k<=8;k++){
+            float t=k/8.f;
+            vec3 p=fin(lerpM(u,u1,t),lerpM(v,v1,t),face)+vec3{0,0,.013f*face};
+            if(k)m.cyl(a,p,.022f,.022f,6,false);
+            a=p;
+          }
+        };
+        for(float a:{.26f,.56f})stripe(.49f,a,.69f,.82f-a);
+        for(float u:{.49f,.69f})stripe(u,.23f,u,.59f);
+      }
       float U[]={0,.24f,.37f,.425f,.74f,.775f,.88f,.95f,1},V[]={0,.08f,.23f,.44f,.67f,.715f,.735f,.96f,1};
       for(int i=0;i<8;i++)for(int j=0;j<8;j++){
         float u=U[i],v=V[j],p=U[i+1],q=V[j+1];
@@ -294067,6 +295122,7 @@ struct Hangar {
       m.clear(); build(b,i); body[i].upload(m);
       m.clear(); interior(b,i); cabin[i].upload(m);
     }
+    m.clear(); build(b,2); body[2].upload(m);
     m.clear(); gear(b); legs.upload(m);
   }
   static vec3 seat(){return {4.34f,3.21f,0};}
@@ -294075,10 +295131,11 @@ struct Hangar {
       auto j=jetBerth(i);
       if(i==s.jet || len2(j.pos-v.eye)>630*630)continue;
       mat4 x=mAt(j.pos,j.yaw);
-      R.inst(&body[j.kind],x);
+      R.inst(&body[(i==3 && (LCLine::mission==20 || LCLine::mission==21))?2:j.kind],x);
       if(len2(j.pos-v.eye)<210*210)R.inst(&legs,x);
     }
     if(s.jet<0)return;
+    if(LCLine::flying())LCLine::drawAir(b,s,v);
     auto j=jetBerth(s.jet);
     mat4 x=jetFrame(s);
     if(inside){
@@ -294255,13 +295312,19 @@ struct JetPilot {
       jetAway=-1;
       int pick=beside();
       if(pick<0)return false;
-      if(missions.cur>=0){
+      if(missions.cur>=0 || !missions.race.gate.empty() || under::job.state==under::Job::TAKEN){
         gDash.hint("Finish your job to fly from Quay 87",.22f);return false;
+      }
+      if(LCLine::mission && !LCLine::permittedJet(pick)){
+        gDash.hint(LCLine::flight==1?"Wrench needs the Kestrel 27":"Complete your current objective before flying",.25f);
+        return false;
       }
       if(!k.hit[K_ENTER]||player.sinceMode<.2f){
         gDash.hint(std::string("[F]  Pilot ")+name(pick),.22f);return false;
       }
       *this=JetPilot(); jetAway=pick;
+      if(LCLine::permittedJet(pick)){police.clear();hero.heat=0;LCLine::flight=2;LCLine::flash=0;}
+      if(LCLine::flying()&&LCLine::mission==20)speechBus::once(20,0,speechBus::PLANE);
       auto home=jetBerth(pick);
       entry=xform(mAt(home.pos,home.yaw),{4,0,pick<4?-2.65f:2.65f});
       player.mode(PM_JET);player.aiming=false;player.aimW=0;player.nearVeh=-1;
@@ -294269,6 +295332,7 @@ struct JetPilot {
       snd.play(SX_DOOR,.55f);return true;
     }
     if(hero.dead||hero.busted||jetAway<0){
+      if(LCLine::flying())LCLine::flight=-1;
       jetAway=-1;player.toFoot(hero.p,hero.yaw);return false;
     }
     const bool up=k.down[K_UP],down=k.down[K_DOWN];
@@ -294282,7 +295346,11 @@ struct JetPilot {
       return true;
     }
     if(state==READY || state==PARKED){
-      if(k.hit[K_ENTER] && time>.18f){leave();return true;}
+      if(k.hit[K_ENTER] && time>.18f){
+        if(LCLine::flying())LCLine::flight=state==PARKED && LCLine::beacons==LCLine::quota()?3:1;
+        if(LCLine::mission)speechBus::clear();
+        leave();return true;
+      }
       if(up){if(state==PARKED)lineUp();stage(LAUNCH);}
     }
     float lastCushion=cushion;
@@ -294361,6 +295429,7 @@ struct JetPilot {
     if((state==FLY || state==RETURN) && contact()){
       stage(RECOVER);speed=0;hero.p=old;snd.play(SX_LAND,.9f);
     }
+    LCLine::capture();
     float target=state==LAUNCH?1:state==FLY?(up?1:down?.21f:.34f+.0042f*speed):
                  state==RETURN?.68f:state==FINAL?.31f:.1f;
     thrust=damp(thrust,target,4,DT);
@@ -294395,6 +295464,322 @@ struct JetPilot {
   void panel(const Snap&,const View&,float,GLuint,int,int);
 };
 static JetPilot sortie;
+namespace LCLine {
+static vec3 gatePoint(int id){
+  float yaw=0;
+  return under::entrance(from(id),hero.p,yaw);
+}
+static vec3 jetPoint(){
+  const auto j=jetBerth(2);
+  return xform(mAt(j.pos,j.yaw),{4,0,-2.65f});
+}
+static vec3 ramp(){return {-625,CURB,864};}
+static void hauler(int index){
+  truck=(index>=0 && index<VEH_MAX && cars.v[index].on && cars.v[index].kind==VK_TRUCK)?index:-1;
+  truckGen=truck<0?0:cars.v[truck].gen;
+}
+static bool delivered(){
+  if(mission!=19 || hero.mode!=PM_CAR || truck<0 || hero.veh!=truck)return false;
+  const auto &c=cars.v[truck];
+  if(!c.on || c.gen!=truckGen || c.kind!=VK_TRUCK || c.health<=0 || c.burn>.01f)return false;
+  const vec3 d=c.p-ramp();
+  // Only count a real approach to the ramp. The street below it is walkable too.
+  if(d.z>=-6 && d.z<=81 && fabsf(d.x)<5.35f && fabsf(d.y-14.86f*sat(d.z/81))<1.6f)
+    return true;
+  return d.z>81 && d.z<130 && c.p.x>-780 && c.p.x<-575 && fabsf(c.p.y-15)<1.6f;
+}
+static void abort(){
+  if(ride==1 || ride==2){
+    if(under::gate.t>=0)under::gate.t=-1,player.fadeT=0;
+    if(ride==2 && under::run.on()){
+      failure="Service interrupted.";
+      under::surface(false);
+    }
+    ride=-1;
+  }
+  if(flight==1 || flying()){
+    if(flying() && hero.mode==PM_JET){
+      W.stream(sortie.entry,{},true);
+      sortie.leave();
+      player.fadeT=1;
+    }
+    flight=-1;
+  }
+}
+static void reset(){
+  LCLine::abort();
+  mission=ride=flight=wave=beacons=0;
+  clockLeft=-1;flash=boarding=0;
+  tape=cache=arrived=false;
+  failure=nullptr;truck=-1;truckGen=0;
+}
+static void dashboard(){
+  using namespace under;
+  const bool finale=mission==21;
+  const float cx=ink.W*.5f;
+  auto tint=[](unsigned col,float a=1.f){return Ink::C(col,a);};
+  const unsigned gold=0xffbc53,cyan=0x65ecee,paper=0xeefff9,dark=0x06121c,warn=0xff6952;
+  if(run.phase==DEAD || run.phase==UP){
+    const char* text=run.phase==DEAD?"SIGNAL LOST":failure?failure:finale?"BLACKWATER":"THE HOUSE TAPE";
+    ink.text(FN_CAPS,22,cx,ink.H*.5f,tint(run.phase==DEAD||failure?warn:cyan),text,0);
+    return;
+  }
+  const bool train=run.phase==BOARD || run.phase==RIDE;
+  const bool fight=run.phase==FIGHT;
+  const bool board=run.phase==CLEAR && !arrived;
+  int remaining=std::max(run.left,hordeAlive());
+  std::string action;
+  if(run.phase==READY)action=arrived?"Hold the train doors":"Clear the platform";
+  else if(fight)action=fmt("Clear the %s    /    %02d left",aboard(me.p)?"car":"platform",remaining);
+  else if(train)action=remaining?fmt("Sweep the car    /    %02d left",remaining):fmt("Next stop    /    %s",destination());
+  else if(board)action=trainState()!=TR_OPEN?"Stand behind the line":fmt("Board the last train    /    %02d s",std::max(0,(int)ceilf(80-run.t)));
+  else if(!finale && !tape)action="Find the tape in the old lab";
+  else action=fmt("Take the stairs    /    %s",destination());
+  const float hw=224;
+  ink.box(cx-hw,20,2*hw,64,5,tint(dark,.9f));
+  ink.box(cx-hw,20,3,64,1,tint(board && run.t>65?warn:gold));
+  ink.text(FN_CAPS,12,cx-hw+15,37,tint(gold),finale?"21    /    LAST CALL":"13    /    DEAD AIR");
+  ink.text(FN_CAPS,12,cx+hw-15,37,tint(cyan),fmt("%s   /   %d OF %d",train?"EXPRESS":stationName(run.station),wave,finale?2:1),1);
+  ink.text(FN_BODY,19,cx-hw+15,63,tint(board && run.t>65?warn:paper),action);
+  if(finale && clockLeft>=0){
+    int q=std::max(0,(int)ceilf(clockLeft));
+    ink.box(ink.W-234,21,213,34,4,tint(dark,.91f));
+    ink.text(FN_CAPS,12,ink.W-128,38,tint(q<90?warn:gold),fmt("BOOK CLOSES 4:59     %02d:%02d",q/60,q%60),0);
+  }
+  const char *bark=nullptr;
+  if(flash>0)bark=cache?"Cache secured    /    +3 TAR":"House tape recovered";
+  else if(run.phase==READY && !arrived)
+    bark="LMB  Fire     RMB  Aim     R  Reload     Wheel  Switch weapon";
+  if(bark){
+    float w=ink.width(FN_BODY,16,bark)+36,y=ink.H-135;
+    ink.box(cx-w*.5f,y-18,w,36,4,tint(dark,.94f));
+    ink.text(FN_BODY,16,cx,y,tint(flash>0?gold:paper),bark,0);
+  }
+}
+// ---- Route markers are objective geometry only. Collision and flight controls stay with JetPilot. ----
+struct Beacon {vec3 p;const char *name;};
+static vec3 capturedNormal;
+static const Beacon& beacon(int index){
+  // The Spire gate is on the approach side of the crown. The return lane runs south of the tip.
+  static const Beacon chain[]={{{-500,165,720},"BLACKWATER"},{{1285,178,645},"DROWNED QUARTER"},
+                               {{320,238,93},"THE NEEDLE"},{{-957,176,32},"THE SPAN"}};
+  return chain[mission==21?(index?2:0):std::max(0,std::min(index,3))];
+}
+static void capture(){
+  if(!flying())return;
+  flash=std::max(0.f,flash-DT);
+  if(sortie.state!=JetPilot::FLY || beacons>=quota())return;
+  if(len2(hero.p-beacon(beacons).p)>101*101)return;
+  capturedNormal=norm(flat(hero.p-beacon(beacons).p));
+  if(len2(flat(capturedNormal))<.1f)capturedNormal=-yawDir(hero.yaw);
+  ++beacons;flash=4.8f;
+  if(beacons==quota())speechBus::add("WRENCH",mission==21?"Welcome home, Broker.":"All four. Bring her home.",speechBus::PLANE);
+  else if(mission==21)speechBus::line(LC::sign.back(),speechBus::PLANE);
+  else if(beacons==2){
+    speechBus::once(20,2,speechBus::PLANE);speechBus::once(20,1,speechBus::PLANE);
+  }
+  snd.play(SX_BELL,.56f,0,1.08f+.09f*beacons);
+  if(beacons==quota())snd.play(SX_PASSED,.47f);
+}
+static void drawAir(MB b,const Snap &s,const View &v){
+  if(!flying() || s.jet<0)return;
+  if(sortie.state!=JetPilot::FLY && sortie.state!=JetPilot::RETURN)return;
+  // The target changes at the generous capture distance. Leave its physical
+  // ring in place long enough to fly through it, with a brief cyan pulse.
+  if(beacons && flash>1.3f){
+    const vec3 center=beacon(beacons-1).p;
+    if(len2(v.eye-center)<240*240){
+      vec3 side{-capturedNormal.z,0,capturedNormal.x};
+      float life=smooth(1.3f,3.8f,flash);
+      auto last=[&](float a){return center+side*(74*cosf(a))+vec3{0,74*sinf(a),0};};
+      b.st=S(0x54f5e1,M_GLOW,.31f,life*.95f);
+      for(int i=0;i<80;i++)
+        b.cyl(last(TAU*i/80),last(TAU*(i+1)/80),.91f*life,.91f*life,6,false);
+    }
+  }
+  if(beacons>=quota() || sortie.state!=JetPilot::FLY)return;
+  const vec3 p=beacon(beacons).p;
+  if(len2(p-v.eye)>1150*1150)return;
+  // Face the approaching aircraft. A complete amber annulus, broken cyan chase and four range ticks.
+  const vec3 normal=len2(flat(v.eye-p))<1?-yawDir(s.heading):norm(flat(v.eye-p)),right{-normal.z,0,normal.x},up{0,1,0};
+  auto point=[&](float a,float r){return p+right*(r*cosf(a))+up*(r*sinf(a));};
+  const int N=80;
+  for(int j=0;j<N;j++){
+    float a=TAU*j/N,q=TAU/N;
+    b.st=S(0xffaf3e,M_GLOW,.31f,.70f);b.cyl(point(a,74),point(a+q,74),1.04f,1.04f,6,false);
+    if(j%5<3){
+      float theta=a+gTime*.147f;
+      b.st=S(0x4ef6ef,M_GLOW,.27f,.76f);b.cyl(point(theta,78),point(theta+q,78),.54f,.54f,5,false);
+    }
+    if(j%20==0){
+      b.st=S(0xffdb8a,M_GLOW,.31f,.82f);
+      b.cyl(point(a,64),point(a,84),.45f,1.03f,6);
+      b.cyl(point(a,64),point(a+.06f,69),.65f,.4f,6);
+      b.cyl(point(a,64),point(a-.06f,69),.65f,.4f,6);
+    }
+  }
+}
+static void instruments(const Snap &s,const View &v){
+  if(!flying())return;
+  const int count=quota();
+  bool full=beacons>=count,finale=mission==21,manual=sortie.state==JetPilot::FLY;
+  const float c=ink.W*.5f,h=ink.H;
+  auto C=[](unsigned col,float a=1.f){return Ink::C(col,a);};
+  const unsigned dark=0x041426,teal=0x75fff2,amber=0xffc45a,paper=0xeaffff;
+  const Beacon &next=beacon(beacons);
+  auto state=sortie.state;
+  std::string label=full?"QUAY 87":next.name;
+  std::string hint;
+  if(state==JetPilot::READY)hint=ink.mark("W")+(full?"   Relaunch and land":"   Launch");
+  else if(state==JetPilot::RECOVER)hint="Relaunch from deck";
+  else if(state==JetPilot::PARKED)hint=full?ink.mark("F")+"   Leave the jet":ink.mark("W")+"   Relaunch";
+  else if(state==JetPilot::LAUNCH)hint=full?"Return for landing":"Bank right over the water";
+  else if(state==JetPilot::RETURN || state==JetPilot::FINAL || state==JetPilot::ROLL)
+    hint=full?"Returning to deck":"Relaunch after landing";
+  else if(full)hint=ink.mark("R")+"   Assisted return";
+  else{
+    vec3 d=next.p-s.pos;
+    float heading=wrapPi(atan2f(d.z,d.x)-s.heading);
+    int angle=int(lroundf(fabsf(heading)*180/PI));
+    hint=angle<=3?"ON COURSE":fmt("%s %02d DEG",heading<0?"LEFT":"RIGHT",angle);
+    hint+=fmt("    /    %s %d M",fabsf(d.y)<14?"ALT":d.y>0?"CLIMB TO":"DIVE TO",int(lroundf(next.p.y-WATER_Y)));
+    // Keep an aim point visible beyond the scene's far plane and in heavy rain.
+    const vec3 z=norm(v.at-v.eye),x=norm(cross(z,v.up)),y=cross(x,z),rel=next.p-v.eye;
+    const float depth=dot(z,rel),scale=h*.5f/tanf(v.fov*.5f);
+    if(depth>2){
+      float a=c+dot(x,rel)*scale/depth,b=h*.5f-dot(y,rel)*scale/depth;
+      if(a>62 && a<ink.W-62 && b>160 && b<h-68){
+        float r=clampf(74*scale/depth,14,39);
+        ink.ring(a,b,r,4,C(dark,.70f));
+        ink.ring(a,b,r,1.65f,C(amber));
+        ink.disc(a,b,2.4f,C(teal));
+        for(float side:{1.f,-1.f}){
+          ink.line({a+side*(r-5),b},{a+side*(r+6),b},2.1f,C(teal));
+          ink.line({a,b+side*(r-5)},{a,b+side*(r+6)},2.1f,C(teal));
+        }
+      }
+    }
+  }
+  float top=manual?91:90;
+  ink.box(c-203,top,406,55,5,C(dark,.89f));
+  ink.box(c-203,top,3,55,1,C(full?teal:amber));
+  ink.text(FN_CAPS,12,c-189,top+15,C(full?teal:amber),fmt("%s    /    %d OF %d",finale?"VICTORY LAP":"QUAY 87",beacons,count));
+  ink.text(FN_CAPS,12,c+190,top+15,C(paper),hint,1);
+  ink.text(FN_CAPS,14,c-189,top+36,C(paper),label);
+  if(!full)ink.text(FN_CAPS,13,c+189,top+36,C(teal),fmt("%d M",int(len(next.p-s.pos))),1);
+  for(int i=0;i<count;i++){
+    float step=402.f/count;
+    ink.box(c-199+i*step,top+53,step-3,2,0,C(i<beacons?teal:i==beacons?amber:0x314454));
+  }
+}
+} // LCLine
+
+namespace LCLine {
+// The abandoned exchange in the passage behind the Drowned Quarter turnstiles.
+// Cassette is intentional, slim amber metal shell, black reels and white leaders.
+// Archive terminal and pressure rack replace one news box and have solid bases.
+static void drawLab(MB b){
+  if(!lab()||len2(under::me.p-recorder)>62*62)return;
+  b.X=mTrans({recorder.x,0,recorder.z});
+  const auto steel=S(0x858fac,M_METAL,.24f,0,.68f), shell=S(0x354357,M_STEEL,.49f,0,.79f),
+      dark=S(0x0d1523,M_METAL,.43f,0,.44f), line=S(0x44e6fb,M_GLOW,.31f,.64f),
+      amber=S(0xff9131,M_GLOW,.28f,.47f),tan=S(0xffd184,M_METAL,.28f,0,.66f);
+  float phase=gTime*4.85f;
+  // The return wall of the lab. Keep the rack flush with the tiled wall so
+  // the passage to the turnstiles stays clear for every stair layout.
+  b.st=dark;b.roundBox({-.629f,1.108f,1.376f},{.049f,.918f,.721f},.018f);
+  for(float z:{.673f,2.079f}){
+    b.st=steel;b.cyl({-.562f,.07f,z},{-.562f,2.284f,z},.028f,.028f,8);
+    b.st=amber;b.box({-.532f,1.013f,z},{.006f,.201f,.008f});
+  }
+  for(int j=0;j<4;j++){
+    float z=.89f+j*.326f;
+    b.st=shell;
+    b.cyl({-.537f,.52f,z},{-.537f,1.795f,z},.096f,.096f,16);
+    b.st=steel;
+    for(float y:{.51f,.64f,1.6f,1.78f})
+      b.cyl({-.537f,y,z},{-.537f,y+.054f,z},.105f,.105f,16);
+    b.st=dark;
+    b.box({-.438f,1.118f,z},{.01f,.402f,.047f});
+    for(int n=0;n<9;n++){
+      b.st=n<(j==2?7:4-j)?(j==2?amber:line):shell;
+      b.box({-.426f,.807f+n*.077f,z},{.005f,.023f,.031f});
+    }
+    b.st=steel;
+    b.tube({{-.531f,1.841f,z},{-.531f,2.014f,z},{-.551f,2.096f,z-.035f},{-.663f,2.11f,z-.043f}},.019f,7);
+    b.st=tan;
+    b.tube({{-.527f,.54f,z},{-.527f,.37f,z},{-.55f,.286f,z+.023f},{-.659f,.257f,z+.074f}},.017f,7);
+  }
+  b.st=dark;b.box({-.568f,2.185f,1.377f},{.112f,.067f,.739f});
+  b.st=line;b.box({-.478f,2.116f,1.377f},{.017f,.008f,.601f});
+  b.st=shell;b.tube({{-.632f,2.203f,1.94f},{-.632f,2.203f,.342f},
+                     {-.521f,2.116f,.091f},{-.461f,1.97f,-.2f}},.023f,7);
+  R.light(recorder+vec3{-.21f,.806f,1.42f},{.085f,.51f,.75f},2.4f);
+  b.st=dark;b.roundBox({0,1.14f,-.35f},{.556f,1.14f,.203f},.036f);
+  for(float d:{1.f,-1.f}){
+    float x=d*.548f;
+    b.st=steel;b.cyl({x,0,-.34f},{x,2.38f,-.34f},.034f,.034f,10);
+    b.st=line;b.box({x,1.64f,-.29f},{.009f,.529f,.009f});
+    b.st=dark;b.box({d*.445f,.479f,.021f},{.052f,.479f,.203f});
+    b.st=shell;b.cyl({x,.13f,.241f},{x,2.33f,-.283f},.014f,.014f,7);
+    b.st=tan;
+    b.tube({{d*.504f,1.00f,.143f},{d*.498f,1.078f,.025f},{d*.461f,1.12f,-.055f},
+            {d*.461f,1.68f,-.092f},{d*.427f,1.76f,-.166f}},.012f,6);
+  }
+  b.st=steel;b.roundBox({0,.91f,-.095f},{.566f,.053f,.427f},.021f);
+  b.st=shell;b.roundBox({0,.46f,-.1f},{.436f,.425f,.319f},.024f);
+  for(int j=0;j<3;j++){
+    float y=.229f+j*.244f;
+    b.st=dark;b.roundBox({0,y,.229f},{.39f,.104f,.011f},.009f);
+    b.st=steel;b.box({0,y+.045f,.249f},{.156f,.009f,.021f});
+    for(int k=0;k<6;k++){b.st=(j+k)%4?steel:amber;b.box({-.322f+.032f*k,y-.062f,.241f},{.009f,.009f,.004f});}
+  }
+  b.st=dark;b.roundBox({0,2.302f,-.241f},{.593f,.051f,.262f},.03f);
+  b.st=tape?line:amber;b.box({0,2.29f,.026f},{.501f,.008f,.009f});
+  b.st=shell;b.roundBox({0,1.748f,-.131f},{.438f,.332f,.105f},.027f);
+  b.st=dark;b.roundBox({0,1.767f,-.033f},{.39f,.249f,.029f},.022f);
+  b.st=S(0x052a36,M_GLOW,.25f,.062f);b.box({0,1.763f,.002f},{.35f,.2f,.009f});
+  for(int i=0;i<36;i++){
+    float a=i-.5f*35, x=.018f*a;
+    float s=.009f+.066f*fabsf(sinf(phase*.5f+a*.46f)+.60f*cosf(.733f*a-phase));
+    b.st=i%7?line:amber;
+    b.box({x,1.746f,.013f},{.0024f,tape?.003f:s,.001f});
+  }
+  b.st=line;b.box({-.245f,1.922f,.014f},{.076f,.005f,.002f});b.box({-.266f,1.602f,.014f},{.057f,.003f,.002f});
+  for(int j=0;j<8;j++){
+    b.st=j*2<8+8*sinf(phase*.27f)?amber:dark;
+    b.box({.155f+j*.023f,1.917f,.014f},{.007f,.009f,.002f});
+  }
+  b.st=dark;b.roundBox({0,1.085f,.028f},{.221f,.12f,.191f},.013f);
+  b.st=steel;b.box({0,1.191f,.106f},{.205f,.038f,.10f});
+  b.st=dark;b.box({0,1.202f,.139f},{.149f,.03f,.083f});
+  for(int j=0;j<6;j++){b.st=(j==2)?amber:steel;b.box({-.151f+j*.058f,1.02f,.232f},{.022f,.018f,.02f});}
+  // Four capped ampoules with dark resin in an insulated caddy.
+  for(float d:{1.f,-1.f}){
+    b.st=dark;b.roundBox({.343f*d,1.015f,.088f},{.112f,.052f,.13f},.008f);
+    for(float a:{-.047f,.047f}){
+      vec3 p{.344f*d+a,1.036f,.083f};
+      if(d<0 || !cache){
+        b.st=S(0x41304b,M_METAL,.12f,0,.4f);
+        b.cyl(p,p+vec3{0,.241f,0},.038f,.038f,12);
+        b.st=steel;b.cyl(p+vec3{0,.238f,0},p+vec3{0,.27f,0},.041f,.039f,12);
+        b.st=d>0?amber:line;b.cyl(p+vec3{0,.185f,0},p+vec3{0,.202f,0},.039f,.039f,12,false);
+      }
+    }
+  }
+  if(!tape){
+    b.st=tan;b.roundBox({0,1.249f,.208f},{.114f,.065f,.018f},.007f);
+    b.st=amber;b.box({0,1.295f,.227f},{.098f,.007f,.001f});
+    for(float x:{-.055f,.055f}){
+      b.st=dark;b.cyl({x,1.238f,.226f},{x,1.238f,.23f},.027f,.027f,14);
+      b.st=steel;b.cyl({x,1.238f,.23f},{x,1.238f,.232f},.009f,.009f,10);
+    }
+    b.st=dark;b.box({0,1.238f,.227f},{.033f,.009f,.002f});
+    R.light(recorder+vec3{0,.17f,.487f},vec3{2.96f,1.12f,.133f}*(.73f+.2f*sinf(phase)),2.55f);
+  }
+  R.light(recorder+vec3{0,.882f,.45f},{.12f,1.72f,2.53f},4.75f);
+}
+}
 void JetPilot::panel(const Snap &s,const View &v,float dt,GLuint fb,int pw,int ph){
   ink.begin(fb,pw,ph);
   auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
@@ -294405,7 +295790,7 @@ void JetPilot::panel(const Snap &s,const View &v,float dt,GLuint fb,int pw,int p
   bool stopped=state==PARKED||state==READY;
   const char *phase=state==LAUNCH?"CATAPULT":state==READY?"CLEARED FOR LAUNCH":state==RETURN?"AUTO RETURN":
       state==FINAL?"ON APPROACH":state==ROLL?"ARRESTING":state==PARKED?"DECK SECURE":state==RECOVER?"FLIGHT RESET":
-      edge?"LIMIT   /   TURNING":warn>0?"PULL UP":"FREE FLIGHT";
+      edge?"LIMIT   /   TURNING":warn>0?"PULL UP":LCLine::flying()?"LAST CALL":"FREE FLIGHT";
   bool alert=state==RECOVER||(state==FLY&&(edge||warn>0));
   ink.box(c-174,16,348,49,6,C(dark,.84f));
   ink.text(FN_CAPS,12,c-156,32,C(teal),name(s.jet));
@@ -294419,7 +295804,9 @@ void JetPilot::panel(const Snap &s,const View &v,float dt,GLuint fb,int pw,int p
     for(int i=-12;i<=12;i++){
       float x=c+i*10;ink.line({x,71},{x,71+(i%3?4.f:8.f)},1,C(paper,.65f));
     }
-    float d=wrapPi(atan2f(home.z,home.x)-s.heading);
+    vec3 destination=LCLine::flying() && state==FLY && LCLine::beacons<LCLine::quota() ?
+        LCLine::beacon(LCLine::beacons).p-s.pos : home;
+    float d=wrapPi(atan2f(destination.z,destination.x)-s.heading);
     ink.box(c-1,70,2,15,0,C(teal));ink.ring(c+118*d/PI,79,4,2,C(amber));
   }
   float offset=std::min(w*.307f,h*.48f);
@@ -294449,6 +295836,7 @@ void JetPilot::panel(const Snap &s,const View &v,float dt,GLuint fb,int pw,int p
     }
   }
   chart.radar(s,v,dt,98,h-126,68,.93f);
+  LCLine::instruments(s,v);
   if(help || stopped){
     struct Bind{const char *k,*a;};
     std::vector<Bind> row;
@@ -294989,6 +296377,7 @@ struct RoomArt {
     for(float x:{-1.4f,1.4f})box({x,.009f,0},{.02f,.008f,13.54f},brass);
   }
   void ticker(float t){
+    if(LC::broker)callTicker();
     for(int i=0;i<54;i++){
       float x=(i-26.5f)*.141f,y=5.4f+.32f*sinf(i*.24f+t)+.141f*cosf(.631f*i-t*2.5f);
       bool rise=cosf(i*.24f+t)>.15f;
@@ -294996,7 +296385,7 @@ struct RoomArt {
         Finish f=emit(rise?0x45ffb3:0xff6231,.34f);
         box({x,y,-3.39f+s*.464f},{.038f,.099f+.062f*sinf(i*1.679f+t),.014f},f);
         box({x,y,-3.39f+s*.461f},{.009f,.261f,.011f},f);
-        box({x,6.18f,-3.39f+s*.467f},{.042f,.033f,.011f},emit(i%8?key:accent,.27f));
+        if(!LC::broker)box({x,6.18f,-3.39f+s*.467f},{.042f,.033f,.011f},emit(i%8?key:accent,.27f));
       }
     }
   }
@@ -295319,6 +296708,370 @@ struct RoomArt {
       }
     }
   }
+  // Last Call -- local-space moving props. Model and collision remain those of
+  // the public room. These pieces draw only into the current frame's actor MB.
+  static constexpr unsigned callGold=0xffab2b,callBlue=0x18b6ff;
+  void callLight(vec3 p,unsigned c,float strength,float range,vec3 tube={}){
+    R.lights.push_back(fixture(p,c,strength,range,tube,.095f));
+  }
+  void callSeal(vec3 p,vec3 right,vec3 up,float r,float light){
+    Finish gold=emit(callGold,light),blue=emit(callBlue,light);
+    rod(p-right+up,p+right+up,r,gold,7);rod(p-right-up,p+right-up,r,blue,7);
+    rod(p-right+up,p+right-up,r*.86f,gold,7);rod(p+right+up,p-right-up,r*.86f,blue,7);
+  }
+  void callGlyph(vec3 p,const View &cam,float t){
+    // Draw real geometry in the depth pass. It never projects through
+    // characters, walls or machinery like an always-on-screen waypoint.
+    vec3 d=flat(cam.eye-p);float range=len(d);
+    if(range<.035f||range>10.f||dot(cam.at-cam.eye,p-cam.eye)<0)return;
+    d=norm(d);
+    float pulse=.5f+.5f*sinf(t*3.35f),power=(.31f+.24f*pulse)*smooth(0.f,1.f,10.f-range);
+    float size=.083f+.007f*range+.011f*pulse;
+    vec3 x{d.z*size,0,-d.x*size},y{0,size,0};
+    p.y+=.018f*sinf(t*2.35f);
+    callSeal(p,x*.68f,y*.96f,size*.102f,power);
+    for(float side:{-1.f,1.f}){
+      arc(p,x*(side*1.52f),y*(side*1.52f),size*.056f,emit(side<0?callBlue:callGold,power),PI*.411f,10);
+      rod(p+x*(1.9f*side),p+x*((2.04f+.51f*pulse)*side),.005f,emit(0xfffada,power),6);
+    }
+    oval(p,{.022f,.022f,.022f},emit(0xffffef,power*1.1f),7);
+  }
+  void callLedger(vec3 p,int filled,int held,bool lens,float t){
+    Finish hide=S(0x18131a,M_PLAIN,.39f),leaf=S(0xc9a870,M_PLAIN,.5f),inkBlue=alloy(0x111823,.35f);
+    box(p+vec3{0,.016f,0},{.495f,.016f,.326f},hide,.014f);
+    for(float s:{-1.f,1.f}){
+      vec3 a=p+vec3{s*.244f,0,0};
+      box(a+vec3{0,.052f,0},{.224f,.024f,.301f},leaf,.01f);
+      for(int k=0;k<4;k++)box(a+vec3{0,.035f+k*.009f,.302f},{.216f,.0009f,.001f},brass);
+      box(a+vec3{0,.081f,0},{.225f,.009f,.301f},hide,.008f);
+      box(a+vec3{0,.091f,0},{.209f,.002f,.283f},brass);
+      box(a+vec3{0,.094f,0},{.203f,.002f,.277f},inkBlue);
+      for(float z:{-1.f,1.f}){
+        vec3 corner=p+vec3{s*.473f,.022f,z*.301f};
+        box(corner,{.025f,.024f,.028f},brass,.008f);
+        vec3 stud=a+vec3{s*.187f,.098f,z*.259f};
+        round(stud,.0028f,.008f,brass,12);
+        rod(stud,stud-vec3{.07f*s,0,0},.0017f,brass,5);
+        rod(stud,stud-vec3{0,0,.068f*z},.0017f,brass,5);
+      }
+      for(int k=0;k<35;k++){
+        float z=(k-17)*.014f;
+        box(a+vec3{.13f*s,.097f,z},{.017f+(k%5==2?.019f:.003f),.001f,.001f},brass);
+      }
+      // A leather strap, two press studs, gilded edges and a fabric bookmark.
+      box(p+vec3{s*.475f,.056f,0},{.031f,.024f,.044f},hide,.009f);
+      round(p+vec3{s*.486f,.082f,0},.003f,.012f,brass,12);
+    }
+    box(p+vec3{.315f,.042f,.336f},{.017f,.001f,.041f},soft(0x9a2937));
+    rod(p+vec3{0,.077f,-.32f},p+vec3{0,.077f,.32f},.031f,hide,16);
+    for(float z:{-.29f,-.26f,-.14f,.14f,.26f,.29f})
+      rod(p+vec3{0,.077f,z-.006f},p+vec3{0,.077f,z+.006f},.033f,brass,14);
+    callSeal(p+vec3{0,.111f,0},{.029f,0,0},{0,0,.045f},.003f,.31f);
+    for(int i=0;i<6;i++){
+      float side=i%2?1.f:-1.f;
+      vec3 a=p+vec3{side*.203f,.097f,(i/2-1)*.178f};
+      round(a,.003f,.078f,brass,28);round(a+vec3{0,.004f,0},.003f,.071f,black,28);
+      arc(a+vec3{0,.008f,0},{.059f,0,0},{0,0,.059f},.0017f,dark,TAU,22);
+      if(i<filled){
+        vec3 q=a+vec3{0,.017f,0};
+        round(q,.012f,.064f,alloy(0x161923,.24f),28);
+        round(q+vec3{0,.006f,0},.003f,.065f,emit(GANG_COL[i],.8f),28);
+        arc(q+vec3{0,.012f,0},{.056f,0,0},{0,0,.056f},.0032f,emit(GANG_COL[i],.79f),TAU,25);
+        float start=-.0055f*i;
+        for(int k=0;k<=i;k++)box(q+vec3{start+k*.011f,.013f,0},{.003f,.002f,.014f},emit(GANG_COL[i],.45f));
+        callLight(q+vec3{0,.048f,0},GANG_COL[i],.045f,.24f);
+      }else if(lens){
+        float pulse=.36f+.25f*cosf(3.1f*t-.91f*i);
+        callSeal(a+vec3{0,.014f,0},{.018f,0,0},{0,0,.026f},.0027f,pulse);
+        if(i==filled)arc(a+vec3{0,.01f,0},{.061f,0,0},{0,0,.061f},.0027f,emit(callGold,pulse),TAU,24);
+      }
+    }
+    for(int i=filled;i<held;i++){
+      vec3 q=p+vec3{-.64f,.018f+.026f*(i-filled),.16f};
+      round(q,.012f,.066f,black);round(q,.004f,.067f,emit(GANG_COL[i],.58f));
+    }
+  }
+  void callCabinet(float open,int points,int streak,float t){
+    vec3 p{-3.25f,0,6.42f};
+    Finish ghost=emit(callBlue,.63f),gold=emit(callGold,.57f);
+    box(p+vec3{0,2.38f,.402f},{.55f,.278f,.056f},black,.026f);
+    for(float s:{-1.f,1.f}){
+      box(p+vec3{s*.504f,2.38f,.463f},{.009f,.222f,.012f},ghost);
+      box(p+vec3{s*.425f,1.56f,.127f},{.012f,.381f,.009f},gold);
+      box(p+vec3{s*.413f,.72f,.433f},{.012f,.209f,.014f},ghost);
+    }
+    // A real seven-segment marquee displays the score above the CRT.
+    int digit[10]={63,6,91,79,102,109,125,7,127,111};
+    for(int i=0;i<3;i++){
+      vec3 q=p+vec3{.226f*(1-i),2.404f,.468f};
+      int mask=digit[points%10];points/=10;
+      for(int j=0;j<7;j++){
+        bool horizontal=j==0||j==3||j==6;
+        float x=horizontal?0.f:j<=2?.072f:-.072f;
+        float y=j==0?.14f:j==3?-.14f:j==6?0.f:j==1||j==5?.07f:-.07f;
+        box(q+vec3{x,y,0},horizontal?vec3{.064f,.012f,.008f}:vec3{.012f,.057f,.008f},mask&(1<<j)?ghost:dark);
+      }
+      box(q+vec3{0,-.214f,0},{.094f,.013f,.009f},streak>=3-i?gold:dark);
+    }
+    box(p+vec3{0,1.55f,.138f},{.399f,.356f,.009f},alloy(0x080f26,.25f));
+    int pixels[]={56,124,254,214,254,254,170};
+    for(int i=0;i<7;i++)for(int j=0;j<8;j++)if(pixels[i]&(1<<j))
+      box(p+vec3{.054f*(j-4),1.566f+.052f*(3-i)+.041f*sinf(4*t),.156f},{.025f,.024f,.005f},open>.01f?gold:ghost);
+    float z=.444f+.394f*smooth(0.f,1.f,open);
+    box(p+vec3{0,.745f,.433f},{.281f,.091f,.016f},black);
+    box(p+vec3{0,.693f,z-.191f},{.252f,.018f,.197f},dark,.009f);
+    box(p+vec3{0,.751f,z},{.259f,.069f,.019f},black,.009f);
+    box(p+vec3{0,.764f,z+.023f},{.152f,.009f,.005f},open>.01f?gold:ghost);
+    if(open>.01f){
+      vec3 a=p+vec3{0,.723f,z-.155f};
+      round(a,.014f,.098f,brass);round(a+vec3{0,.015f,0},.003f,.087f,black);
+      arc(a+vec3{0,.021f,0},{.077f,0,0},{0,0,.077f},.007f,ghost,TAU,20);
+      callSeal(a+vec3{0,.023f,0},{.022f,0,0},{0,0,.032f},.004f,.61f);
+      callLight(a+vec3{0,.104f,0},callGold,.54f,.69f);
+    }
+    callLight(p+vec3{0,2.43f,.65f},callBlue,1.21f,2.24f);
+  }
+  void callCase(vec3 p,bool frozen){
+    Finish lid=alloy(frozen?0xceeaf0:0x38182c,.24f),rim=frozen?chrome:brass;
+    Finish band=emit(frozen?callBlue:0xff69b1,.56f);
+    box(p,{.239f,.119f,.37f},black,.032f);
+    box(p+vec3{0,.027f,0},{.242f,.023f,.371f},band,.014f);
+    box(p+vec3{0,.068f,0},{.241f,.049f,.371f},lid,.023f);
+    for(float d:{-1.f,1.f}){
+      box(p+vec3{0,0,d*.268f},{.249f,.125f,.032f},rim,.016f);
+      box(p+vec3{d*.244f,-.008f,0},{.014f,.034f,.112f},rim,.012f);
+      box(p+vec3{d*.261f,-.012f,0},{.008f,.009f,.074f},band);
+    }
+    for(int j=-3;j<=3;j++)box(p+vec3{0,.123f,j*.045f},{.138f,.005f,.011f},dark);
+    callLight(p+vec3{0,.32f,0},frozen?callBlue:0xff569e,.46f,1.55f);
+  }
+  void callFreezer(float open,float t){
+    const vec3 p{9.98f,0,6.77f};
+    Finish ice=emit(callBlue,.71f);
+    box(p+vec3{.484f,1.54f,0},{.083f,1.535f,.996f},dark);
+    for(float d:{-1.f,1.f}){
+      box(p+vec3{0,1.58f,d*.976f},{.371f,1.58f,.096f},chrome,.031f);
+      box(p+vec3{-.373f,1.53f,d*.948f},{.023f,1.45f,.019f},ice);
+      for(int i=0;i<6;i++)box(p+vec3{-.379f,.357f+i*.41f,d*.98f},{.024f,.071f,.081f},black);
+    }
+    box(p+vec3{0,3.09f,0},{.383f,.171f,1.052f},black,.026f);
+    for(int i=-4;i<=4;i++)box(p+vec3{-.391f,3.1f,i*.151f},{.011f,.062f,.044f},i%3?ice:chrome);
+    box(p+vec3{.048f,.45f,0},{.341f,.45f,.905f},black,.032f);
+    box(p+vec3{.047f,.914f,0},{.337f,.026f,.884f},ice);
+    callCase(p+vec3{.047f,1.061f,0},true);
+    for(int i=0;i<14;i++){
+      float y=.127f+i*.206f+2.864f*smooth(0.f,1.f,open);if(y>3.f)break;
+      box(p+vec3{-.309f,y,0},{.049f,.101f,.872f},alloy(i%3?0x536985:0x43516b),.017f);
+      box(p+vec3{-.364f,y+.077f,0},{.007f,.007f,.77f},black);
+    }
+    if(open<.51f){
+      vec3 q=p+vec3{-.373f,1.46f+2.864f*smooth(0.f,1.f,open),0};
+      box(q,{.072f,.208f,.15f},black,.032f);
+      for(float s:{-1.f,1.f})box(q+vec3{-.078f,0,s*.119f},{.009f,.175f,.012f},ice);
+    }else{
+      for(int i=0;i<15;i++){
+        float a=fmodf(i*.37f+t*.42f,1.f);
+        vec3 q=p+vec3{-.17f+.13f*sinf(i*3.1f+a),1.91f-a,.73f*sinf(i*4.55f)};
+        oval(q,{.008f,.012f,.008f},emit(0xd2fcff,.38f),5);
+      }
+    }
+    callLight(p+vec3{-.81f,2.9f,0},callBlue,2.13f,3.5f);
+  }
+  void callVelvet(float open,float t){
+    // Stanchions flanking the west banquette; the centre strand withdraws.
+    for(float side:{-1.f,1.f}){
+      vec3 p{-5.34f,0,side*1.78f};
+      round(p+vec3{0,.052f,0},.051f,.244f,brass);
+      round(p+vec3{0,.581f,0},.509f,.037f,brass,12);
+      round(p+vec3{0,1.065f,0},.033f,.095f,brass,14);
+      oval(p+vec3{0,1.161f,0},{.097f,.097f,.097f},brass);
+      vec3 u{0,1.068f,0};
+      for(int strand:{0,1}){
+        if(!strand&&open>.99f)continue;
+        vec3 span=strand?vec3{-3.77f,0,side*.47f}:vec3{0,0,-1.78f*side*(1-open)};
+        vec3 a=p+u;
+        for(int i=1;i<=16;i++){
+          float q=i/16.f;
+          vec3 b=p+u+span*q-vec3{0,.38f*sinf(q*(strand?PI:PI*.5f)),0};
+          rod(a,b,.051f,i==16&&!strand&&open>.02f?brass:soft(0xae1239),8);a=b;
+        }
+      }
+    }
+    callLight({-7.03f,2.46f,0},0xffbd66,.76f+1.91f*open,3.8f);
+    if(open>.12f){
+      vec3 q{-7.4f,.758f,0};
+      callCase(q,false);
+      for(int i=0;i<3;i++){
+        float r=.425f+.06f*i+.041f*sinf(t*3.f);
+        arc(q+vec3{0,.231f,0},{0,0,r},{r*.72f,0,0},.007f,emit(0xff9a5c,.43f),TAU,24);
+      }
+    }
+    for(float span:{1.86f,1.94f}){
+      arc({0,.028f,.71f},{span,0,0},{0,0,span},.018f,emit(span>1.9f?callGold:0xff3661,.47f),TAU,52);
+    }
+  }
+  void callBloom(float t){
+    vec3 p{3.59f,.808f,4.69f};
+    Finish blue=emit(0x398cff,.41f),gold=emit(callGold,.57f);
+    box(p+vec3{0,.096f,0},{.293f,.098f,.64f},alloy(0x264878),.059f);
+    for(float z:{-.585f,.585f})box(p+vec3{0,.12f,z},{.3f,.04f,.026f},brass,.019f);
+    box(p+vec3{-.294f,.12f,0},{.012f,.02f,.465f},blue);
+    for(int i=0;i<13;i++){
+      float a=i*2.398f;
+      vec3 base=p+vec3{.168f*sinf(a),.18f,.532f*cosf(a)};
+      vec3 bud=base+vec3{.042f*cosf(a+t),.21f+.184f*(i%3)+.036f*cosf(a*5),.067f*sinf(a)};
+      rod(base,bud,.009f,soft(0x41865e),6);
+      for(int k=0;k<6;k++){
+        vec3 axis=yawDir(a+k*TAU/6),edge=cross(axis,vec3{0,1,0})*.038f;
+        vec3 tip=bud+axis*.104f+vec3{0,.051f+.021f*sinf(a+k),0};
+        vec3 centre=bud+axis*.051f+vec3{0,.012f,0};
+        m.st=(i+k)%3?emit(0x1354dd,.14f):emit(0x1d7de9,.24f);
+        m.quad(bud,centre+edge,tip,centre-edge);m.quad(bud,centre-edge,tip,centre+edge);
+        rod(centre,tip,.003f,blue,5);
+      }
+      oval(bud+vec3{0,.026f,0},{.031f,.036f,.031f},gold,7);
+      float drift=fmodf(.41f*i+.352f*t,1.f);
+      oval(bud+vec3{-.09f*drift,.52f*drift,.026f*cosf(i+t)},{.007f,.007f,.007f},gold,5);
+    }
+    callLight({3.31f,1.81f,4.69f},0x408eff,1.7f,2.38f,{0,0,.51f});
+  }
+  void callBreaker(float t,bool red){
+    vec3 p{0,1.443f,-9.207f};
+    box(p,{.281f,.292f,.133f},black,.029f);
+    box(p+vec3{0,.004f,.144f},{.253f,.248f,.019f},dark,.014f);
+    for(float s:{-1.f,1.f}){
+      box(p+vec3{s*.181f,0,.167f},{.021f,.194f,.012f},emit(red?0xff3227:callBlue,.63f));
+      rod(p+vec3{s*.091f,.081f,.171f},p+vec3{s*.091f,.177f,.287f},.018f,brass);
+    }
+    rod(p+vec3{-.119f,.177f,.287f},p+vec3{.119f,.177f,.287f},.031f,alloy(0xce3b34),12);
+    for(int i=0;i<5;i++)box(p+vec3{0,-.179f+i*.026f,.169f},{.101f,.008f,.009f},black);
+    if(!red)return;
+    for(auto &lamp:R.lights)lamp.c=vec3{len(lamp.c)*.79f,.03f,.012f};
+    for(float s:{-1.f,1.f}){
+      float power=.67f+.23f*cosf(t*3.86f);
+      box({s*1.62f,1.69f,13.726f},{.061f,1.617f,.024f},emit(0xff1934,power));
+      callLight({s*1.63f,2.4f,12.16f},0xff1132,6.f*power,5.f,{0,1,0});
+      callLight({s*1.69f,2.26f,-7.42f},0xff1326,8.f*power,6.f);
+    }
+    callLight({0,1.77f,-8.79f},callBlue,.58f,1.6f);
+  }
+  void callServe(bool served){
+    // The Current keeps a chrome diner clock over the drinks pass.
+    box({0,1.843f,-13.829f},{3.92f,1.773f,.164f},alloy(0x622930,.37f),.041f);
+    box({0,1.843f,-13.659f},{3.85f,1.695f,.01f},S(0xe4cba3,M_TILE,.42f));
+    for(float side:{-1.f,1.f}){
+      for(int k=0;k<4;k++){
+        float y=1.35f+k*.099f;
+        rod({side*.69f,y,-13.62f},{side*(3.46f+.13f*k),y,-13.62f},.027f,k%2?chrome:emit(0xd84028,.21f));
+      }
+      for(int i=0;i<5;i++){
+        float x=side*(1.53f+i*.325f);
+        box({x,1.98f,-13.63f},{.16f,.16f,.03f},i%2?alloy(0xdeebe1):black);
+        box({x,2.305f,-13.63f},{.16f,.16f,.03f},i%2?black:alloy(0xdeebe1));
+      }
+    }
+    vec3 hub{0,2.02f,-13.55f};
+    rod(hub-vec3{0,0,.12f},hub,.91f,black,32);
+    arc(hub,{.902f,0,0},{0,.902f,0},.037f,chrome,TAU,36);
+    arc(hub,{.806f,0,0},{0,.806f,0},.019f,emit(0xff5634,.33f),TAU,36);
+    for(int k=0;k<12;k++){
+      vec3 direction{cosf(k*TAU/12),sinf(k*TAU/12),0};
+      rod(hub+direction*.584f,hub+direction*.731f,.023f,emit(0xffd791,.24f));
+    }
+    hub.z+=.031f;
+    for(int k=0;k<2;k++){
+      float angle=gEnv.hour*(k?TAU:TAU/12);
+      rod(hub,hub+vec3{sinf(angle),cosf(angle),0}*(k?.59f:.41f),.029f,k?chrome:emit(0xff6751,.24f));
+    }
+    vec3 p{0,1.109f,-9.237f};
+    box(p+vec3{0,.019f,0},{.421f,.019f,.232f},served?brass:chrome,.016f);
+    box(p+vec3{0,.036f,0},{.403f,.007f,.213f},black);
+    for(int i=-2;i<=2;i++){
+      vec3 q=p+vec3{.147f*i,.043f,0};
+      round(q,.006f,.065f,emit(served?callGold:callBlue,.19f),14);
+      round(q+vec3{0,.011f,0},.008f,.056f,alloy(0x303540),14);
+      if(!served){
+        round(q+vec3{0,.051f,0},.031f,.049f,chrome,14);
+        round(q+vec3{0,.08f,0},.004f,.041f,alloy(0x2a1322),14);
+      }
+      if(served){
+        round(q+vec3{0,.084f,0},.079f,.045f,emit(i%2?0x168cff:callGold,.29f),14);
+        round(q+vec3{0,.161f,0},.009f,.051f,chrome,14);
+        round(q+vec3{0,.093f,0},.018f,.046f,black,14);
+      }
+    }
+    if(served)callLight(p+vec3{0,.35f,0},callGold,1.7f,2.33f,{.3f,0,0});
+  }
+  void callExchangeWall(float slide){
+    // The House's mechanical clock. Five descending brass fins either
+    // side keep the central space quiet behind the Broker's face.
+    Finish obsidian=alloy(0x151720,.31f),bronze=alloy(0xa46c39,.32f);
+    box({0,1.81f,-13.934f},{4.25f,1.8f,.042f},S(0x040608,M_PLAIN,.86f));
+    for(float side:{-1.f,1.f}){
+      float shift=side*slide;
+      box({side*2.15f+shift,1.81f,-13.415f},{2.145f,1.8f,.263f},obsidian,.041f);
+      if(slide>.01f){
+        rod({shift,.01f,-13.415f},{shift,3.54f,-13.415f},.018f,emit(callGold,.24f));
+        callLight({shift,1.49f,-13.237f},callGold,.82f*slide,1.6f,{0,1,0});
+      }
+      for(int i=0;i<8;i++){
+        float x=side*(1.93f+i*.29f)+shift,h=1.39f+.17f*(1+cosf(i*1.07f));
+        box({x,h,-13.104f},{.104f,h,.063f},bronze,.019f);
+        box({x,h,-13.03f},{.053f,h-.04f,.014f},obsidian);
+        box({x,h,-13.01f},{.006f,h-.062f,.009f},emit(callGold,.13f));
+      }
+      vec3 mount{side*1.604f+shift,1.44f,-13.051f};
+      for(float d:{-1.f,1.f}){
+        rod(mount+vec3{d*.151f,-.87f,0},mount+vec3{d*.151f,.87f,0},.011f,brass);
+        rod(mount+vec3{d*.151f,-.87f,0},mount-vec3{d*.151f,-.87f,0},.01f,brass);
+      }
+      callSeal(mount,{.092f,0,0},{0,.157f,0},.012f,.167f);
+    }
+    vec3 hub{0,1.235f,-13.113f};
+    for(float side:{-1.f,1.f})for(float r:{.958f,1.252f,1.353f}){
+      arc(hub+vec3{side*slide,0,0},{0,r,0},{r*side,0,0},r<1?.012f:.022f,r<1?emit(callGold,.14f):brass,PI,28);
+    }
+    for(int k=0;k<60;k++){
+      float theta=k*TAU/60;
+      vec3 axis{cosf(theta),sinf(theta),0};
+      vec3 origin=hub+vec3{axis.x<0?-slide:slide,0,0};
+      rod(origin+axis*(k%5?1.142f:1.034f),origin+axis*1.238f,k%5?.005f:.012f,
+          k%5?bronze:emit(0xffaa3a,.16f),6);
+    }
+    callLight({0,2.9f,-12.65f},0xffbd70,1.44f,2.09f);
+  }
+  void callFolio(vec3 p,float yaw){
+    // Closed ledger held along the Broker's forearm on her way out.
+    mat4 world=m.X;m.X=mAt(p,yaw);
+    box({0,0,0},{.245f,.193f,.051f},S(0x20161a,M_PLAIN,.42f),.017f);
+    box({0,.008f,0},{.24f,.18f,.036f},alloy(0xdebd80),.012f);
+    for(float s:{-1.f,1.f})for(float d:{-1.f,1.f})
+      box({s*.226f,d*.176f,0},{.021f,.02f,.054f},brass,.012f);
+    callSeal({0,0,.052f},{.058f,0,0},{0,.09f,0},.005f,.18f);
+    m.X=world;
+  }
+  void callTicker(){
+    // Five by seven lettering on the original market ribbon after Last Call.
+    static const char message[]="EXCHANGE / OWNER: DEX";
+    static const char glyphs[]="EXCHANG/OWR:D";
+    static const unsigned rows[][7]={
+      {31,16,16,30,16,16,31},{17,17,10,4,10,17,17},{14,17,16,16,16,17,14},
+      {17,17,17,31,17,17,17},{14,17,17,31,17,17,17},{17,25,25,21,19,19,17},
+      {14,17,16,23,17,17,14},{1,1,2,4,8,16,16},{14,17,17,17,17,17,14},
+      {17,17,17,21,21,21,10},{30,17,17,30,20,18,17},{0,4,4,0,4,4,0},
+      {30,17,17,17,17,17,30}
+    };
+    for(int k=0;message[k];k++){
+      int j=0;while(glyphs[j]&&glyphs[j]!=message[k])j++;
+      if(!glyphs[j])continue;
+      for(int y=0;y<7;y++)for(int x=0;x<5;x++)if(rows[j][y]&(16>>x)){
+        for(float side:{-1.f,1.f}){
+          float a=(k*6.f+x-62.f)*.057f;
+          box({a*side,6.158f-y*.035f,-3.39f+side*.484f},{.023f,.015f,.005f},emit(k>=18?callBlue:callGold,.39f));
+        }
+      }
+    }
+  }
   void build(int k,bool port){
     if(k<0||k>=COUNT)return;
     if(type==k&&waterfront==port&&model.n)return;
@@ -295350,7 +297103,7 @@ struct RoomArt {
     R.lights.insert(R.lights.end(),lamps.begin(),lamps.end());
     m=MB(b.out);
     if(club)showLights(t);
-    if(type==EXCHANGE)ticker(t);
+    if(type==EXCHANGE)ticker(LC::room==21&&LC::sockets>=6?0.f:t);
     if(type==ARCADE)arcade(t,true);
     if(type==GALLERY)gallery(t,true);
     if(type==WORKSHOP)displays();
@@ -295372,6 +297125,428 @@ struct PublicVisit {
   int type()const{return venues[id].type;}
   bool club()const{return type()<2;}
   bool exitZone()const{return pos.z>10.9f&&fabsf(pos.x)<2.33f;}
+  // Story state survives re-entry while the same objective is live. Ordinary
+  // visits use the original action, score and prompts, with no simulation cost.
+  struct CallRoom {
+    int epoch=-1,n=0,stage=0,points=0,streak=0,tries=0,rounds=0;
+    float pa=0,open=0,clock=0,flash=0,ready=0,celebration=0;
+    bool playing=false,success=false,oldFirst=true,started=false;
+    Look partner{},host{};
+  } deal;
+  int callId()const{
+    if(id<0)return 0;
+    if(id==9&&LC::mission==0&&LC::progress>=15)return 115;
+    if(LC::roomDone)return 0;
+    switch(LC::room){
+      case 4:return id==6?4:0;
+      case 5:return id==7?5:0;
+      case 7:case 21:return id==2?LC::room:0;
+      case 9:return id==4?9:0;
+      case 10:return id==1?10:0;
+      case 11:return id==11?11:0;
+      case 14:return id==0?14:0;
+      case 15:return id==9?15:0;
+      case 16:return id==5?16:0;
+      default:return 0;
+    }
+  }
+  bool callLens()const{
+    int n=callId();
+    return n==5||n==14||n==15||n==115||(n==11&&!deal.stage);
+  }
+  bool callBook()const{return id==2&&(callId()==7||callId()==21);}
+  bool callCloseup()const{
+    return id==2&&(LC::scene||(callBook()&&LC::mission==callId()&&roomUse()));
+  }
+  vec3 callTarget()const{
+    switch(callId()){
+      case 4:return {-2.6f,1.52f,-1.24f};                 // ropes
+      case 5:return {4.43f,1.42f,4.406f};                 // Prism, island 3
+      case 7:case 21:return {0,1.21f,-9.21f};
+      case 9:return {-3.25f,deal.stage?.81f:1.55f,6.99f}; // cabinet 4
+      case 10:return deal.stage?vec3{-7.02f,.91f,0}:vec3{0,.05f,1.9f};
+      case 11:return {9.485f,1.46f,6.77f};                // service wall
+      case 14:return {0,1.52f,-8.97f};                    // booth master switch
+      case 15:case 115:return {3.41f,1.43f,4.69f};        // aisle side of bed
+      case 16:return {0,1.31f,-9.17f};
+      default:return {};
+    }
+  }
+  float callDistance()const{return len(flat(callTarget()-pos));}
+  bool roomUse()const{
+    int n=callId();
+    if(!n||callDistance()>(n==10&&!deal.stage?2.97f:2.33f))return false;
+    vec3 d=flat(callTarget()-pos);
+    if(callBook()&&pos.z<-8.8f)return false;
+    if(n==10&&deal.stage&&pos.x>-5.55f)return false;
+    if(n==9&&pos.z<6.85f)return false;
+    if(n==14&&(pos.z<-8.8f||deal.pa<11.5f))return false;
+    if(!callLens())return true;
+    if(!LC::lens||!first)return false;
+    if(len2(d)>.035f&&dot(yawDir(yaw),d)<.46f*len(d))return false;
+    // Keep the pickup on the aisle side, even if approached from behind.
+    if(n==5&&pos.x>4.78f)return false;
+    if((n==15||n==115)&&pos.x>3.32f)return false;
+    return true;
+  }
+  bool callBlocked(vec3 p)const{
+    if(id==2&&(callBook()||LC::roomDone))
+      return len2(p-vec3{0,0,-10.51f})<.58f||(fabsf(p.x)<4.8f&&p.z<-12.78f);
+    switch(callId()){
+      case 4: return false;
+      case 10:
+        if(!deal.stage&&p.x<-5.18f&&fabsf(p.z)<2.37f)return true;
+        if(len2(p-vec3{.93f,0,.15f})<.47f)return true;
+        return len2(p-vec3{-5.58f,0,2.4f})<.47f;
+      case 11:return p.x>9.44f&&fabsf(p.z-6.77f)<1.32f;
+      case 16:return fabsf(p.x)<4.4f&&p.z<-13.f;
+    }
+    return false;
+  }
+  void callEnter(){
+    int n=callId();deal.celebration=0;if(!n)return;
+    if(n!=deal.n||deal.epoch!=LC::roomEpoch){
+      deal=CallRoom{};deal.n=n;deal.epoch=LC::roomEpoch;
+      Rng r(4270+n);auto &q=deal.partner;q=citizenLook(r);
+      q.hatT=q.bag=q.hold=q.beard=0;q.glasses=n==10;q.fem=n==10;
+      q.hairT=n==10?4:7;q.topT=n==10?2:6;q.age=.04f;q.bulk=n==10?.88f:1.28f;
+      q.hair=rgb(n==10?0xd671b2:0x231921);q.top=rgb(n==10?0x831047:0x272535);
+      q.top2=q.trim=rgb(n==10?0xffbe6a:0xdf3151);q.pants=rgb(0x171424);
+      q.shoe=rgb(0xe9e2d4);q.stripes=true;q.sole=rgb(0xd73758);
+      auto &b=deal.host;b=citizenLook(r);b.hatT=b.bag=b.hold=0;b.glasses=true;
+      b.topT=4;b.top=rgb(0x202231);b.pants=rgb(0x121111);b.bulk=1.35f;
+    }
+    if(!deal.started&&n==LC::mission){
+      if(n==4||n==5||n==9||n==10||n==11||n==15)speechBus::once(n,0);
+    }
+    if(n==5&&!deal.started)first=false;
+    deal.started=true;
+    if(n==115)return;
+    // Reserve reach and camera space. Everything outside the interaction
+    // stays populated, including the DJ and bartender during lockdown.
+    vec3 aim=flat(callTarget());
+    guests.erase(std::remove_if(guests.begin(),guests.end(),[&](const Guest &g){
+      vec3 p=g.pos;
+      if(callBook()&&p.z<-7.f&&fabsf(p.x)<2.9f)return true;
+      if(g.pose==2)return false;
+      if(n==10&&((fabsf(p.x)<2.5f&&fabsf(p.z-1)<3.3f)||(p.x<0&&fabsf(p.z)<3.1f)))return true;
+      if(n==11&&p.x>3.9f&&p.z>5.5f)return true;
+      if(n==14&&p.z<-6.f&&fabsf(p.x)<2.35f)return true;
+      return len2(p-aim)<6.5f;
+    }),guests.end());
+  }
+  void callFinish(const char* feedback){
+    if(deal.n==4||deal.n==5||deal.n==9||deal.n==10||deal.n==11||deal.n==15||deal.n==16)speechBus::once(deal.n,1);
+
+    LC::roomDone=true;
+    tell(feedback);deal.playing=false;
+    if(id==5||id==6){
+      deal.celebration=2.7f;snd.play(SX_CHEER,.56f);
+    }
+    if(id==2&&deal.n==21)deal.celebration=2.25f;
+  }
+  bool callMatch()const{return !deal.stage&&(callId()==4||callId()==9||callId()==10);}
+  float callWave()const{return sinf(deal.clock*(deal.n==10?3.29f:deal.n==9?3.4f:3.1f));}
+  int callGoal()const{return deal.n==10?225:deal.n==9?150:125;}
+  void callStop(){
+    deal.playing=false;first=deal.oldFirst;dance=false;wait=.34f;
+  }
+  void callUse(){
+    int n=callId();
+    if(!n||LC::scene||deal.playing||deal.ready>0)return;
+    if(!roomUse()){
+      if(n==14&&deal.pa<11.5f)return;
+      if(n==115&&callDistance()>5.f)return;
+      if(callLens()&&!first)tell("Y    /    FIRST PERSON    /    HOUSE LENS");
+      else if(n==9&&pos.z<6.85f)tell("USE THE FRONT OF THE CABINET");
+      else tell(callDistance()>2.33f?"GET CLOSER":"FACE THE HOUSE MARK");
+      return;
+    }
+    deal.ready=.18f;
+    if(callMatch()){
+      deal.playing=true;deal.points=deal.tries=deal.streak=deal.rounds=0;
+      deal.clock=-.49f;deal.flash=0;deal.oldFirst=first;dance=n==10;first=n!=10;
+      pos=n==4?vec3{-1.59f,0,-1.24f}:n==9?vec3{-3.25f,0,8.16f}:vec3{-.82f,0,1.16f};
+      yaw=n==4?PI:n==9?-PI*.5f:-.65f;
+      pitch=n==4?-.24f:n==9?.048f:.069f;
+      v={};tip=0;snd.play(SX_CLICK,.52f);return;
+    }
+    switch(n){
+      case 5:callFinish("REPLICA IN PLACE    /    ORIGINAL SECURED");break;
+      case 7:case 21:
+        if(!LC::mission){v={};LC::meet();return;}
+        if(LC::mission!=n)break;
+        if(n==7)callFinish("TWO MARKERS    /    STILL YOURS");
+        else if(LC::sockets<6){
+          ++LC::sockets;deal.ready=.32f;
+          snd.play(SX_CLICK,.68f,0,.89f+.13f*LC::sockets);
+          if(LC::sockets==6)callFinish("SIX CALLS    /    THE BOOK IS OPEN");
+        }
+        break;
+      case 9:if(deal.open>.57f)callFinish("GHOST TOKEN    /    MEMORY  01");break;
+      case 10:callFinish("VIP    /    MEMORY CASE SECURED");break;
+      case 11:
+        if(!deal.stage){deal.stage=1;deal.open=0;tell("COLD STORAGE    /    UNSEALED");snd.play(SX_DOOR,.45f);}
+        else if(deal.open>.57f)callFinish("VEIL    /    COLD CASE SECURED");
+        break;
+      case 14:snd.play(SX_DOOR,.6f);speechBus::clear();callFinish("SIGNAL CUT    /    DOORS RELEASED");break;
+      case 15:callFinish("EDEN POLLEN    /    CRATE SEALED");break;
+      case 16:callFinish("AURORA    /    SPECIAL SERVED");break;
+      case 115:tell(LC::harvest()?"EDEN POLLEN    /    +2":"EDEN POLLEN    /    ALREADY HARVESTED TONIGHT");break;
+    }
+  }
+  bool callTick(const Input &key,float dt){
+    deal.celebration-=dt;
+    int n=callId();
+    if(LC::scene)return true;
+    if(!n)return false;
+    if(deal.epoch!=LC::roomEpoch||n!=deal.n)callEnter();
+    deal.ready-=dt;
+    if(n==5&&first&&callDistance()<6.f)speechBus::once(n,1);
+    if(n==10&&!deal.stage&&callDistance()<5.f)speechBus::once(n,1);
+    if(n==11&&deal.stage)speechBus::once(n,1);
+    if(n==16&&callDistance()<6.f)speechBus::once(n,0);
+    if(n==14){
+      float a=deal.pa;deal.pa+=dt;
+      if(a==0&&dt>0){
+        const LC::Line messages[]={{"AURELIA    /    PA","Good evening, Halcyon. Tonight's special is a complete liquidation."},{"AURELIA    /    PA","You brought me four markers, Dex. You're a natural. Don't stop now."},{"DEX","I'm not here to deliver."},{"AURELIA    /    PA","No? Then who's going to open the door?"},{"AURELIA    /    PA","Two more. Then we'll see whose name is on the night."}};
+        const float ends[]={0,3.36f,6.86f,9.f,11.5f,15.2f};
+        for(int i=0;i<5;i++)speechBus::add(messages[i].name,messages[i].text,speechBus::PA+i,ends[i+1]-ends[i]);
+      }
+      if(a<11.5f&&deal.pa>=11.5f)snd.play(SX_DOOR,.82f,0,.68f);
+    }
+    if(deal.stage)deal.open=std::min(1.f,deal.open+dt*1.68f);
+    if(!deal.playing)return false;
+    // One timing language for all three venue games. The base room's
+    // score and streak are kept separate for players practising between tries.
+    if(key.hit[K_ENTER]){callStop();leave();return true;}
+    deal.clock+=dt;deal.flash-=dt;
+    if(deal.ready<=0&&(key.hit[K_ACT]||key.hit[K_OLLIE])){
+      bool hit=fabsf(callWave())<.4f;
+      ++deal.tries;
+      deal.streak=hit?deal.streak+1:0;
+      deal.points+=hit?(n==10?50:25*std::min(4,deal.streak)):0;
+      deal.rounds=n==10?deal.tries/3:0;
+      deal.flash=.32f;deal.success=hit;deal.ready=.36f;
+      snd.play(SX_CLICK,.54f,0,hit?1.52f:.67f);
+      bool win=deal.points>=callGoal()&&(n!=9||deal.streak>=3);
+      if(n==10&&deal.rounds<3)return true;
+      if(win||deal.tries>=(n==10?9:8)){
+        callStop();
+        if(!win){tell("CLOSE ONE    /    E TO TRY AGAIN");return true;}
+        if(n==4)callFinish("CHAMPION DOWN    /    VANDAL KEYS");
+        else {
+          deal.stage=1;deal.open=0;snd.play(SX_CHEER,.56f);
+          tell(n==10?"VIP OPEN    /    THE CROWD IS YOURS":"GHOST CABINET    /    DRAWER OPEN");
+        }
+      }
+    }
+    return true;
+  }
+  bool callCamera(View &cam)const{
+    if(callCloseup()){
+      cam.fade=1;cam.shot+=130;
+      // The counter side of both shots stays clear of the brass desk,
+      // microphones, ticker and the eyeline of the actor.
+      if(LC::scene){
+        cam.eye={.22f,1.63f,-8.57f};cam.at={0,1.44f,-10.47f};cam.fov=.66f;
+      }else{
+        cam.eye={-.032f,1.96f,-8.72f};cam.at={-.046f,1.19f,-9.29f};cam.fov=.85f;cam.shot++;
+      }
+      return true;
+    }
+    if(deal.playing&&callMatch()){
+      cam.fade=1;cam.shot+=157;
+      if(deal.n==10){cam.eye={.53f,1.31f,4.06f};cam.at={-.06f,1.05f,.79f};cam.fov=.88f;}
+      else if(deal.n==4){cam.eye={-4.1f,2.06f,1.52f};cam.at={-5.3f,1.91f,-1.17f};cam.fov=.78f;}
+      else {cam.eye={-3.25f,1.69f,8.52f};cam.at={-3.25f,1.76f,6.38f};cam.fov=1.09f;}
+      return true;
+    }
+    return false;
+  }
+  void callDraw(MB &b,const View &cam,const Snap &snapshot){
+    int n=callId();
+    bool applause=deal.celebration>0&&deal.epoch==LC::roomEpoch;
+    bool book=id==2&&(callBook()||(deal.n==7||deal.n==21)&&(LC::scene||LC::roomDone||applause));
+    if(!n&&!book&&!applause)return;
+    auto &a=roomArt;a.m=MB(b.out);
+    if(book){
+      bool last=deal.n==21;
+      float elapsed=last&&LC::roomDone&&!LC::scene?2.25f-deal.celebration:0;
+      float lift=smooth(0.f,.44f,elapsed),turn=smooth(.3f,.71f,elapsed);
+      float away=sat((elapsed-.56f)/1.27f);
+      float slide=.76f*smooth(.42f,1.f,elapsed)*(1-smooth(1.81f,2.23f,elapsed));
+      a.callExchangeWall(slide);
+      vec3 actor{0,0,-10.51f-away*3.13f};
+      vec3 ledger{0,1.105f,-9.352f};
+      ledger+=vec3{.143f,.196f+.073f*sinf(lift*PI),-.726f}*lift;
+      if(away<1.f){
+        a.callLight(actor+vec3{.85f,1.98f,.7f},0xffdfb8,1.72f,2.85f);
+        a.callLight(actor+vec3{-.67f,1.85f,-.5f},0x59dff5,1.46f,2.43f);
+        a.callLight(ledger+vec3{-.41f,.56f,0},0xffd791,.68f,1.48f);
+        if(lift<.94f)a.callLedger(ledger,last?(LC::roomDone?6:LC::sockets):0,last?6:2,
+                                  last&&LC::lens&&first&&callDistance()<8.f,time);
+        else {
+          float facing=PI*(.5f-turn);
+          vec3 q=actor+yawDir(facing)*.252f+yawDir(facing-PI*.5f)*.194f;
+          a.callFolio(q+vec3{0,1.135f+.023f*sinf(away*12.566f),0},facing-PI*.5f);
+        }
+        if(!turn)lcDrawCast(b,snapshot,cam,C_BROKER,actor,PI*.5f,LC::scene);
+        else {
+          NpcS actorPose{};
+          actorPose.id=(int16_t)(900+C_BROKER);actorPose.p=actor;
+          actorPose.yaw=PI*(.5f-turn);actorPose.speed=2.46f*smooth(.49f,.65f,elapsed);
+          actorPose.phase=3.13f*away*TAU/strideOf(2.46f);
+          lcPerform(b,snapshot,actorPose,castLook(C_BROKER,0),len(actor-cam.eye),false);
+        }
+      }
+    }
+    if(n==4||(applause&&id==6)){
+      bool ring=deal.playing&&n==4;
+      auto fighter=[&](vec3 p,float yaw,const Look &look,float seed,bool heroFighter){
+        Skel body=pose(look,p,yaw,4,seed,time);
+        drawPerson(b,body,look,0,speechBus::expression(heroFighter?"DEX":"CHAMPION",time));
+        for(int j:{J_HAL,J_HAR}){
+          vec3 q=body.j[j];
+          a.oval(q,{.118f,.116f,.108f},a.soft(heroFighter?0x193a72:0xa92631),10);
+          vec3 d=norm(body.j[j==J_HAL?J_ELL:J_ELR]-q);
+          a.rod(q+d*.075f,q+d*.14f,.079f,a.soft(0xe4ddca));
+          a.rod(q+d*.105f,q+d*.12f,.081f,a.emit(heroFighter?a.callBlue:0xff6935,.35f));
+        }
+      };
+      fighter({ring?-6.02f:-3.86f,.742f,-1.24f},0,deal.partner,1.47f,false);
+      if(ring){
+        Look dex=player.look;dex.lcClock=time;dex.lcMotion=.36f;
+        fighter({-4.69f,.742f,-1.24f},PI,dex,4.6f,true);
+      }
+      if(applause){
+        float u=sat((2.7f-deal.celebration)*1.24f);
+        if(u<1){
+          vec3 hand=pos+vec3{-.39f,1.34f,.07f},start{-3.51f,2.14f,-1.24f};
+          vec3 q=start+(hand-start)*u+vec3{0,3.8f*u*(1-u),0};
+          a.arc(q,{.053f,0,0},{0,.053f,0},.006f,a.chrome,TAU,15);
+          vec3 d{.094f*sinf(9*u),-.106f,.094f*cosf(9*u)};
+          a.rod(q,q+d,.014f,a.brass);a.oval(q+d,{.036f,.048f,.025f},a.black);
+        }
+      }
+      a.callLight({-4.52f,3.52f,-.33f},0xffc98d,2.7f,4.6f);
+    }
+    if(n==9)a.callCabinet(deal.open,deal.points,deal.streak,time);
+    if(n==10){
+      a.callVelvet(deal.open,time);
+      drawPerson(b,pose(deal.partner,{.93f,0,.15f},2.52f,1,1.13f,time),deal.partner,0);
+      drawPerson(b,pose(deal.host,{-5.58f,0,2.4f},-.33f+2.35f*deal.open,0,2.66f,time),deal.host,0,speechBus::expression("SPECTRE",time));
+      a.callLight({.81f,2.77f,1.62f},0xfca688,3.22f,4.35f);
+    }
+    if(n==11)a.callFreezer(deal.open,time);
+    if(n==14)a.callBreaker(time,deal.pa>=11.5f);
+    if(n==15||n==115)a.callBloom(time);
+    if(n==16||(applause&&id==5))a.callServe(applause);
+    if(callLens()&&first&&LC::lens&&(n!=14||deal.pa>=11.5f))
+      a.callGlyph(callTarget(),cam,time);
+    a.m.out=nullptr;
+  }
+  std::string callAction()const{
+    switch(callId()){
+      case 4:return "Spar with the champion";
+      case 5:return "Swap sculpture";
+      case 7:return LC::mission?"Keep both markers":"Meet Aurelia";
+      case 9:return deal.stage?"Take Ghost token":"Play Ghost Cabinet";
+      case 10:return deal.stage?"Take the VIP memory case":"Start dance-off";
+      case 11:return deal.stage?"Take cold case":"Open cold storage";
+      case 14:return "Cut the ghost frequency";
+      case 15:return "Harvest Eden Pollen";
+      case 16:return "Serve Aurora";
+      case 21:return LC::mission?std::string("Place marker   /   ")+GANG_NAME[std::min(5,LC::sockets)]:"Meet Aurelia";
+      default:return "";
+    }
+  }
+  const char* callWhere()const{
+    switch(callId()){
+      case 4:return "IRONWORKS    /    RINGSIDE";
+      case 5:return "PRISM    /    KINETIC GALLERY";
+      case 7:case 21:return "AURUM    /    EXCHANGE COUNTER";
+      case 9:return deal.stage?"GHOST CABINET    /    DRAWER":"EXTRA LIFE    /    GHOST CABINET";
+      case 10:return deal.stage?"VELVET    /    WEST VIP BOOTH":"VELVET    /    DANCE FLOOR";
+      case 11:return "PULSE    /    BAR SERVICE DOOR";
+      case 14:return "PULSE    /    DJ BOOTH";
+      case 15:return "EDEN    /    BLUE FLOWERS";
+      case 16:return "NIGHT OWL    /    SERVICE COUNTER";
+      default:return "";
+    }
+  }
+  void callHud(GLuint fb,int w,int h){
+    ink.begin(fb,w,h);
+    auto C=[](unsigned c,float alpha=1){return Ink::C(c,alpha);};
+    float x=ink.W*.5f,H=ink.H;
+    int n=callId();
+    auto white=C(0xfaf9ee),ice=C(0x74e9ff),gold=C(0xffcf78),warn=C(0xff5d71),pad=C(0x080e1c,.91f);
+    if(deal.playing){
+      bool danceOff=n==10;float y=H-122;
+      auto color=deal.flash>0?(deal.success?ice:warn):gold;
+      ink.box(x-209,y,418,103,7,pad);
+      ink.box(x-209,y,4,103,2,color);
+      std::string gameText=n==4?"SPAR    /    HAMMER":n==9?"GHOST CABINET":fmt("CROWD    /    ROUND %d OF 3",1+deal.rounds);
+      ink.text(FN_CAPS,14,x-188,y+19,color,gameText);
+      ink.text(FN_CAPS,14,x+187,y+19,white,fmt("%03d   /   %03d",deal.points,callGoal()),1);
+      ink.box(x-165,y+43,330,3,1,white);ink.box(x-66,y+39,132,11,2,color);
+      ink.disc(x+callWave()*165,y+44,8,white,2,C(0x101626));
+      ink.key(x-188,y+77,"SPACE",12);
+      ink.text(FN_CAPS,14,x-115,y+77,white,deal.flash>0?(deal.success?"ON TARGET":"MISS"):"HIT CENTRE");
+      std::string detail=danceOff?fmt("STEP %d / 3",1+deal.tries%3):n==9?fmt("STREAK %d / 3   +   %d LEFT",std::min(3,deal.streak),8-deal.tries):fmt("%d LEFT",8-deal.tries);
+      ink.text(FN_CAPS,13,x+185,y+77,color,detail,1);
+      ink.flush();return;
+    }
+    bool use=roomUse(),lens=callLens(),intro=n==14&&deal.pa<11.5f;
+    if(help&&!callCloseup()){
+      ink.box(22,22,341,66,6,pad);ink.box(22,22,4,66,2,n==14?warn:gold);
+      ink.fit(FN_CAPS,15,41,43,white,callWhere(),306);
+      vec3 d=flat(callTarget()-pos);
+      float a=wrapPi(atan2f(d.z,d.x)-yaw);
+      const char *turn=fabsf(a)<.37f?"AHEAD":fabsf(a)>2.58f?"TURN AROUND":a>0?"RIGHT":"LEFT";
+      std::string hint=use?"IN REACH":fmt("%s   /   %.1f M",turn,callDistance());
+      if(lens&&time<9.f&&!use)hint=n==5?"LOOK FOR THE EXCHANGE'S MARK":"LOOK FOR THE BLUE AND GOLD MARK";
+      if(intro)hint="INCOMING    /    HOUSE PA";
+      ink.fit(FN_CAPS,13,41,68,ice,hint,302);
+      ink.box(ink.W-198,22,176,43,6,pad);
+      if(n==14)ink.text(FN_CAPS,14,ink.W-110,43,warn,intro?"GHOST FREQUENCY":"DOORS SEALED",0);
+      else {ink.key(ink.W-183,43,"F",12);ink.text(FN_CAPS,14,ink.W-146,43,white,"BACK OUTSIDE");}
+      if((n==4||n==9)&&!deal.stage){
+        ink.box(x-135,22,270,57,6,pad);
+        ink.text(FN_CAPS,13,x,39,ice,fmt("PRACTICE   /   %04d   x%d",score,chain),0);
+        ink.box(x-116,59,232,3,1,white);ink.box(x-37,55,74,11,2,ice);
+        ink.disc(x+sinf(time*3.4f)*116,60,7,white,2,C(0x11151e));
+      }
+    }
+    if(n==21&&LC::mission==21&&roomUse()){
+      ink.box(x-185,22,370,48,5,pad);
+      ink.text(FN_CAPS,14,x-168,46,gold,fmt("THE BOOK     /     %d OF 6",LC::sockets));
+      for(int j=0;j<6;j++)ink.disc(x+28+j*27,46,8,C(j<LC::sockets?GANG_COL[j]:0x242536),1.5f,C(GANG_COL[j]));
+    }
+    if(tip>0){
+      ink.box(x-231,H-132,462,35,6,pad);ink.fit(FN_CAPS,14,x,H-115,white,note,438,0);
+    }
+    if(help||use||(lens&&!first)){
+      std::string key=use?"E":lens&&!first?"Y":"WASD";
+      const char *where=n==4?"Approach the ring":n==5?"Look for the Exchange's mark":n==9?"Find the blue ghost":
+         n==10?(deal.stage?"Reach the VIP booth":"Reach the floor"):n==11?"Find the door beside the bar":n==14?"Reach the DJ booth":
+         n==15?"Find the blue bed":"Approach the counter";
+      std::string label=use?callAction():lens&&!first?"First person    /    Lens":where;
+      bool focused=callCloseup();
+      float width=focused?414.f:608.f,start=x-width*.5f;
+      ink.box(start,H-77,width,53,6,pad);ink.box(start,H-77,4,53,2,use?gold:ice);
+      float x0=start+16;x0+=ink.key(x0,H-50,key,13)+11;
+      ink.fit(FN_CAPS,16,x0,H-50,use?gold:white,label,focused?340.f:301.f);
+      if(!focused){
+        const char* job=n==16?"Meal $10":n==15?"Rest":n==4?"Train":n==9?"Play":n==7||n==21?"Account":n==5?"Inspect":dance?"Stop":"Dance";
+        float a=x+93;a+=ink.key(a,H-50,"SPACE",12)+7;
+        ink.text(FN_CAPS,13,a,H-50,white,job);
+        a=x+216;a+=ink.key(a,H-50,"Y",12)+5;
+        ink.text(FN_CAPS,13,a,H-50,ice,"View");
+      }
+    }
+    ink.flush();
+  }
   static int find(){
     if(hero.mode!=PM_FOOT||hero.dead||hero.busted||hero.p.y>2.7f||hero.p.y<-.3f)return -1;
     for(int i=0;i<venueCount;i++){
@@ -295417,10 +297592,12 @@ struct PublicVisit {
     id=door;pos={0,0,11.38f};v={};yaw=-PI*.5f;pitch=.07f;time=phase=tip=wait=0;
     score=chain=0;dance=false;first=true;help=true;
     roomArt.build(type(),venues[id].z>550);populate();optics.live=false;player.aiming=false;
+    callEnter();
     snd.play(SX_DOOR,.55f);
   }
   void leave(){
     if(id<0)return;
+    if(deal.n==14&&LC::mission==14)speechBus::clear();
     const auto &d=venues[id];
     player.toFoot(Player::freeNear(d.foot(),.8f),wrapPi(d.facing()+PI));
     mcam.init=false;mcam.yaw=cam.yaw=hero.yaw;mcam.pitch=.09f;
@@ -295443,6 +297620,17 @@ struct PublicVisit {
         hand=shoulderAt(b,j)+f*(.22f+.099f*sinf(beat+s))+r*s*(.13f+.09f*cosf(beat))+u*(.71f*lift-.31f+.076f*cosf(beat+s*seed));
         (j?b.anR:b.anL)+=u*(.078f*std::max(0.f,sw*s));
       }
+    }else if(style==4){
+      float a=sin(t*3.f+seed);
+      b.pelvis+=r*(a*.067f)-u*(.065f+.027f*cosf(t*6.f));
+      b.spine=norm(u+f*.27f-r*(a*.16f));b.look=norm(f-u*.05f);
+      b.anL+=f*.18f;b.anR-=f*.16f;
+      for(int j:{0,1}){
+        float s=j?1:-1,drive=smooth(.52f,1.f,s*a);
+        (j?b.elbR:b.elbL)=norm(-u+r*(s*.31f)-f*.07f);
+        (j?b.haR:b.haL)=shoulderAt(b,j)+f*(.214f+.29f*drive)-r*(s*.038f)+u*(.133f-.084f*drive);
+        (j?b.pmR:b.pmL)=norm(f+u*(1.f-drive))*.075f;
+      }
     }else if(style==2){
       b.spine=norm(u+f*.23f);
       b.haL=p+u*1.18f+f*.52f-r*(.19f+.08f*cosf(t*1.6f));
@@ -295455,6 +297643,8 @@ struct PublicVisit {
   }
   bool free(vec3 p)const{
     if(roomArt.blocked(p.x,p.z,.30f))return false;
+    if(callBlocked(p))return false;
+    if(callId()==14)return true;
     for(auto &g:guests)if(len2(g.pos-p)<.49f)return false;
     return true;
   }
@@ -295480,12 +297670,16 @@ struct PublicVisit {
   }
   void tick(const Input &key,float turn,float tilt,float dt){
     time+=dt;tip-=dt;wait-=dt;
+    if(callTick(key,dt)){v={};return;}
     yaw=wrapPi(yaw+turn);pitch=clampf(pitch+tilt,-1.23f,1.22f);
     if(key.hit[K_CAM]||key.hit[K_EYES])first=!first;
     if(key.hit[K_HELP])help=!help;
     if(key.hit[K_MUSIC])snd.button();
-    if(key.hit[K_ENTER]&&time>.25f){leave();return;}
-    if(key.hit[K_ACT]&&time>.25f&&exitZone()){leave();return;}
+    if((key.hit[K_ENTER]||(key.hit[K_ACT]&&exitZone()))&&time>.25f){
+      if(callId()==14)tell("SEALED    /    CUT POWER AT THE DJ BOOTH");
+      else {leave();return;}
+    }
+    else if(key.hit[K_ACT]&&callId()&&time>.25f)callUse();
     if(key.hit[K_OLLIE]&&wait<=0)action();
     vec3 f=yawDir(yaw),r=cross(f,vec3{0,1,0});
     vec3 move=f*float(key.down[K_UP]-key.down[K_DOWN])+r*float(key.down[K_RIGHT]-key.down[K_LEFT]);
@@ -295501,6 +297695,7 @@ struct PublicVisit {
   }
   View view()const{
     View cam;cam.fov=1.09f;cam.shot=1430+id*2+int(first);
+    if(callCamera(cam))return cam;
     cam.eye=pos+vec3{0,1.64f+.018f*sinf(phase*2)*sat(len(v)*.5f),0};
     vec3 forward=yawDir(yaw)*cosf(pitch)-vec3{0,sinf(pitch),0};
     cam.at=cam.eye+forward*15;
@@ -295516,28 +297711,48 @@ struct PublicVisit {
     }
     cam.fade=smooth(0,.29f,time);return cam;
   }
-  void people(MB &b,const View &cam){
+  void people(MB &b,const View &cam,const Snap &snapshot){
+    callDraw(b,cam,snapshot);
     vec3 dir=norm(cam.at-cam.eye);
+    const Guest *regular=nullptr;
+    if(id==5&&deal.n==16&&speechBus::speaks("DINER REGULAR")){
+      float best=1e6f;
+      for(auto &g:guests)if(g.pose!=2){
+        float distance=len2(g.pos-vec3{0,0,-9.17f});
+        if(distance<best){regular=&g;best=distance;}
+      }
+    }
     for(auto &g:guests){
       vec3 d=g.pos+vec3{0,1,0}-cam.eye;
       if(dot(dir,d)<.46f*len(d)-1.4f || len2(d)<.8f)continue;
-      auto body=pose(g.look,g.pos,g.heading,g.pose,g.seed,time);
-      drawPerson(b,body,g.look,len2(d)<27?0:1);
+      int style=id==5&&deal.celebration>0&&deal.n==16&&g.pose!=2?1:g.pose;
+      auto body=pose(g.look,g.pos,g.heading,style,g.seed,time);
+      drawPerson(b,body,g.look,len2(d)<27?0:1,&g==regular?speechBus::expression("DINER REGULAR",time):Mood{});
     }
-    if(!first&&len(cam.eye-pos-vec3{0,1.62f,0})>.73f)
-      drawPerson(b,pose(player.look,pos,yaw,dance?1:3,2,time,phase,len(v)),player.look,0);
+    if(!first&&!callCloseup()&&len(cam.eye-pos-vec3{0,1.62f,0})>.73f){
+      Look dressed=player.look;dressed.lcMotion=dance?.66f:sat(len(v)*.155f);dressed.lcClock=time;
+      drawPerson(b,pose(dressed,pos,yaw,dance?1:3,2,time,phase,len(v)),dressed,0,speechBus::expression("DEX",time));
+    }
   }
   void sound(bool paused){
     Scene &o=snd.post.put();o=Scene();o.hum=.04f;o.inside=.65f;
     o.master=paused?.18f:.86f;o.crowd=club()?.57f:.17f;
     if(club()){o.boom=.95f;o.boomPan=clampf(-pos.x*.04f,-.42f,.42f);}
+    if(callId()==14){o.boom=deal.pa>=11.5f?0.f:.21f;o.crowd=.12f;}
+    else if(LC::scene){o.boom*=.16f;o.crowd*=.45f;}
     snd.post.send();
   }
   void overlay(GLuint fb,int w,int h){
+    if(LC::scene)return;
+    if(callId()&&callId()!=115){callHud(fb,w,h);return;}
     ink.begin(fb,w,h);
     auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
     float x=ink.W*.5f,H=ink.H;int k=type();
     bool game=k==4||k==6;
+    if(callId()==115&&help&&tip<=0&&len2(flat(callTarget()-pos))<48){
+      ink.box(x-194,H-114,388,40,6,C(0x051428,.89f));
+      ink.fit(FN_CAPS,15,x,H-94,C(0xffda86),roomUse()?"E    HARVEST EDEN POLLEN":first?"EDEN POLLEN    /    BLUE BED":"Y    FIRST PERSON    /    BLUE BED",355,0);
+    }
     auto col=C(vTone[k]),white=C(0xf6fcff),pad=C(0x051428,.89f);
     if(help){
       ink.box(22,22,237,62,7,pad);
@@ -295567,7 +297782,911 @@ struct PublicVisit {
     meter.paint();ink.flush();
   }
 };
+// Marker reinforcements share the real crew vehicle, dispatch, pedestrian,
+// and combat code. Their seats and soldiers never enter a turf war roster.
+namespace LCCrew {
+static bool indoors();
+static constexpr int DETAIL=-3, SCRIPT=-4, RETURNING=-5;
+static int job=0, scriptJob=0, passengers=0;
+static float timeLeft=0.f, retiring=0.f, cooldown=0.f;
+static Gangs::VehRef ride;
+
+static bool isAlly(const Actor &n) {
+  return n.gangGroup==DETAIL || n.gangGroup==SCRIPT || n.gangGroup==RETURNING;
+}
+static bool truce(int g) {
+  if(g<0 || g>=GANG_N)return false;
+  // Joining a crew remains meaningful in post-game. With no membership all
+  // six crews are neutral, as they are on the day the Compact is signed.
+  if(LC::progress>=21)return gangs.member<0;
+  if((LC::markers>>g)&1)return true;
+  int i=LC::mission;
+  if(!i && LC::started)i=LC::progress+1;
+  return i>0 && i<=21 && (i==21 || LC::ep[i].crew==g);
+}
+static bool friendly(const Actor &n) {
+  return isAlly(n) || (n.gang>=0 && (gangs.member==n.gang || truce(n.gang)));
+}
+static bool rivals(const Actor &a,const Actor &b) {
+  if(b.gang<0 || a.gang==b.gang || b.gangRole!=0)return false;
+  if(!isAlly(a) && !isAlly(b))return true;
+  if(isAlly(a) && isAlly(b))return false;
+  const auto &other=isAlly(a)?b:a;
+  // A called crew defends Dex against current enemies. It does not go
+  // looking for a new war, nor does it fight his permanent escort.
+  return other.gang!=gangs.member && !truce(other.gang)
+    && (gangs.member>=0 || other.fightT>0);
+}
+static bool signal(const Squad &m) {
+  return !m.law && m.gang>=0 && m.zone==DETAIL && m.side==DETAIL;
+}
+static int soldier(int g,vec3 p,float yaw,int group,int slot) {
+  if(g<0 || g>=GANG_N)return -1;
+  int who=police.thug(p,yaw,slot?WP_PISTOL:WP_SMG,gangLook(g,0,gangs.rng),true,.80f);
+  if(who<0)return -1;
+  Actor &n=police.a[who-NPC_N];
+  n.gang=g;n.gangGroup=group;n.gangFollow=true;n.gangZone=-1;n.post=p;n.job=Actor::HUNT;
+  n.beat=-slot-1;
+  return who-NPC_N;
+}
+static Vehicle *getRide() {
+  if(ride.id<0 || ride.id>=VEH_MAX)return nullptr;
+  auto &c=cars.v[ride.id];
+  return c.on&&c.gen==ride.gen&&!c.wrecked&&c.driver!=DR_PLAYER?&c:nullptr;
+}
+static Squad *getSquad() {
+  for(auto &m:police.u)
+    if(m.on && signal(m) && m.car==ride.id && m.gen==ride.gen)return &m;
+  return nullptr;
+}
+static void dismiss(int group) {
+  for(int k=0;k<LAW_N;k++)
+    if(police.a[k].on && police.a[k].gangGroup==group)police.drop(k);
+}
+static void release() {
+  Squad *m=getSquad();
+  Vehicle *c=getRide();
+  if(m&&c&&passengers>0) {
+    m->crew=passengers;m->zone=m->side=-1;
+    m->task=Squad::LEAVE;m->t=m->toT=m->still=0;m->pilot.reset();
+    c->driver=DR_GANG;c->engine=true;c->in=VehCtl();c->crew=passengers-1;c->door=.55f;
+  } else {
+    if(m)m->on=false;
+    if(c){
+      c->mission=false;c->driver=DR_NONE;c->crew=0;
+      c->in=VehCtl();c->in.hand=true;
+    }
+  }
+  ride={};passengers=job=0;timeLeft=retiring=0;
+}
+static void reset() {
+  dismiss(SCRIPT);dismiss(DETAIL);dismiss(RETURNING);
+  passengers=0;release();cooldown=0;scriptJob=0;
+}
+static void ally(int gang,vec3 p) {
+  dismiss(SCRIPT);
+  scriptJob=LC::mission;
+  vec3 f=norm(flat(hero.look));if(len(f)<.5f)f=yawDir(hero.yaw);
+  const vec3 side{-f.z,0,f.x};
+  // Keep the last armed slot available for the wave that triggers this
+  // encounter. Distant battles can already have both reinforcements out.
+  int free=0;for(auto &n:police.a)if(!n.on)++free;
+  for(int i=0;i<2 && i+1<free;++i){
+    vec3 a=p+side*(i?1.26f:-1.26f),normal;
+    W.collide(a,.32f,.45f,1.6f,normal);
+    if(fabsf(W.ground(a.x,a.z,a.y+.8f).y-p.y)>1.2f)a=p-f*(.7f+i);
+    soldier(gang,a,atan2f(f.z,f.x),SCRIPT,i);
+  }
+}
+static bool summon(int gang) {
+  auto refuse=[&](const char *why){
+    gDash.say("MARKERS",why,0xefaf48,2.4f);
+    return false;
+  };
+  if(gang<0 || gang>=GANG_N || !(LC::markers&(1<<gang)))return refuse("Earn this crew's marker first.");
+  const bool finale=LC::mission==21;
+  if(hero.dead||hero.busted||indoors()||hero.mode==PM_RAGDOLL||LC::scene||
+     under::run.on()||under::goingDown()||under::job.state==under::Job::TAKEN)
+    return refuse("Call us from the street.");
+  if(!finale){
+    if(LC::mission||missions.cur>=0||missions.talking()||places.busy()||
+       !missions.race.gate.empty()||(drugs.st.raidOn&&drugs.st.raidStage!=0))
+      return refuse("Finish your job before calling backup.");
+    if(hero.heat>0||gDash.search)return refuse("Lose the police first.");
+    if(cooldown>0)return refuse("Give the crew time to regroup.");
+  }
+  if(ride.id>=0 || timeLeft>0 || retiring>0)return refuse("You've already called a crew.");
+  int seats=0;
+  for(const Actor &n:police.a)if(!n.on)seats++;
+  if(seats<3)return refuse("We're tied up. Try again in a minute.");
+  vec3 at,target;float yaw;
+  if(!responseLane(hero.p,2,at,yaw,target))
+    return refuse("No clear road. Move closer to a street and call back.");
+  int id=police.gangBackup(reinforcementCar[gang],at,yaw,gang,3,DETAIL,DETAIL,GANG_VEH_COL[gang][0],target);
+  if(id<0)return refuse("No wheels available. Try again in a minute.");
+  ride={id,cars.v[id].gen};timeLeft=52;job=LC::mission;passengers=0;
+  if(!finale)cooldown=180;
+  return true;
+}
+static bool returning(int k,float dt) {
+  auto &n=police.a[k];
+  if(n.gangGroup!=RETURNING)return false;
+  Vehicle *c=getRide();
+  n.fightT=0;n.swing=-1;n.aim=damp(n.aim,0,10,dt);
+  vec3 aim=n.post;
+  if(c) {
+    vec3 door=c->s().door;
+    if(n.id&1)door.z=-door.z;
+    aim=c->at(door);
+    if(len(flat(n.p-aim))<1.6f) {
+      c->door=.6f;
+      passengers++;
+      police.drop(k);return true;
+    }
+  }
+  police.go(n,aim,4.0f,dt);
+  return true;
+}
+static void tick(float dt) {
+  cooldown=std::max(0.f,cooldown-dt);
+  if(scriptJob && (LC::mission!=scriptJob || hero.dead || hero.busted || under::run.on() || under::goingDown())){
+    dismiss(SCRIPT);scriptJob=0;
+  }
+  if(ride.id<0 && timeLeft<=0 && retiring<=0)return;
+  Vehicle *c=getRide();
+  Squad *m=getSquad();
+  if(job!=LC::mission || hero.dead || hero.busted || (c&&len(c->p-hero.p)>130.f)){
+    dismiss(DETAIL);dismiss(RETURNING);passengers=0;release();return;
+  }
+  if(c && m && m->crew>0 && m->task==Squad::DEPLOY)
+    gDash.blip(c->p,GANG_COL[m->gang],BI_FRIEND);
+  timeLeft=std::max(0.f,timeLeft-dt);
+  if(timeLeft>0)return;
+  if(retiring<=0){
+    retiring=9;
+    for(Actor &n:police.a)if(n.on&&n.gangGroup==DETAIL)n.gangGroup=RETURNING;
+  }
+  retiring-=dt;
+  bool still=false;
+  for(auto &n:police.a)if(n.on&&!n.out&&n.gangGroup==RETURNING)still=true;
+  if(retiring<=0||!still){
+    dismiss(RETURNING);release();
+  }
+}
+}
+
+
 static PublicVisit visitHall;
+// LAST CALL. Only persistent milestones enter the city profile. Every other
+// reference belongs to this job and is generation-checked before re-use.
+namespace LC {
+static constexpr unsigned GOLD=0xffcf73;
+enum Phase { IDLE,INTRO,VENUE,EXIT,TAKE,CHASE,RAID,GRAB,HAUL,SPAN,CHIP,
+  ESCAPE,HOME,DEFEND,NIGHT,AIR,PLAZA,QUAY,DECK,BOOK,SIGNING,OUTRO };
+static Phase phase=IDLE;
+static const vec3 harp{-1035,CURB,-17},slate{1145,CURB,-661},comb{1145,CURB,108},
+  belfry{1320,CURB,634},lab{77,CURB,300},pier{-634,15,970},foundry{-488,CURB,341};
+struct Checkpoint{ int job=0;Phase p=IDLE;vec3 at;vec3 item;float left=-1; };
+static Checkpoint checkpoint;
+struct Target{int who,id;};
+static std::vector<Target> targets;
+static std::vector<Missions::Slot> hunters;
+static int wave=0,stageIndex=0;
+static float age=0,idle=0,lifeLeft=1,carHP=1,deadline=-1,notice=0,again=0,bad=0,nextWave=0;
+static bool pending=false,pinned=false,primed=false,escaping=false;
+static vec3 item,origin,mark;
+static Driver courier;
+static Lines speech;
+static int cursor=0;
+static float elapsed=0,skip=0,sceneTime=0;
+static std::function<void()> resume;
+static bool streetScene=false;
+static int portrait=0;
+static void stage(Phase p);
+static void finish();
+static void fail(const char *s);
+static int venueFor(int n){
+  switch(n){case 4:return 6;case 5:return 7;case 7:case 21:return 2;case 9:return 4;
+    case 10:return 1;case 11:return 11;case 14:return 0;case 15:return 9;case 16:return 5;
+    case 17:return 9;case 19:return 10;default:return -1;}
+}
+static bool canVisit(int id){return !mission||(id>=0&&id==venueFor(mission)&&(phase==VENUE||mission==17||mission==19));}
+static bool harvest(){return LCHustle::harvest();}
+static int secondsLeft(){return (int)ceilf(std::max(0.f,LCCrew::cooldown));}
+static bool call(int member){
+  return !mission&&member>=0&&member<6&&(markers&(1<<member))&&!under::run.on()&&!visitHall.active()&&!hero.dead&&!hero.busted&&LCCrew::summon(member);
+}
+static vec3 host(int n){
+  if(n==2)return harp;
+  if(n==20)return pier;
+  int i=ep[n].venue;if(i<0)return lab;
+  auto &d=venues[i];if(n==7||n==21)return d.foot();
+  return d.foot(2.35f)+vec3{-d.nz,0,d.nx}*4.85f;
+}
+static float heading(vec3 d){return atan2f(d.z,d.x);}
+static bool close(vec3 p,float r){return near2(p,hero.p,r,4);}
+static bool ready(){
+  return !under::run.on()&&!under::goingDown()&&under::job.state!=under::Job::TAKEN&&!places.busy()
+    &&!hero.dead&&!hero.busted&&hero.mode!=PM_JET&&hero.heat<=0&&!gDash.search&&missions.cur<0&&!missions.talking()
+    &&missions.race.gate.empty()&&!(drugs.st.raidOn&&drugs.st.raidStage);
+}
+static bool nearHost(){
+  return !mission&&announced&&progress<21&&progress!=6&&progress!=20&&close(host(progress+1),2.85f);
+}
+static void pinOffer(){
+  if(!mission&&progress<21){gDash.pin=host(progress+1);pinned=gDash.pinOn=true;if(ready())announced=true;}
+}
+static void say(Line q){speechBus::line(q);}
+static void bark(int i){
+  speechBus::once(mission,i);
+}
+static void play(Lines l,std::function<void()> next,bool street=false){
+  speechBus::clear();
+  speech=std::move(l);cursor=0;elapsed=skip=sceneTime=0;scene=true;streetScene=street;resume=std::move(next);
+  portrait=mission?mission:std::max(1,progress);
+  if(speech.empty()){scene=false;auto f=std::move(resume);f();}else speechBus::scene(speech.front());
+}
+static void readScene(Input &in,float dt){
+  if(visitHall.active())visitHall.time+=dt;
+  sceneTime+=dt;elapsed+=dt;skip=in.down[K_OLLIE]?skip+dt:0;
+  bool advance=(in.hit[K_ACT]||in.hit[K_OK]||in.hit[K_FIRE])&&elapsed>.10f;
+  if(speechBus::over(elapsed,speechBus::sceneDuration)||advance||skip>.7f||in.hit[K_PAUSE]){
+    speechBus::hush();
+    if(skip>.7f||in.hit[K_PAUSE]||++cursor>=(int)speech.size()){
+      scene=false;auto f=std::move(resume);speech.clear();if(f)f();
+    }else {elapsed=0;speechBus::scene(speech[cursor]);}
+  }
+}
+static void pin(vec3 p,const std::string &text,float radius=1.6f){
+  mark=p;objective=gDash.task=text;
+  gDash.goal=p;gDash.goalOn=true;gDash.blip(p,GOLD,BI_GOAL,true);
+  if(len2(flat(hero.p-p))<160*160)beacons.add(p,radius,GOLD);
+}
+static void meter(const char *what,float hp){gDash.meterName=what;gDash.meter=sat(hp);}
+static int foes(){
+  int count=0;for(auto q:targets)if(police.alive(q.who)&&police.a[q.who-NPC_N].id==q.id)++count;
+  return count;
+}
+static void disperse(){
+  for(auto q:targets)if(police.alive(q.who)&&police.a[q.who-NPC_N].id==q.id){
+    Actor &a=police.a[q.who-NPC_N];a.hostile=false;a.job=Actor::FLEE;a.unit=-1;
+  }
+  targets.clear();
+  for(auto q:hunters)for(auto &u:police.u)if(u.on&&u.car==q.i&&u.gen==q.gen){
+    u.task=Squad::LEAVE;u.foe=-1;u.weapon=WP_FISTS;u.t=0;u.pilot.reset();
+    for(auto &a:police.a)if(a.on&&a.unit==int(&u-police.u)&&a.role==AR_THUG){a.job=Actor::FLEE;a.unit=-1;a.hostile=false;}
+  }
+  hunters.clear();
+}
+static void spawnFoes(vec3 at,int count,int gang=-1,float radius=10){
+  Rng r(7061+wave*183+mission*310);
+  int slots=0;for(auto &a:police.a)slots+=!a.on;
+  for(int j=0;j<LAW_N&&slots<count;j++){
+    auto &a=police.a[j];if(!a.on||a.gang>=0||a.unit>=0)continue;
+    if((a.out||a.job==Actor::FLEE)&&len(a.p-hero.p)>24){police.drop(j);++slots;}
+  }
+  for(int i=0;i<count;i++){
+    float a=TAU*(i+.33f)/count+wave*.42f;
+    vec3 p=at;bool valid=false;
+    for(int j=0;j<14;j++){
+      vec3 trial=at+yawDir(a+j*2.39f)*radius*(1.f-.04f*j);
+      trial.y=W.ground(trial.x,trial.z,at.y+1.f).y;
+      if(fabsf(trial.y-at.y)>1.65f||!Player::roomAt(trial)||len2(trial-hero.p)<22)continue;
+      if(!W.clear(at+vec3{0,1.3f,0},trial+vec3{0,1.3f,0}))continue;
+      p=trial;valid=true;break;
+    }
+    if(!valid){p=Player::freeNear(at+yawDir(a)*radius*.6f,at.y+.8f);if(fabsf(p.y-at.y)>2||!Player::roomAt(p))continue;}
+    auto look=gang<0?castLook(C_HOUR,0xb00+mission*73+wave*12+i):gangLook(gang,0,r);
+    int w=police.thug(p,heading(hero.p-p),mission>=12&&i==0?WP_SMG:WP_PISTOL,look,true,gang<0?.69f:.58f);
+    if(w>=NPC_N){
+      auto &b=police.a[w-NPC_N];b.fire=1.75f+i*.41f;b.react=.8f;
+      targets.push_back({w,b.id});
+    }
+  }
+}
+static vec3 road(vec3 hint,float &yaw,vec3 aim={}){
+  float t=0;int l=gMap.nearest(hint,&t,aim,false,160);
+  if(l<0)return hint;
+  vec3 d,p=gMap.at(l,t,&d);yaw=heading(d);p.y+=.36f;return p;
+}
+static void pursue(int gang=-1){
+  float a=0;vec3 p;
+  if(!police.spot(33,81,-1,p,a))p=road(hero.p-yawDir(hero.yaw)*43,a);
+  if(len(p-hero.p)<12)return;
+  int kind=gang<0?VK_SEDAN:GANG_VEH[gang][0];
+  int i=police.gang(kind,p,a,kind==VK_CHOPPER?1:2,WP_PISTOL);
+  if(i>=0){
+    auto &c=cars.v[i];c.col=rgb(gang<0?0x10121e:GANG_VEH_COL[gang][0]);hunters.push_back({i,c.gen});
+  }
+}
+static Vehicle* get(int k=0){return missions.veh(k);}
+static bool owned(Vehicle &c){
+  if(!mission)return false;
+  for(auto q:hunters)if(q.i==c.id&&q.gen==c.gen)return true;
+  return false;
+}
+static Vehicle* park(int k,int kind,vec3 hint,unsigned paint,vec3 aim={}){
+  if(get(k))return get(k);
+  float a=0;auto p=road(hint,a,aim);
+  if(mission==19&&!k)p={-493.35f,.2f,622},a=PI*.5f;
+  if(mission==2&&!k)p={-1030,.28f,4.7f},a=0;
+  return missions.need(k,kind,p,a,rgb(paint));
+}
+static void releaseRides(){
+  for(int i=0;i<12;i++){
+    if(auto c=get(i)){
+      c->mission=false;
+      if(c->driver==DR_RACER){c->driver=DR_NONE;c->in=VehCtl();c->in.brk=1;}
+    }
+    missions.car[i]={};
+  }
+  missions.race=Race();missions.own=false;missions.pull=-1;
+}
+static void clearJob(){
+  speechBus::reset();
+  if(mission){
+    if(LCLine::ride==2||LCLine::flight==2)LCLine::abort();
+    LCLine::reset();disperse();releaseRides();police.cap=5;gDash.clearJob();
+  }
+  mission=room=sockets=0;phase=IDLE;deadline=-1;scene=roomDone=pending=false;
+  speech.clear();resume={};objective.clear();roomEpoch++;gDash.tipT=0;
+}
+static void restore(int done,bool begun){
+  clearJob();LCCrew::reset();
+  progress=std::max(0,std::min(21,done));started=begun||progress;markers=earned(progress);lens=progress>=5;
+  announced=started;broker=progress==21;idle=again=notice=0;page=0;pinned=false;checkpoint={};
+}
+static void abandon(){
+  if(visitHall.active())visitHall.leave();
+  clearJob();again=0;checkpoint={};gDash.say("LAST CALL","Job left. Your contact will wait.",GOLD,2.4f);
+}
+static void fail(const char *s){
+  if(!mission)return;
+  if(visitHall.active())visitHall.leave();
+  clearJob();again=45;gDash.say("LAST CALL",s,0xff7965,3);
+  missions.restT=3;
+}
+static void clockTick(float dt){
+  if(deadline<0||!mission||scene)return;
+  deadline=std::max(0.f,deadline-dt);LCLine::clockLeft=deadline;
+  gEnv.hour=4.f+(1-deadline/900.f)*.9833f;
+  if(!deadline)fail("THE BOOK CLOSED.");
+}
+static void complete(){
+  int n=mission;if(!n||progress+1!=n)return;
+  int old=markers;progress=n;markers=earned(progress);broker=progress==21;
+  if(n==15)LCHustle::reward();
+  if(n==16)LCHustle::serve();
+  places.pay(ep[n].pay);clearJob();checkpoint={};again=0;notice=0;
+  gDash.big.clear();gDash.bigT=0;
+  std::string extra=old==markers?"":std::string("    /    ")+GANG_NAME[ep[n].crew]+" MARKER";
+  gDash.say(broker?"BROKER OF THE NIGHT":ep[n].name,"$"+commas(ep[n].pay)+extra,GOLD,4.5f);
+  missions.restT=3;idle=0;announced=false;saves.due=.1f;
+  if(broker){gEnv.hour=20;for(auto l:mina)say(l);for(auto l:rent)say(l);}
+}
+static void finish(){
+  if(phase==OUTRO)return;
+  phase=OUTRO;disperse();
+  Lines l;if(mission==9)l=memory1;if(mission==10)l=memory2;if(mission==13)l=tape;
+  auto &e=ep[mission];l.insert(l.end(),e.close.begin(),e.close.end());
+  if(mission==2||mission==7||mission==8||mission==17)l.insert(l.begin(),e.barks[2]);
+  if(mission==3)l.push_back(e.barks[2]);
+  if(mission==21)l={{"#THE BOOK CLOSES.","The clock turns over.\n4:59. Then 8:00.\nThe sun doesn't come up."},
+    {"#HALCYON  /  LAST CALL","The crews keep their corners.\nThe Exchange opens on time.\nThe name on the door is yours."}};
+  play(l,complete,mission!=21&&close(host(mission),20));
+}
+static vec3 atCar(){
+  switch(mission){case 1:return foundry;case 2:return harp;case 3:return slate;case 4:return venues[6].foot();
+  case 8:return venues[0].foot();case 18:return venues[8].foot();case 19:return venues[10].foot();default:return origin;}
+}
+static void stage(Phase p){
+  phase=p;age=bad=0;primed=escaping=false;wave=stageIndex=0;nextWave=0;
+  origin=hero.p;lifeLeft=1;carHP=get()?get()->health:1;
+  if(p==VENUE){room=mission;roomDone=false;roomEpoch++;}
+  else room=0;
+  if(p==NIGHT)LCLine::ride=1;
+  if(p==VENUE&&mission==21)sockets=0;
+  if(p==AIR)LCLine::flight=1;
+  if(p==ESCAPE&&mission==7)bark(0);
+  if(p==ESCAPE&&mission==14)bark(0);
+  if(p==SPAN){
+    missions.raceStart({{-1030,.4f,5},{-495,.4f,5},{186,.4f,5},{324,.4f,5},{324,.4f,-104},{186,.4f,-104},{186,.4f,-5},{-495,.4f,-5},{-1040,.4f,-5}},2,19);
+    for(int k=1;k<=2;k++)if(park(k,VK_SPORT,{-1030.f-10*k,.3f,4.7f},k==1?0x285eff:0x1838a2,{1,0,0}))missions.raceFoe(k,27.f-k*1.7f);
+  }
+  if(p==GRAB||p==BOOK||p==SIGNING||p==HAUL||p==HOME||p==NIGHT||p==AIR)disperse();
+  if(p!=SPAN&&p!=CHIP&&p!=CHASE&&p!=EXIT&&p!=SIGNING)
+    checkpoint={mission,p,p==NIGHT?LCLine::gatePoint(mission):hero.p,item,deadline};
+  if(p==DECK)checkpoint.at={-625,15,951};
+  if(p==QUAY)checkpoint.at=hero.p;
+}
+static void first(){
+  switch(mission){
+   case 1:case 2:case 8:case 18:stage(TAKE);break;
+   case 3:stage(CHASE);break;
+   case 6:case 19:stage(RAID);break;
+   case 12:case 17:stage(DEFEND);break;
+   case 13:stage(NIGHT);break;
+   case 20:stage(AIR);break;
+   default:stage(VENUE);
+  }
+  if(mission==3)checkpoint={3,CHASE,hero.p,{},-1};
+}
+static void meet(){
+  if(mission||progress>=21||!ready()||!announced)return;
+  int n=progress+1;if(n==21&&markers!=63)return;
+  if(pinned&&len(gDash.pin-host(n))<6)gDash.pinOn=false;
+  pinned=false;started=true;again=0;checkpoint={};
+  if(!saves.off&&saves.on){saves.ours=true;saves.put(false);}
+  LCLine::mission=mission=n;phase=INTRO;hero.heat=0;police.cap=0;
+  if(n>=5)lens=true;
+  if(n==16)LCHustle::supply();
+  if(n==21)gEnv.hour=4;
+  gDash.clearJob();gDash.tipT=0;gDash.line.clear();gDash.lineT=0;
+  Lines l;
+  if(n==1)l={{"#HALCYON, 2087.","The Blackout took the morning.\nThe House took the night.\nSix crews took the corners.\nDex took the long way home."},
+    {"#ACT ONE   /   RED SHIFT","The House has called its markers.\nThe crews are buying guns.\nThe Span is closed in both directions.\nA man with red eyes wants his car back."}};
+  if(n==8)l={{"#ACT TWO   /   THE MEMORY TRADE","The clubs are selling memories.\nThe House is buying the best ones.\nThe last morning is for sale.\nThe Night Loop is running again."}};
+  if(n==15)l={{"#ACT THREE   /   HARVEST","The House has foreclosed on the night.\nThe only thing not in the Book is what grows in Eden.\nAt 4:59, the Book closes.\nThe last call is coming."}};
+  if(n==21)l={{"#LAST CALL","4:00 AM.\nThe Book closes in fifty-nine minutes.\nThe Broker is waiting.\nThe Book is open."}};
+  const auto &brief=n==7?margin:n==21?meet21:ep[n].open;
+  int heard=speechBus::invitation==n&&n!=7&&n!=21?std::min(speechBus::heard,int(brief.size())):0;
+  l.insert(l.end(),brief.begin()+heard,brief.end());
+  speechBus::reset();
+  play(l,first,n%7!=0&&n!=14);
+}
+static void restart(){
+  if(!checkpoint.job||checkpoint.job!=progress+1||!ready())return;
+  speechBus::reset();
+  auto c=checkpoint;
+  if(hero.mode==PM_ENTER)player.stopEnter();
+  if(hero.veh>=0){auto &v=cars.v[hero.veh];v.driver=DR_NONE;v.in=VehCtl();v.in.hand=true;}
+  W.stream(c.at,{},true);player.toFoot(Player::freeNear(c.at,c.at.y+1),hero.yaw);
+  hero.hp=1;hero.stamina=1;mcam.init=false;
+  if(c.job==16)LCHustle::supply();
+  LCLine::mission=mission=c.job;police.cap=0;item=c.item;again=0;deadline=c.left;
+  if(deadline>=0)deadline=std::max(360.f,deadline);
+  stage(c.p);
+  if(((c.p==HAUL||c.p==GRAB||c.p==RAID)&&mission<=4) || (c.p==HAUL&&(mission==18||mission==19))){
+    float yaw=0;vec3 q=road(hero.p,yaw);if(mission==19)q={-493.35f,.25f,622},yaw=PI*.5f;
+    Vehicle* v=missions.need(0,mission==3||mission==19?VK_TRUCK:VK_MUSCLE,q,yaw,rgb(0xb70b35));
+    if(v){if(mission==19)LCLine::hauler(v->id);
+      if(c.p==HAUL)player.enter(v->id);else player.toFoot(Player::freeNear(q+v->right()*2.2f,q.y+1),yaw);}
+    else if(c.p==HAUL||mission==1||mission==3) first();
+  }
+  gDash.say("CHECKPOINT",ep[mission].name,GOLD,1.8f);
+}
+
+
+static void inside(float dt){
+  if(scene)return;
+  clockTick(dt);
+  if(!mission||phase!=VENUE||!roomDone)return;
+  phase=EXIT;objective="Exit to the street";
+  if(mission==21)play(betray,[]{deadline=900;gEnv.hour=4;});
+}
+static void leaveVenue(){
+  room=0;roomDone=false;
+  if(mission==4)stage(TAKE);
+  else if(mission==21)stage(PLAZA);
+  else stage(ESCAPE);
+}
+static void offer(float dt){
+  if(broker||!ready()){if(!mission)room=0;return;}
+  if(IFone::phone.active())return;
+  idle+=dt;
+  int n=progress+1;
+  if(!announced&&(idle>=(n==1?20.f:3.f))){
+    announced=true;notice=8.f;
+    snd.play(SX_PAGER,.48f);
+    speechBus::invitation=n;speechBus::heard=0;
+    if(n==1)speechBus::add("SLEDGE","You still drive? Ironworks, Rustline. Don't make me send a map.");
+    else if(n%7==0)for(auto &l:ep[n].open)speechBus::line(l,speechBus::OFFER);
+    else speechBus::line(ep[n].open.front(),speechBus::OFFER);
+  }
+  if(!announced)return;
+  room=n==7||n==21?n:0;
+  auto p=host(n);
+  gDash.blips.insert(gDash.blips.begin(),{p,GOLD,BI_LAST,true,ep[n].name});
+  beacons.add(p,1.1f,GOLD);
+  if(nearHost())gDash.hint(fmt("[E]   %s   /   %s",ep[n].giver,ep[n].name),.2f);
+  if(again>0){again-=dt;gDash.hint("[T]   Retry Last Call from checkpoint",.18f);}
+}
+static void pickUp(){
+  if(phase==BOOK){
+    stage(SIGNING);play(sign,[]{},true);
+  }else if(phase==SIGNING){
+    deadline=LCLine::clockLeft=-1;
+    Lines end={{"#DEX   /   THE HOUSE","Six debts struck through.\nSix crews keep their corners.\nOne signature."}};
+    end.insert(end.end(),calls.begin(),calls.end());end.insert(end.end(),lap.begin(),lap.end());
+    play(end,[]{stage(AIR);});
+  }else if(phase==GRAB){
+    if(mission==1)stage(HAUL);else {stage(ESCAPE);pursue();}
+  }
+}
+static bool interact(Input &in){
+  if(hero.dead||hero.busted||under::run.on()||IFone::phone.active())return false;
+  if(in.hit[K_T]&&again>0&&!mission&&ready()){restart();return true;}
+  if(!in.hit[K_ACT]||hero.mode!=PM_FOOT)return false;
+  if(nearHost()&&ready()){meet();return true;}
+  if((phase==GRAB||phase==BOOK||phase==SIGNING)&&close(item,3.15f)){pickUp();return true;}
+  return false;
+}
+static bool failedRide(){
+  auto c=get();
+  if(!c||c->wrecked||c->health<=.01f||c->p.y<waterY(c->p.x,c->p.z)-.8f){
+    fail("Vehicle destroyed.");return true;
+  }
+  if(len(c->p-hero.p)>350){fail("You left the vehicle behind.");return true;}
+  return false;
+}
+static bool atObjective(vec3 p,float distance){
+  if(!close(p,distance))return false;
+  return hero.mode==PM_FOOT||hero.riding()||hero.mode==PM_BOARD;
+}
+static void haul(float dt){
+  if(failedRide())return;
+  Vehicle *v=get();
+  bool cargo=mission==1||mission==3||mission==19;
+  if(cargo){
+    float loss=std::max(0.f,carHP-v->health);
+    lifeLeft-=loss*1.35f;
+    Missions::tough(v,.51f,carHP);
+    if(lifeLeft<=0){fail("The cargo is gone.");return;}
+    meter(mission==1?"VOLT":mission==19?"ENGINE":"OPTICS",lifeLeft);
+  }
+  if(!primed){
+    primed=true;
+    if(mission==3)pursue(1);
+    else if(mission==19)pursue();
+    else if(mission!=1)pursue(0);
+    if(mission==1)bark(2);
+    if(mission==18)bark(0);
+  }
+  if(!missions.aboard(0)){
+    pin(v->p,"[F]  Get back in the vehicle");missions.pull=v->id;return;
+  }
+  if(mission==18&&age>12)bark(2);
+  if(mission==19){
+    pin(LCLine::ramp(),"Drive the flatbed onto the Quay 87 ramp",4);
+    if(LCLine::delivered())finish();
+    return;
+  }
+  int id=mission==1?6:mission==3?8:mission==4?7:10;
+  vec3 p=venues[id].foot();
+  pin(p,mission==1?"Return the Vandal and Volt to Ironworks":mission==3?"Take the truck to Redline Garage":mission==4?"Deliver the Vandal to Prism":"Bring the Vandal to Wrench",3.1f);
+  if(close(p,23))finish();
+}
+static void takeRide(){
+  int n=mission,kind=n==8?VK_SPORTBIKE:n==19||n==3?VK_TRUCK:VK_MUSCLE;
+  const char *label=n==8?"Take the Katana XR":n==19?"Take the engine flatbed":n==3?"Take the optics truck":"Take the Vandal V8";
+  vec3 p=atCar();
+  if(!get()&&missions.car[0].i>=0){fail("The vehicle is gone.");return;}
+  Vehicle *c=park(0,kind,p,n==8?0x1af0ea:n==19?0xd46429:0xb40e39);
+  if(!c){pin(p,label);return;}
+  if(failedRide())return;
+  missions.pull=c->id;
+  pin(c->p,std::string("[F]  ")+label);
+  if(n==19)LCLine::hauler(c->id);
+  if(!missions.aboard(0))return;
+  if(n==4)bark(2);
+  else if(n==18)bark(1);
+  else if(n==19)bark(2);
+  else if(n!=3)bark(0);
+  stage(n==1?CHASE:n==2?SPAN:n==8?CHIP:HAUL);
+}
+static void chase(float dt){
+  bool truck=mission==3;
+  if(!truck&&failedRide())return;
+  int k=truck?0:1;
+  vec3 dest=truck?vec3{324,.3f,-214}:venues[7].foot();
+  vec3 hint=truck?slate:get()->p+get()->fwd()*19;
+  if(!get(k)&&missions.car[k].i>=0){fail("Cargo vehicle lost.");return;}
+  auto c=park(k,truck?VK_TRUCK:VK_SPORT,hint,0x263e85);
+  if(!c){pin(hint,truck?"Intercept the convoy at The Slate":"Catch the Vector GT");return;}
+  if(!primed){
+    primed=true;courier=Driver();age=0;
+    c->driver=DR_RACER;c->mode=VM_SIM;c->engine=true;
+    if(truck){pursue(1);bark(0);}else bark(1);
+  }
+  if(truck&&(age>6.f||c->health<.98f))bark(1);
+  if(c->health<.04f||c->wrecked){fail("You destroyed the shipment.");return;}
+  float d=len(flat(hero.p-c->p));
+  pin(c->p,truck?"Disable the truck. Keep the cargo intact":"Ram the blue Vector GT to stop the courier");
+  meter("ENGINE",sat((c->health-.76f)/.24f));
+  if(!truck&&!missions.aboard(0)){missions.pull=get()->id;pin(get()->p,"[F]  Catch them in the Vandal");}
+  if((d>370&&age>10)||age>300){fail("The shipment got away.");return;}
+  if(c->health<.76f||close(dest,39)&&d<50||age>14&&d<14&&len(c->v)<1.9f||missions.aboard(k)){
+    c->driver=missions.aboard(k)?DR_PLAYER:DR_NONE;c->in=VehCtl();c->in.hand=true;c->v=c->v*.18f;
+    item=Player::freeNear(c->p+c->right()*2.2f,c->p.y+.8f);
+    stage(RAID);
+  }else courier.drive(*c,dest,{},truck?11.2f:16.5f,true,dt);
+}
+static void raid(){
+  if((mission==1||mission==3)&&failedRide())return;
+  if(mission==6||mission==19)bark(0);
+  if(mission==1&&get(1)&&(get(1)->wrecked||get(1)->health<=0)){fail("The crate burned up.");return;}
+  vec3 where=mission==6?slate:mission==19?venues[10].foot():item;
+  if(!primed){
+    if(!close(where,49)||!Driver::loaded(where)){pin(where,"Reach the handoff at The Slate");return;}
+    if(mission==6){
+      auto c=park(1,VK_SEDAN,slate,0x0d1122);
+      item=c?Player::freeNear(c->p+c->right()*2.1f,c->p.y+1):Player::freeNear(slate,.9f);
+      spawnFoes(item,3);spawnFoes(item,2,0,15);
+    }else if(mission==19)spawnFoes(where,4,-1,15);
+    else spawnFoes(where,mission==1?2:3,1,7);
+    if(mission==6||mission==19)bark(1);
+    if(mission==6)bark(2);
+    if(mission==3)bark(1);
+    if(!foes()){if((bad+=DT)>5)fail("The street is blocked. Try again.");return;}
+    primed=true;
+  }
+  if(!close(where,160)){fail("You left the handoff.");return;}
+  pin(where,fmt("%s    /    %d left",mission==19?"Clear the lot":mission==6?"Break up the deal":"Take down the guards",foes()));
+  if(!foes())stage(mission==3||mission==19?TAKE:GRAB);
+}
+static void defend(float dt){
+  bool eden=mission==17;
+  auto p=eden?venues[9].foot():comb;
+  if(!primed){
+    if(!close(p,23)){pin(p,"Find the Spectres' cache at The Comb");return;}
+    primed=true;age=0;
+
+  }
+  if(!close(p,85)){fail("You abandoned the defense.");return;}
+  if(age>=nextWave&&wave<(eden?2:4)&&(!eden||!foes())){
+    ++wave;
+    if(eden)park(1+wave,VK_VAN,p+vec3{0,0,wave==1?20.f:-20.f},0x151822);
+    spawnFoes(p,eden?4:3,eden?-1:2,18);
+    if(!foes()){--wave;if((bad+=dt)>5)fail("No clear approach. Regroup and retry.");return;}
+    bad=0;
+    if(eden&&wave==1)LCCrew::ally(4,p);
+    nextWave=age+(eden?6:22);bark(wave-1);
+  }
+  for(auto q:targets)if(police.alive(q.who)&&police.a[q.who-NPC_N].id==q.id){
+    auto &a=police.a[q.who-NPC_N];float d=len(flat(a.p-p));
+    if(d<14)lifeLeft-=(14-d)*dt*.0017f;
+  }
+  meter(eden?"EDEN":"CACHE",lifeLeft);
+  if(lifeLeft<=0){fail("The defense fell.");return;}
+  pin(p,fmt("%s    /    Wave %d    /    %d left",eden?"Defend Eden":"Hold The Comb",wave,foes()));
+  if(!eden)gDash.timer=90-age;
+  if(eden?wave>=2&&!foes():age>=90)finish();
+}
+static void evade(){
+  int n=mission;
+  if(!primed&&age>.85f){
+    primed=true;if(n==5)park(1,VK_SEDAN,origin,0x0b121e);
+    if(n!=6)spawnFoes(origin,n==5?2:3,n==9?3:-1,15);
+    if(n==10||n==7||n==14)pursue();
+    if(n==5||n==15)speechBus::add("THE HOUSE",n==5?"Good evening. Your account is overdue.":"Please remain where you are. This is a courtesy.");
+    if(n==7)bark(1);
+    else if(n==14){bark(1);bark(2);}
+    else if(n!=6)bark(2);
+  }
+  bool clear=age>1.3f&&!foes();float d=len(flat(hero.p-origin));
+  if(n==6||n==10||n==7||n==14)clear=clear&&(d>38||age>20);
+  objective=gDash.task=n==9?"Fight the Spectres or get clear":"Fight the Hours or get clear";
+  if(primed&&(clear||d>94)){
+    disperse();
+    if(n==7||n==14||n==16)finish();else stage(HOME);
+  }
+}
+static void finalStreet(){
+  auto p=venues[2].foot();
+  if(!primed){
+    spawnFoes(p,5,-1,18);if(!foes()){if(age>6)fail("The street is blocked. Try again.");return;}primed=true;park(1,VK_SEDAN,p+vec3{0,0,28},0x101324);
+    if(!LCCrew::summon(0))LCCrew::ally(0,p);
+    bark(4);bark(0);
+  }
+  if(!close(p,180)){fail("Aurelia got away.");return;}
+  pin(p,fmt("Break through the plaza    /    %d Hours",foes()));
+  if(!foes()&&age>1){
+    if(auto c=get(1)){c->driver=DR_RACER;c->mode=VM_SIM;c->engine=true;courier=Driver();}
+    stage(NIGHT);
+  }
+}
+static vec3 bookPoint(){return {-665,15,961};}
+static void finale(float dt){
+  if(phase==PLAZA){finalStreet();return;}
+  if(phase==QUAY||phase==DECK){
+    bool deck=phase==DECK;vec3 p=deck?bookPoint():LCLine::ramp();
+    if(!primed&&close(p,48)){
+      spawnFoes(p,deck?5:3,-1,deck?14:8);
+      primed=foes()>0;if(!primed&&(bad+=dt)>5){fail("The approach is blocked. Regroup and retry.");return;}if(deck&&primed)LCCrew::ally(5,p);
+    }
+    if(!primed)pin(p,deck?"Reach the Broker's jet":"Find Wrench at the Quay 87 ramp");
+    else{
+      if(len(hero.p-p)>200){fail("Aurelia escaped.");return;}
+      pin(p,fmt("Clear the %s    /    %d Hours",deck?"deck":"ramp",foes()));
+      if(!foes()){item=bookPoint();stage(deck?BOOK:DECK);}
+    }
+    return;
+  }
+  pin(item,phase==BOOK?"[E]  Pick up the Book":"[E]  Sign the Book");
+}
+static void step(float dt){
+  if(scene)return;
+  notice=std::max(0.f,notice-dt);
+  LCCrew::tick(dt);
+  if(!mission){offer(dt);return;}
+  if(hero.dead||hero.busted){pending=true;return;}
+  if(pending){fail("The House collected.");return;}
+  clockTick(dt);if(!mission)return;
+  gDash.clearJob();age+=dt;
+  for(auto q:targets)if(police.alive(q.who)&&police.a[q.who-NPC_N].id==q.id){
+    Actor &a=police.a[q.who-NPC_N];
+    if(a.p.y<waterY(a.p.x,a.p.z)-.4f||(phase==DECK&&a.p.y<11)||len(a.p-hero.p)>180){
+      a.job=Actor::FLEE;a.hostile=false;police.dismiss(q.who);continue;
+    }
+    if(phase==RAID||phase==PLAZA||phase==DECK||phase==QUAY||phase==DEFEND){
+      if(a.lost>12&&age>12&&len(a.p-hero.p)>6&&!W.clear(a.p+vec3{0,1.3f,0},hero.p+vec3{0,1.25f,0})){
+        vec3 p=Player::freeNear(hero.p+yawDir(hero.yaw+PI)*12,hero.p.y+.6f);
+        if(fabsf(p.y-hero.p.y)<1.5f&&Player::roomAt(p)){a.p=p;a.lost=0;a.fire=1.6f;}
+      }
+      gDash.blip(a.p,0xff484e,BI_ENEMY,true);
+    }
+  }
+  switch(phase){
+    case VENUE:{
+      int v=venueFor(mission);
+      pin(venues[v].foot(),fmt("[E]  Enter %s    /    %s",vName[venues[v].type],ep[mission].name));
+      break;
+    }
+    case EXIT:leaveVenue();break;
+    case TAKE:takeRide();break;
+    case HAUL:haul(dt);break;
+    case CHASE:chase(dt);break;
+    case RAID:raid();break;
+    case GRAB:
+      if(mission==1&&failedRide())return;
+      pin(item,mission==1?"[E]  Recover the crate of Volt":"[E]  Take the auditor's case");break;
+    case SPAN:{
+      if(failedRide())return;
+      if(!missions.aboard(0)){missions.pull=get()->id;pin(get()->p,"[F]  Get back into the race");return;}
+      if(missions.race.at>=4)bark(1);
+      if(missions.raceStep(dt,"Harp Tolls    /    Two laps")){
+        if(missions.race.place==1)finish();else fail("Blue Shift won the race.");
+      }else if(missions.race.count<=0){
+        auto &q=missions.race;objective=gDash.task=fmt("The Span    /    Lap %d of 2    /    Gate %d",(q.at-1)/int(q.gate.size())+1,q.at);
+      }
+      break;
+    }
+    case CHIP:{
+      if(failedRide())return;
+      vec3 route[]={{324,CURB,0},{186,CURB,212},venues[4].foot(),venues[0].foot()};
+      if(age>=300){fail("The memory went cold.");return;}
+      if(!primed&&age>3){pursue(3);primed=true;bark(1);}
+      gDash.timer=300-age;
+      if(!missions.aboard(0)){missions.pull=get()->id;pin(get()->p,"[F]  Return to the Katana");break;}
+      pin(route[stageIndex],stageIndex<2?"Ride through Curve Walk":stageIndex==2?"Cut past Extra Life":"Deliver the chip to Kilo",5);
+      if(close(route[stageIndex],22)){snd.play(SX_CHECKPOINT,.62f);if(++stageIndex>=4)finish();}
+      break;
+    }
+    case ESCAPE:evade();break;
+    case HOME:{
+      vec3 p=mission==15?lab:mission==11?belfry:host(mission);
+      pin(p,mission==15?"Deliver the pollen to the Lowmarket lab":mission==11?"Deliver the cold case to The Belfry":fmt("Return to %s",ep[mission].giver));
+      if(atObjective(p,mission==15||mission==11?12:5))finish();
+      break;
+    }
+    case DEFEND:defend(dt);break;
+    case NIGHT:{
+      auto gate=LCLine::gatePoint(mission);
+      if(mission==21&&get(1)&&get(1)->driver==DR_RACER)courier.drive(*get(1),gate,{},17,true,dt);
+      pin(gate,mission==13?"[E]  Afterglow station    /    Last train":"[E]  Pursue Aurelia to The Exchange");
+      if(LCLine::ride<0)fail(LCLine::failure?LCLine::failure:"You missed the last train.");
+      else if(LCLine::ride==3){
+        if(mission==13){if(LCLine::tape)finish();else fail("You left the recording behind.");}
+        else stage(QUAY);
+      }
+      break;
+    }
+    case AIR:
+      if(LCLine::flight==1)pin(LCLine::jetPoint(),"[F]  Board the Kestrel 27");
+      if(LCLine::flight==3)finish();
+      else if(LCLine::flight<0){if(mission==21){LCLine::flight=1;LCLine::beacons=0;}else fail("Kestrel down.");}
+      break;
+    case PLAZA:case QUAY:case DECK:case BOOK:case SIGNING:finale(dt);break;
+    default:break;
+  }
+}
+static int role(int n){return ep[n].crew==6?C_BROKER:C_SLEDGE+ep[n].crew;}
+static vec3 contact(){
+  if(phase==SIGNING||phase==BOOK||phase==DECK)return bookPoint()+vec3{1.35f,0,.2f};
+  return host(scene?portrait:mission?mission:std::min(21,progress+1));
+}
+static View camera(){
+  if(visitHall.active())return visitHall.view();
+  View v;v.shot=4811+portrait;v.fade=1;v.live=false;
+  bool speaker=streetScene&&strcmp(speech.empty()?"":speech[std::min(cursor,(int)speech.size()-1)].name,"DEX")!=0;
+  auto subject=speaker?contact():hero.p;
+  bool wide=!streetScene||phase==OUTRO||hero.veh>=0;
+  if(wide)subject=hero.p;
+  float yaw=speaker&&!wide?heading(hero.p-subject):hero.yaw;
+  v.at=subject+vec3{0,wide?1.06f:1.36f,0};
+  v.fov=wide?.9f:.65f;
+  for(float off:{.47f,-.58f,1.14f,-1.34f,2.1f,PI}){
+    v.eye=v.at+yawDir(yaw+off)*(wide?(hero.veh>=0?8.7f:3.6f):2.22f)+vec3{0,wide?1.1f:.21f,0};
+    if(W.clear(v.eye,v.at))break;
+  }
+  v.focus=len(v.eye-v.at);v.dof=.38f;
+  if(scene&&phase==OUTRO&&(portrait==9||portrait==10)&&cursor==0){v.eye=hero.p+vec3{1,15,0};v.at={320,102,0};}
+  return v;
+}
+static void draw(MB &b,const Snap &s,const View &v){
+  int n=mission?mission:progress+1;
+  bool show=!mission&&announced&&n<=21&&n%7!=0&&n!=14&&!hero.dead;
+  show|=scene&&streetScene;
+  if(n>21||n<=0)return;
+  auto actor=[&](int id,vec3 p,bool talking=false){if(len2(v.eye-p)<74*74)lcDrawCast(b,s,v,id,p,heading(hero.p-p),talking);};
+  if(show&&n!=14)actor(role(n),contact(),scene&&!speech.empty()&&strcmp("DEX",speech[cursor].name));
+  if(!mission)return;
+  if(phase==DECK||phase==BOOK||phase==SIGNING){
+    if(!show)actor(C_BROKER,contact());
+    actor(C_WRENCH,bookPoint()+vec3{-4,0,3});
+  }
+  if(phase==GRAB||phase==BOOK||phase==SIGNING){
+    if(phase!=GRAB){roomArt.m=MB(b.out);roomArt.callLedger(item+vec3{0,.02f,0},6,6,false,gTime);roomArt.m.out=nullptr;return;}
+    MB a=b;a.X=mTrans(item);bool book=phase!=GRAB;
+    a.st=S(0x12182b,M_METAL,.24f);a.roundBox({0,.087f,0},{.32f,.082f,.213f},.024f);
+    a.st=S(book?0xeca94b:0x47fbfd,M_GLOW,.31f,.68f);
+    a.box({0,.114f,0},{.322f,.006f,.215f});
+    for(int i=0;i<6;i++){a.st=S(GANG_VEH_COL[i][0],M_GLOW,.4f,.82f);
+      float x=(i-2.5f)*.082f;a.cyl({x,.165f,0},{x,.176f,0},.028f,.028f,12);}
+  }
+}
+static void overlay(GLuint fb,int w,int h){
+  if(!scene&&visitHall.active())return;
+  if(!scene&&notice<=0&&deadline<0)return;
+  ink.begin(fb,w,h);float x=ink.W*.5f,H=ink.H;
+  auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
+  const unsigned deep=0x060b19,white=0xf5f2e7;
+  if(scene&&!speech.empty()){
+    auto &l=speech[cursor];bool card=l.name[0]=='#';
+    bool memory=phase==OUTRO&&cursor==0&&(portrait==9||portrait==10||portrait==13);
+    ink.box(0,0,ink.W,H,0,C(card?deep:memory?0xd68515:deep,card?.95f:memory?.38f:.14f));
+    ink.box(0,0,ink.W,54,0,C(0x030610,.95f));
+    ink.box(0,H-48,ink.W,48,0,C(0x030610,.95f));
+    ink.text(FN_CAPS,15,38,27,C(GOLD),"L A S T    C A L L");
+    ink.text(FN_CAPS,15,ink.W-38,27,C(white),fmt("%02d    /    %s",portrait,ep[portrait].name),1);
+    if(card){
+      ink.fit(FN_STEN,57,x,H*.37f,C(GOLD),l.name+1,ink.W-88,0);
+      ink.box(x-42,H*.435f,84,2,0,C(GOLD));
+      int j=0;std::string t=l.text;
+      while(!t.empty()){
+        auto z=t.find('\n');ink.fit(FN_BODY,23,x,H*.49f+33*j++,C(white),t.substr(0,z),ink.W-60,0);
+        if(z==std::string::npos)break;t=t.substr(z+1);
+      }
+    }else{
+      if(memory)ink.text(FN_STEN,62,x,H*.40f,C(GOLD),portrait==13?"DEAD AIR":"MORNING",0,Hud::ol(2));
+      float width=std::min(800.f,ink.W-88),xx=x-width/2;
+      auto lines=ink.wrap(FN_BODY,22,l.text,width-56);
+      float y=H-122-28*lines.size();
+      ink.box(xx,y,width,H-y-59,5,C(deep,.92f));ink.box(xx,y,4,H-y-59,1,C(GOLD));
+      ink.text(FN_CAPS,17,xx+26,y+25,C(strcmp(l.name,"DEX")?GOLD:0x6dfff6),l.name);
+      int i=0;for(auto &ln:lines)ink.fit(FN_BODY,22,xx+26,y+54+28*i++,C(white),ln,width-54);
+    }
+    ink.text(FN_CAPS,13,38,H-23,C(0x99a8bd),fmt("%02d    /    %02d",cursor+1,int(speech.size())));
+    ink.text(FN_CAPS,14,ink.W-38,H-23,C(white),"E   NEXT       HOLD SPACE   SKIP",1);
+    ink.box(0,H-3,ink.W*(skip>0?sat(skip/.7f):(cursor+1.f)/speech.size()),3,0,C(GOLD));
+  }else if(mission&&deadline>=0){
+    int t=(int)ceilf(deadline);
+    ink.box(x-120,14,240,40,4,C(deep,.89f));
+    ink.text(FN_CAPS,15,x,34,C(t<75?0xff5842:GOLD),fmt("BOOK CLOSES 4:59     %02d:%02d",t/60,t%60),0);
+  }else if(notice>0&&progress<21&&!mission){
+    auto &e=ep[progress+1];
+    Ink::Dim mask(ink,sat(notice*1.6f)*sat((8-notice)*2.8f));
+    ink.box(24,118,302,90,6,C(deep,.92f));ink.box(24,118,4,90,1,C(GOLD));
+    ink.text(FN_CAPS,13,41,137,C(GOLD),"LAST CALL     /     IFONE   F2");
+    ink.fit(FN_STEN,22,41,162,C(white),e.name,270);
+    ink.fit(FN_BODY,16,41,187,C(0xc0ccd6),e.where,270);
+  }
+  ink.flush();
+}
+} // LC
+
+namespace LCCrew { static bool indoors(){return visitHall.active();} }
+
 struct Game {
   CarPhoto photo;
   enum Mode { TITLE, PLAY, REPLAY, PAUSE } mode = TITLE;
@@ -295740,7 +298859,7 @@ struct Game {
       if (!c.on) continue;
       if (traffic.slot[c.id]) had[c.id] = c.gen;
       if (traffic.slot[c.id] || c.id == hero.veh || c.id == player.target) continue;
-      bool own = missions.gift.i == c.id && missions.gift.gen == c.gen;
+      bool own = LC::owned(c) || missions.gift.i == c.id && missions.gift.gen == c.gen;
       auto is = [&](int car, uint32_t gen) { own |= car == c.id && gen == c.gen; };
       for (auto &q : police.u)
         if (q.on) is(q.car, q.gen);
@@ -295778,6 +298897,7 @@ struct Game {
     gTime = (float)clock;
     if (under::run.on()) {  // the city waits while he is below it
       under::tick(k, DT);
+      LC::clockTick(DT);
       return;
     }
     gEnv.hour = Env::later(gEnv.hour,gEnv.rate*DT/60);
@@ -295816,6 +298936,7 @@ struct Game {
       front.tally.step(DT);
     missions.step(DT);
     if (mode == PLAY) {
+      LC::step(DT);
       drugs.step(DT);
       if (drugs.dirty) {
         saves.due = .3f;
@@ -295843,6 +298964,7 @@ struct Game {
   }
   // Hands the audio thread everything that can be heard from the camera at this moment (45h_ears).
   void mix() {
+    LCVoice::menuPause.store(mode == PAUSE || mode == REPLAY || photo.on);
     if(visitHall.active()){visitHall.sound(mode==PAUSE);return;}
     const bool rp = mode == REPLAY && replay.on, brd = shown.mode == PM_BOARD;
     const vec3 eye = rp ? replay.eye : brd ? cam.eye : mcam.oldEye;
@@ -295993,7 +299115,8 @@ struct Game {
       pressed(K_REPLAY); wantRep=0;
       return;
     }
-    if(mode==PLAY&&in.hit[K_ACT]&&PublicVisit::find()>=0&&!localBlock(true)){
+    if(mode==PLAY&&LC::interact(in)) {memset(in.hit,0,sizeof in.hit);return;}
+    if(mode==PLAY&&in.hit[K_ACT]&&PublicVisit::find()>=0&&LC::canVisit(PublicVisit::find())&&!localBlock(true)){
       visitHall.enter(PublicVisit::find());wantRep=0;
       memset(in.hit,0,sizeof in.hit);return;
     }
@@ -296009,7 +299132,7 @@ struct Game {
         return;
       }
     }
-    if (mode == PLAY && in.hit[K_ACT] && !under::run.on() && !hero.dead && !hero.busted && !missions.talking() && missions.cur < 0) {
+    if (mode == PLAY && !LC::mission && in.hit[K_ACT] && !under::run.on() && !hero.dead && !hero.busted && !missions.talking() && missions.cur < 0) {
       const int r = drugs.worldAct();
       if (r) {
         in.hit[K_ACT] = false;
@@ -296067,11 +299190,50 @@ struct Game {
     }  // Z in the air is kept until the landing
   }
   // Advances the replay or the world by dt and returns the camera for this frame. The test harness calls this too.
+
+// Interior and flight cameras do not use Hud::live. Read from the same
+// authoritative queue without advancing its playhead on a redraw.
+static void radioText(GLuint fb,int w,int h,float y){
+  if(!speechBus::front()||LC::scene)return;
+  auto &l=gDash.line.front();
+  ink.begin(fb,w,h);
+  float width=std::min(780.f,ink.W-70),x=ink.W*.5f,base=ink.H*y;
+  auto lines=ink.wrap(FN_BODY,19,l.text,width-36);
+  float high=35.f+23.f*lines.size();
+  ink.box(x-width*.5f,base-high,width,high,5,Ink::C(0x051428,.89f));
+  ink.text(FN_CAPS,14,x,base-high+16,Ink::C(l.who=="DEX"?0x6dfff6:0xffcf73),l.who,0);
+  int j=0;
+  for(auto &t:lines)ink.fit(FN_BODY,19,x,base-high+38+23*j++,Ink::C(0xf5f2e7),t,width-32,0);
+  ink.flush();
+}
   View advance(float dt, bool fixed = false) {
+    auto v=advanceCity(dt,fixed);
+    bool done=mode==TITLE||front.quit||transitReboot||hero.dead||hero.busted||
+              (under::run.on()&&(under::run.phase==under::DEAD||under::run.phase==under::UP));
+    if(done){
+      if(speechBus::front()||speechBus::live||speechBus::sceneAudio)speechBus::clear();
+    }else{
+      speechBus::freeze(mode!=PLAY||photo.on||IFone::phone.active());
+      speechBus::tick(dt);
+      speechBus::sample(dt);
+    }
+    return v;
+  }
+  View advanceCity(float dt, bool fixed) {
     View v;
     bool was = mode == REPLAY;
     if(mode==PLAY)rapid.fade=std::max(0.f,rapid.fade-dt);
+    if(mode==PLAY&&LC::scene) {
+      if(IFone::phone.active()){
+        IFone::phone.frame(in,dt,false);acc=0;
+        return LC::camera();
+      }
+      if(!visitHall.active())shown.t+=dt;
+      LC::readScene(in,dt); in.mx=in.my=0; in.any=false;memset(in.hit,0,sizeof in.hit);acc=0;
+      return LC::camera();
+    }
     menu(dt);
+    if(mode==PLAY&&LC::scene)return LC::camera();
     if(rapid.arrived){
       rapid.arrived=false;visitHall.id=-1;visitHall.guests.clear();
       in=Input();acc=DT;wantRep=0;
@@ -296080,6 +299242,7 @@ struct Game {
       if(mode==PLAY){
         float gain=MouseSpeed::turn(front.speed);
         visitHall.tick(in,in.mx*gain,in.my*(front.invert?-gain:gain),dt);
+        LC::inside(dt);
         saves.step(dt);
       }
       in.mx=in.my=0;in.any=false;memset(in.hit,0,sizeof in.hit);
@@ -296160,7 +299323,6 @@ struct Game {
         v = first ? mcam.streetView(shown,cd,in.down[K_AIM]) : mcam.update(shown, cd);
         cam.yaw = mcam.yaw;
       }
-      if (mode == PLAY && shown.mode == PM_SEX && player.sexNpc >= 0) v = player.sexCam(v, shown);
       if (mode == TITLE) v = front.fly(dt);
       if (mode == PLAY) {
         missions.film(v);
@@ -296216,11 +299378,14 @@ struct Game {
         R.house();R.parts.clear();MB b(&actors);
         roomArt.draw(b,visitHall.time);
         gCast.begin(&actors);
-        visitHall.people(b,v);
+        float streetTime=shown.t;
+        shown.t=streetTime+visitHall.time;
+        visitHall.people(b,v,shown);
+        shown.t=streetTime;
         gShelf.world=nullptr;gActorView.active=false;
         gCast.close();
         R.render(v,visitHall.pos+vec3{0,.86f,0},fb,pw,ph);
-        if(mode==PLAY)visitHall.overlay(fb,pw,ph);
+        if(mode==PLAY){if(!LC::scene)visitHall.overlay(fb,pw,ph);LC::overlay(fb,pw,ph);radioText(fb,pw,ph,.34f);}
         else front.paint(false,false,shown,v,dt,fb,pw,ph);
         return;
       }
@@ -296231,7 +299396,7 @@ struct Game {
       R.movers(actors);
       R.render(v, under::me.p + vec3{0, .8f, 0}, fb, pw, ph);
       if (mode == PLAY)
-        under::hudDraw(v, fb, pw, ph);
+        {under::hudDraw(v, fb, pw, ph);radioText(fb,pw,ph,.31f);}
       else
         front.paint(false, false, shown, v, dt, fb, pw, ph);
       return;
@@ -296265,6 +299430,7 @@ struct Game {
     traffic.drawSignals(b, v.eye);
 
     missions.draw(b, s, v);
+    LC::draw(b,s,v);
     if(v.streetEyes) under::streetHands(b,v,s);
     under::cityDraw(b, v);
     gShelf.world = nullptr;
@@ -296279,13 +299445,14 @@ struct Game {
     }
     hand.stage.expect(pw, ph);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
-    if(mode==PLAY && s.jet>=0) { sortie.panel(s,v,dt,fb,pw,ph); return; }
+    if(mode==PLAY&&LC::scene){LC::overlay(fb,pw,ph);return;}
+    if(mode==PLAY && s.jet>=0) { sortie.panel(s,v,dt,fb,pw,ph);radioText(fb,pw,ph,.88f); return; }
     if (photo.on)
       photo.paint(s.veh_[s.veh], fb, pw, ph);
     else
       front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
     if(mode==PLAY&&!photo.on){
-      int door=PublicVisit::find();
+      int door=PublicVisit::find();if(!LC::canVisit(door)||LC::nearHost())door=-1;
       if(rapid.fade>0||door>=0){
         ink.begin(fb,pw,ph);
         if(door>=0){
@@ -296312,7 +299479,7 @@ struct Game {
         ink.flush();
       }
     }
-    if (mode == PLAY && !photo.on) IFone::huntBanner(fb, pw, ph);
+    if (mode == PLAY && !photo.on){ IFone::huntBanner(fb,pw,ph); LC::overlay(fb,pw,ph); }
   }
 };
 static Game game;
@@ -296327,6 +299494,11 @@ static void checkLocation(const char* label,vec3 p){
   fprintf(stderr,"POINT %s %d %.2f %.2f %.2f %.2f %d %d %d %s\n",safe?"ok":"CHECK",districtAt(p),p.x,p.y,p.z,q.y,in,clear,dry,label);
 }
 static void hAudit(){
+  for(int n=1;n<=21;n++)checkLocation(LC::ep[n].name,LC::host(n));
+  checkLocation("Deck Book",LC::bookPoint());
+  checkLocation("Kestrel",LCLine::jetPoint());
+  checkLocation("Late Shift",LCLine::ramp());
+  checkLocation("Belfry",LC::belfry);
   checkLocation("Travel",transitPoint());
   checkLocation("Arrival",transitPoint()+vec3{0,0,-1.2f});
   checkLocation("Home",SAFE.p);
@@ -297834,6 +301006,7 @@ struct Window {
     if (turning) return;
     grab(false);
     if (ready && game.mode == Game::PLAY) {
+      speechBus::freeze(true);
       game.mode = Game::PAUSE;
       front.openPause();
     }
@@ -297863,6 +301036,7 @@ struct Window {
     under::stop();
     grab(false);
     msg<void>(win, "orderOut:", (id) nullptr);
+    speechBus::reset();
     snd.stop();
     R.stopWalls();
     W.shut();
@@ -298280,6 +301454,7 @@ struct Window {
     front.wheel = 0;
     grab(false);
     if (ready && game.mode == Game::PLAY) {
+      speechBus::freeze(true);
       game.mode = Game::PAUSE;
       front.openPause();
     }
@@ -298302,6 +301477,7 @@ struct Window {
     grab(false);
     output.close();
     plat::hide();
+    speechBus::reset();
     snd.stop();
     R.stopWalls();
     W.shut();
@@ -298727,6 +301903,7 @@ struct Window {
     front.wheel = 0;
     grab(false);
     if (ready && game.mode == Game::PLAY) {
+      speechBus::freeze(true);
       game.mode = Game::PAUSE;
       front.openPause();
     }
@@ -298738,6 +301915,7 @@ struct Window {
     saves.quit();
     under::stop();
     grab(false);
+    speechBus::reset();
     snd.stop();
     R.stopWalls();
     W.shut();
@@ -317678,7 +320856,6 @@ struct Game {
         v = mcam.update(shown, cd);
         cam.yaw = mcam.yaw;
       }
-      if (mode == PLAY && shown.mode == PM_SEX && player.sexNpc >= 0) v = player.sexCam(v, shown);
       if (mode == TITLE) v = front.fly(dt);
       if (mode == PLAY) {
         missions.film(v);
@@ -321998,10 +325175,35 @@ void CTFontDrawGlyphs(CTFontRef f, const CGGlyph *g, const CGPoint *at, size_t n
 }
 #endif
 
+#if defined(_WIN32)
+namespace HAL {namespace VO {
+static FILE* openGameImage(){
+  wchar_t file[32768];
+  auto n=GetModuleFileNameW(nullptr,file,32768);
+  return n && n<32768?_wfopen(file,L"rb"):nullptr;
+}
+}}
+#endif
+
 #ifndef GAME_TEST
 int main(){
+  bool lcBank=HAL::VO::init();
+  if(getenv("GRIDLOCK_VOICE_TEST")){
+    fprintf(stderr,"Last Call voice clips %zu\n",HAL::VO::lines.size());
+    return lcBank && HAL::VO::lines.size()==229?0:41;
+  }
   // A fresh worker process owns each city. Release the window, audio device and
   // physics world before requesting the next one. Only the profile crosses over.
+  if(getenv("GRIDLOCK_CHECK_ANCHORS")){
+    HAL::SaveData in,res;ARC::SaveData arc;in.secs=20;in.lcStarted=true;in.lcMarkers=31;
+    for(int i=0;i<17;i++)in.lc[i]=1;
+    in.drug.stock[5]=2;in.drug.comp[5]=3;in.cash=7788;
+    if(!ARC::Saves::parse(HAL::Saves::text(in),arc))return 31;
+    arc.cash+=50;
+    if(!HAL::Saves::parse(ARC::Saves::text(arc),res)||res.stories()!=17||res.lcMarkers!=31||res.cash!=7838||res.drug.stock[5]!=2||res.drug.comp[5]!=3)return 32;
+    fprintf(stderr,"LAST CALL + ARCHIVE profile round trip OK\n");
+    if (getenv("GRIDLOCK_CHECK_ARCHIVE")) return ARC::runEdition();
+  }
   const int result = HAL::Saves::startHalcyon() ? HAL::runEdition() : ARC::runEdition();
   if (result != 42) return result;
 #ifdef _WIN32

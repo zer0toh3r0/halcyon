@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Call · Voiced Edition</title>
+<style>
+:root{color-scheme:dark;--nav:#090e17;--ice:#92f7fb;--cream:#fbf6eb;--gold:#ffcf79;--dim:#b3bece}
+*{box-sizing:border-box}body{margin:0;background:#090e17;color:var(--cream);font:17px/1.53 "Segoe UI",sans-serif}a{color:inherit;text-decoration:none}
+body:has(dialog[open]){overflow:hidden}header,section,footer{padding:0 6vw;max-width:1750px;margin:auto}header,nav,footer,.keys{display:flex;align-items:center;justify-content:space-between;gap:22px;flex-wrap:wrap}
+header,footer{padding-block:22px}header b,nav a,small,.btn,footer,button{font:700 14px/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:1.9px}
+header b{font:24px/1 Impact,sans-serif;letter-spacing:1px;color:var(--ice);transform:skew(-6deg)}
+header b i{display:inline-block;background:#ff1c5e;font:21px/1 Impact,sans-serif;padding:4px 9px;margin-left:4px;color:#0c0d19}
+main{background:linear-gradient(90deg,#090e17 1%,#090e17ed 19%,#090e1700 65%),linear-gradient(0deg,#090e17 1%,transparent 34%),url(Lowmarket.jpg) 52% 43%/cover}
+main section{min-height:clamp(580px,74vh,1080px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-block:70px}
+main p{max-width:395px;margin:27px 0;color:#e4ebf2;font-size:clamp(17px,1.42vw,23px);text-shadow:0 1px 5px #090e17}
+h1,h2{font:clamp(100px,12vw,195px)/.87 Impact,'Arial Narrow',sans-serif;transform:skew(-7deg);transform-origin:0 100%;text-transform:uppercase;margin:25px 0 0}
+h1 span,small,footer,nav a:hover,nav a:focus-visible{color:var(--gold)}
+h2{font-size:clamp(54px,6vw,104px);margin:14px 0 32px}
+.btn,button{display:inline-block;background:var(--ice);border:none;color:#090e17;cursor:pointer;padding:15px 24px;clip-path:polygon(0 0,100% 0,calc(100% - 13px) 100%,0 100%);transition:background .16s}
+.btn:hover,.btn:focus-visible,button:hover,button:focus-visible{background:var(--gold)}
+.keys{align-items:flex-start;border-block:1px solid #374456;padding-block:30px}
+.keys div{flex:1;min-width:225px}.keys p{max-width:455px;margin:7px 0 0;color:var(--dim)}.keys b{color:var(--cream)}
+article{padding-top:75px}
+.deck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:38px 21px}
+#crew .deck{grid-template-columns:repeat(2,minmax(0,1fr))}
+figure{margin:0}figure a{display:block;position:relative;background:#0e1a29;overflow:hidden}
+figure img{display:block;width:100%;height:auto;transition:transform .35s}
+figure a:hover img{transform:scale(1.035)}figcaption{padding:12px 0 0}figcaption strong{display:block;font-size:21px;letter-spacing:-.3px}figcaption span{color:var(--dim);font-size:16px}
+aside{padding:60px 6vw;background:linear-gradient(90deg,#060916f7,#06091600),url(Neon.jpg) center/cover;margin-top:80px}
+aside p{font-size:clamp(22px,2.4vw,36px);max-width:540px;margin:0 0 13px}
+footer a{color:var(--ice)}dialog{width:min(97vw,1760px);max-width:100vw;max-height:100vh;background:#050914;border:none;padding:0;color:inherit}
+dialog::backdrop{background:#010309ee}dialog img,dialog video{display:block;width:100%;object-fit:contain;max-height:79vh}dialog [hidden]{display:none}
+.tools{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px}.tools span{flex:1;text-align:center}.tools button{padding:10px 18px;font-size:13px}
+@media(max-width:980px){.deck{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){header{gap:16px}nav{gap:15px}main{background-position:64% 45%}main section{justify-content:flex-end;padding-block:34px;background:linear-gradient(0deg,#090e17 0%,#090e1740 80%)}h1{font-size:74px}main p{margin:20px 0}
+.deck,#crew .deck{grid-template-columns:1fr;gap:30px}small,nav a{font-size:12px}.tools{flex-wrap:wrap}.tools span{flex-basis:100%;order:-1}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body id="top">
+<header><b>GRIDLOCK <i>02</i></b><nav><a href="#first">First night</a><a href="#crew">Cast</a><a href="#jobs">Missions</a></nav></header>
+<main><section><small>Halcyon &nbsp;/&nbsp; 2087 &nbsp; · &nbsp; Voiced edition</small>
+<h1>Last<br><span>Call</span></h1>
+<p>The Blackout took the morning. The House took the night. Dex needs six markers to open the House’s ledger. At 4:59 AM, the Book closes.</p>
+<a class="btn" id="trailer" href="../Last%20Call%20-%20Story%20Trailer.mp4">▶ &nbsp; Story trailer &nbsp; / &nbsp; 00:32</a>
+</section></main>
+<section>
+<div class="keys" id="first">
+<div><small>01 &nbsp; Start in Lowmarket</small><p>Run <b>gridlock.exe</b>. Choose <b>Load Game</b> to continue or <b>New Game</b> for a fresh run. Check <b>Voice volume</b> in Options.</p></div>
+<div><small>02 &nbsp; Answer Sledge</small><p>Press <b>F2</b>, open <b>The Last Call</b> and select <b>Set Route</b>. Follow the gold marker to Ironworks in Rustline.</p></div>
+<div><small>03 &nbsp; Take the job</small><p>Get off your board with <b>G</b> or out of the car with <b>F</b>. Walk up to Sledge and press <b>E</b> to start <b>Furnace Rites</b>.</p></div>
+</div>
+<article id="crew"><small>01 / Character studies</small><h2>The cast</h2><div class="deck"><figure><a href="Dex.jpg" aria-label="Enlarge Dex"><img width="1920" height="1080" src="Dex.jpg" loading="lazy" alt="Dex"></a><figcaption><strong>Dex</strong><span>Lowmarket wheelman. Split leather tails, a lighted collar and an instrument dial across his back.</span></figcaption></figure>
+<figure><a href="DexFace.jpg" aria-label="Enlarge The Lens"><img width="1920" height="1080" src="DexFace.jpg" loading="lazy" alt="The Lens"></a><figcaption><strong>The Lens</strong><span>The implant at Dex’s temple picks up marks that are invisible to the naked eye.</span></figcaption></figure>
+<figure><a href="PortraitA.jpg" aria-label="Enlarge Kilo, Vale and Sledge"><img width="1920" height="1080" src="PortraitA.jpg" loading="lazy" alt="Kilo, Vale and Sledge"></a><figcaption><strong>Kilo, Vale and Sledge</strong><span>The Arc Riders, Blue Shift and Redline.</span></figcaption></figure>
+<figure><a href="PortraitB.jpg" aria-label="Enlarge Wrench, Moth and Sable"><img width="1920" height="1080" src="PortraitB.jpg" loading="lazy" alt="Wrench, Moth and Sable"></a><figcaption><strong>Wrench, Moth and Sable</strong><span>The Scrappers, Acid Kids and Spectres.</span></figcaption></figure>
+<figure><a href="House.jpg" aria-label="Enlarge Both sides of the desk"><img width="1920" height="1080" src="House.jpg" loading="lazy" alt="Both sides of the desk"></a><figcaption><strong>Both sides of the desk</strong><span>Mina, one of the Hours, Aurelia and Lorraine.</span></figcaption></figure>
+<figure><a href="Sprint.jpg" aria-label="Enlarge On foot"><img width="1920" height="1080" src="Sprint.jpg" loading="lazy" alt="On foot"></a><figcaption><strong>On foot</strong><span>Dex’s coat in motion at street level.</span></figcaption></figure></div></article>
+<article id="jobs"><small>02 / In-game captures</small><h2>On the job</h2><div class="deck"><figure><a href="CallTitle.jpg" aria-label="Enlarge Start here"><img width="1920" height="1080" src="CallTitle.jpg" loading="lazy" alt="Start here"></a><figcaption><strong>Start here</strong><span>New Game and Load Game use one separate Last Call profile.</span></figcaption></figure>
+<figure><a href="CallText.jpg" aria-label="Enlarge Lowmarket"><img width="1920" height="1080" src="CallText.jpg" loading="lazy" alt="Lowmarket"></a><figcaption><strong>Lowmarket</strong><span>Sledge wants his Vandal back. Watch the phone for his message.</span></figcaption></figure>
+<figure><a href="CallPhone.jpg" aria-label="Enlarge Dispatch"><img width="1920" height="1080" src="CallPhone.jpg" loading="lazy" alt="Dispatch"></a><figcaption><strong>Dispatch</strong><span>Pick Set Route to pin the meeting place. The six spaces below it hold the crew markers.</span></figcaption></figure>
+<figure><a href="CallSledge.jpg" aria-label="Enlarge Rustline"><img width="1920" height="1080" src="CallSledge.jpg" loading="lazy" alt="Rustline"></a><figcaption><strong>Rustline</strong><span>Meet Sledge at Ironworks for Furnace Rites.</span></figcaption></figure>
+<figure><a href="CallPlay04.jpg" aria-label="Enlarge Ironworks"><img width="1920" height="1080" src="CallPlay04.jpg" loading="lazy" alt="Ironworks"></a><figcaption><strong>Ironworks</strong><span>Put on the gloves. Time your punches against the house fighter.</span></figcaption></figure>
+<figure><a href="CallRoom05.jpg" aria-label="Enlarge Prism"><img width="1920" height="1080" src="CallRoom05.jpg" loading="lazy" alt="Prism"></a><figcaption><strong>Prism</strong><span>Use the Lens to spot the mark in the gallery.</span></figcaption></figure>
+<figure><a href="CallMeeting.jpg" aria-label="Enlarge Aurum"><img width="1920" height="1080" src="CallMeeting.jpg" loading="lazy" alt="Aurum"></a><figcaption><strong>Aurum</strong><span>Aurelia keeps the books for the House. She has a job for Dex.</span></figcaption></figure>
+<figure><a href="CallPrize09.jpg" aria-label="Enlarge Extra Life"><img width="1920" height="1080" src="CallPrize09.jpg" loading="lazy" alt="Extra Life"></a><figcaption><strong>Extra Life</strong><span>Check the drawer under the Ghost Cabinet.</span></figcaption></figure>
+<figure><a href="CallPlay10.jpg" aria-label="Enlarge Velvet"><img width="1920" height="1080" src="CallPlay10.jpg" loading="lazy" alt="Velvet"></a><figcaption><strong>Velvet</strong><span>Beat the house champion to get past the velvet rope.</span></figcaption></figure>
+<figure><a href="LC_Afterglow.jpg" aria-label="Enlarge Afterglow"><img width="1920" height="1080" src="LC_Afterglow.jpg" loading="lazy" alt="Afterglow"></a><figcaption><strong>Afterglow</strong><span>Get on the last train before the doors close.</span></figcaption></figure>
+<figure><a href="LC_Train13.jpg" aria-label="Enlarge Night Loop"><img width="1920" height="1080" src="LC_Train13.jpg" loading="lazy" alt="Night Loop"></a><figcaption><strong>Night Loop</strong><span>Ride the line into Drowned Quarter with Sable on the radio.</span></figcaption></figure>
+<figure><a href="CallRoom14.jpg" aria-label="Enlarge Pulse"><img width="1920" height="1080" src="CallRoom14.jpg" loading="lazy" alt="Pulse"></a><figcaption><strong>Pulse</strong><span>Something else is coming over the PA.</span></figcaption></figure>
+<figure><a href="CallRoom15.jpg" aria-label="Enlarge Eden"><img width="1920" height="1080" src="CallRoom15.jpg" loading="lazy" alt="Eden"></a><figcaption><strong>Eden</strong><span>Look for the blue flowers in the greenhouse.</span></figcaption></figure>
+<figure><a href="LC_Engine.jpg" aria-label="Enlarge Blackwater"><img width="1920" height="1080" src="LC_Engine.jpg" loading="lazy" alt="Blackwater"></a><figcaption><strong>Blackwater</strong><span>Take the flatbed up the ramp with the engine intact.</span></figcaption></figure>
+<figure><a href="LC_Flight.jpg" aria-label="Enlarge Quay 87"><img width="1920" height="1080" src="LC_Flight.jpg" loading="lazy" alt="Quay 87"></a><figcaption><strong>Quay 87</strong><span>Fly the Kestrel through the gates above the city and bring it back to the carrier.</span></figcaption></figure></div></article>
+</section>
+<aside><p>“You still drive? Ironworks, Rustline. Don’t make me send a map.”</p><small>Sledge &nbsp; / &nbsp; Redline</small></aside>
+<footer>Halcyon &nbsp; · &nbsp; Last Call <a href="../README.txt">Field guide</a><a href="#top">Back to top ↑</a></footer>
+<dialog aria-label="Media viewer"><img id="still" alt=""><video id="film" controls playsinline hidden preload="none"></video><div class="tools"><button id="prev" aria-label="Previous image">←</button><span id="label"></span><button id="next" aria-label="Next image">→</button><button id="close" autofocus>Close</button></div></dialog>
+<script>
+const $=s=>document.querySelector(s), shots=[...document.querySelectorAll('figure a')],d=$("dialog"),v=$("#film"),i=$("#still");
+let idx=-1;
+function show(n){
+ idx=n;v.hidden=n>=0;i.hidden=n<0;$("#prev").hidden=$("#next").hidden=n<0;
+ if(n>=0){i.src=shots[n].href;i.alt=shots[n].querySelector('img').alt;$("#label").textContent=(n+1)+' / '+shots.length+'   ·   '+i.alt}
+ else{$("#label").textContent="Last Call  /  Story trailer";v.src=$("#trailer").href}
+ if(!d.open)d.showModal();
+ if(n<0)v.play().catch(()=>{});
+}
+if(d.showModal){
+ shots.forEach((s,n)=>s.onclick=e=>{if(e.ctrlKey||e.shiftKey||e.metaKey)return;e.preventDefault();show(n)});
+ $("#trailer").onclick=e=>{if(!v.canPlayType('video/mp4'))return;e.preventDefault();show(-1)};
+ $("#prev").onclick=()=>show((idx+shots.length-1)%shots.length);$("#next").onclick=()=>show((idx+1)%shots.length);
+ $("#close").onclick=()=>d.close();d.onclose=()=>{v.pause();v.removeAttribute('src');v.load()};
+ d.onkeydown=e=>{if(idx<0)return;if(e.key==='ArrowRight')$("#next").click();if(e.key==='ArrowLeft')$("#prev").click()};
+ d.onclick=e=>{if(e.target===d)d.close()};
+}
+</script>
+</body></html>
