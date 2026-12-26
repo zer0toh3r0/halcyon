@@ -1,0 +1,23 @@
+LAST CALL  /  IMPACT AUDIO
+
+This 21-second reel uses the game's own effects at 44.1 kHz.
+It isolates the impacts from music, traffic and speech.
+
+00.00   Car glass
+01.25   Large window pane
+02.92   Single broken tile
+03.84   Falling tiles
+06.08   Brass casing
+06.76   Shotgun shell
+07.52   Pistol and ejected casing
+08.62   Collision
+10.56   Heavy crash with loose debris
+13.01   Falling masonry
+16.66   Explosion with debris
+
+The individual particles use filtered noise with a 1 to 6 millisecond
+window. The full sound can last longer as more pieces reach the ground.
+
+This reel is an offline render from the effect generators with in-game
+seeds. It uses a mono mix with selected debris layers at the two large
+impacts. In-game volume, spatial mixing, reverb and slow motion vary.

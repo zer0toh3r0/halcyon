@@ -1,10 +1,60 @@
-GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   OPENING NIGHT
+GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   AFTER HOURS
 Windows 10 and 11, x86-64   |   Island edition 2087 + The Archive 2002
 
 Double-click gridlock.exe in this folder. Allow time for the first shader
 compilation and procedural build. No downloads or game assets are required.
 You need a graphics driver with OpenGL 4.1. Try Performance in Options for
 a lighter render. F3 displays frame times. F11 toggles full screen.
+
+AFTER HOURS
+
+Open Night Guide.html for screenshots, rules, prices and rewards.
+The city map lists the activity at every location in Venues. From free
+roam, tap View (M or comma on AZERTY), then Y (T) to find a stop.
+Choose the Venues tab and travel. Enter at the door with X or E, then
+follow the directional marker inside. The arcade stop is EXTRA LIFE.
+
+A ticket shows the game, its controls, price and reward before each run.
+Only starting a round costs money. Leaving during play forfeits the fee.
+Story challenges have free attempts and their own mission objectives.
+Cash and materials from ordinary wins are delivered immediately. Wins and
+high scores are part of each campaign. Materials appear in Hustle.
+
+XBOX AND XINPUT CONTROLLERS
+
+Connect a pad before launch or while playing. Xbox buttons replace the
+keyboard prompts automatically, even if you have not pressed a button
+yet. Disconnect all XInput pads for the original keyboard labels. The
+first detected controller stays active until unplugged. Center the sticks
+and release the buttons after connecting, switching screens or tabbing
+back into the game.
+
+Open Controls.html for the complete guide. In the game choose Controls
+from the main or pause menu and use LB or RB to change categories.
+
+  LS / click          Move or steer / sprint on foot, horn in a car
+  RS / click          Look / first person on foot, camera in a car
+  A / B               Select or jump / back or crouch
+  X / Y               Use or interact / enter or leave a vehicle
+  LT / RT             Aim and fire / brake and accelerate in vehicles
+  LB / RB             Cycle weapons on foot or on the Night Loop
+  Menu                Pause
+  Tap View            Map, then Y for fast travel in Halcyon
+  Hold View           Show additional shortcuts in the street
+  D-pad up            IFONE or open an SMS
+  D-pad right         Set the route from the SMS
+  D-pad down          Controls in the street, retry on a failed job
+  D-pad left          Mount or dismount a skateboard on foot
+  A / hold B          Advance or skip a Last Call scene
+
+Options > Look speed adjusts both the mouse and the right stick. Xbox
+prompts stay visible while a controller is connected. You can still
+use the keyboard and mouse at any time.
+
+This edition shares its slots with Opening Night and Controller. Back up
+your profile before switching editions. Older builds can drop new scores.
+Choose an empty slot to try a fresh campaign. Close the other version
+before playing. The rest of this guide uses the original keyboard names.
 
 VOICE ACTING
 
@@ -64,7 +114,7 @@ STORY CONTROLS
   E                   Advance dialogue
   Hold Space          Skip the current conversation
   E                   Talk, inspect, collect or enter
-  Space               Hit a timed prompt in a venue
+  E or Enter          Confirm a venue ticket or use the game action
   Y                   First person for the Lens, introduced at Prism
   F                   Leave a venue or board a vehicle
   Esc, Leave Job      Confirm to abandon a street job
@@ -166,17 +216,59 @@ despawn rules still apply. Wait for pursuits, jobs and races to end.
 Choose Subway for the station entrances or Activities for Quay 87.
 
 Inside a public venue
-  Move and look        Usual movement keys and mouse
-  Space                Dance, rest, eat, inspect or play as shown
-  C or Y               Change camera
-  Tab                  Toggle the hints
-  Map key              Open the city map, including fast travel
-  E by the exit        Step outside
-  F                    Leave from anywhere
+  Move and look        Usual movement keys and mouse or LS and RS
+  E / X                Open the activity ticket by the station
+  E or Enter / A       Begin, use the primary action or accept a result
+  Arrows / D-pad       Move, select, steer, adjust or match the arrows
+  F / B                Cancel ticket or forfeit an active round
+  Q / LB               Dance, rest, eat at the diner or check your balance
+                       Use A for this action on AZERTY.
+  C / RS click         Change camera
+  Tab / D-pad down     Toggle hints
+  M / tap View         Open the city map outside a challenge
+  F / Y                Walk back outside from the room
 
 A meal at Night Owl costs $10 and restores up to 35% health. Rest in Nest
-or Eden to refill stamina. At Ironworks and Extra Life, tap Space when the
-dot crosses the middle of the bar. A miss breaks your streak.
+or Eden to refill stamina. At Eden, the blue bed still provides the story
+harvest after Greenhouse. The public growing game is on the other side.
+
+LOCATIONS AND WINNINGS
+
+  PULSE   /   PHASE LOCK
+  Free entry    Win $85  +1 Flux
+
+  VELVET   /   VELVET STEPS
+  Free entry    Win $105  +1 Lux
+
+  AURUM   /   CLOSING BELL
+  $15 entry    Win $130
+
+  NEST   /   ROOMMATES
+  Free entry    Win $40  +2 Gel  +Stamina
+
+  EXTRA LIFE   /   GHOST RUNNER
+  $5 entry    Win $90  +2 Ion
+
+  NIGHT OWL   /   RUSH HOUR
+  Free entry    Win $75  +1 Gel  +HP
+
+  IRONWORKS   /   IRON CIRCUIT
+  Free entry    Win $125  +1 Tar
+
+  PRISM   /   SPLIT LIGHT
+  Free entry    Win $50  +2 Lux
+
+  REDLINE   /   HOT WIRE
+  $10 entry    Win $75  +3 Tar
+
+  EDEN   /   BLUE HOUR
+  Free entry    Win $40  +3 Gel  +Stamina
+
+  NIGHT OWL   /   DOCK   /   LAST ORDERS
+  Free entry    Win $85  +2 Flux  +HP
+
+  PULSE   /   TIDE   /   UNDERTOW
+  $5 entry    Win $110  +2 Ion
 
 TURF WARS
 
@@ -288,11 +380,10 @@ executable. The compiler intermediate gridlock-code.exe has no voice data.
 The release was built with GCC 16.2.0.
 See LICENSE, NOTICE.md and THIRD-PARTY-NOTICES.txt for credits and terms.
 
-  Opening Night.mp4                  In-game opening and first handoff
-  Opening Night - Discord.mp4        Compact 432p capture
-  Last Call - Story Trailer.mp4       32 seconds, 1080p, stereo
-  Preview\index.html                  Offline cast and mission gallery
-  QA.md                               Test coverage and known limitations
+  Night Guide.html                    All 12 stations and activity rules
+  Controls.html                       Offline Xbox controls and tips
+  Preview                             Gameplay shots and impact reel
+  QA.md                               Gameplay and audio test notes
   HALCYON_LAST_CALL_OPENING_SCRIPT.md  Original prologue brief
   HALCYON_LAST_CALL_STORY_BIBLE.md    Story reference with ending spoilers
 

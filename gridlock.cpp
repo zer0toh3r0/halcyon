@@ -454,6 +454,90 @@ void soundStop(void *);
 #include <vector>
 static float gReach=1;
 
+// Xbox layout. Raw state is platform independent so both editions use the same
+// dead zones, trigger calibration, device ownership and button artwork.
+namespace Gamepad {
+enum Button : unsigned {
+  North=1, South=2, West=4, East=8, Menu=16, ViewBtn=32, LS=64, RS=128,
+  LB=256, RB=512, A=4096, B=8192, X=16384, Y=32768, LT=65536, RT=131072
+};
+enum Context { Walk, Drive, Bike, Skate, Swim, Air, Venue, Phone, Dialogue, Film, Nav, Map, Travel, Train, Shop, Replay, Photo };
+struct Raw {
+  int slot=-1;
+  unsigned keys=0;
+  int lx=0,ly=0,rx=0,ry=0,lt=0,rt=0;
+};
+static Raw read(double now);
+static bool connected=false;
+static Context mode=Walk;
+static bool modifier=false;
+struct Stick {
+  float x=0,y=0;
+  Stick(int a,int b,float threshold,float curve){
+    const float r=sqrtf(float(a)*a+float(b)*b);
+    if(r<=threshold)return;
+    const float n=std::min(1.f,(r-threshold)/(31900.f-threshold));
+    const float f=n*(1.f-curve+curve*n)/r;
+    x=a*f;y=b*f;
+  }
+};
+static float trigger(int n){return std::clamp((n-26)/224.f,0.f,1.f);}
+static std::string label(const std::string &key){
+  if(key.empty())return {};
+  if(key[0]=='@')return key.substr(1);
+  const bool drive=mode==Drive||mode==Bike,board=mode==Skate;
+  if(key=="ESC")return "B";
+  if(key=="ENTER")return "A";
+  if(key=="P")return "MENU";
+  if(key=="F2")return "UP";
+  if(key=="MOUSE")return "RS";
+  if(key=="WHEEL")return "LB/RB";
+  if(key=="WASD")return "LS";
+  if(key=="TAB")return "DOWN";
+  if(key=="SPACE")return mode==Air?"LS":"A";
+  if(key=="V")return mode==Train?"RS":mode==Drive?"B":"VIEW+LS";
+  if(key=="Y"||key=="C")return "RS";
+  if(key=="M")return mode==Replay?"Y":"VIEW";
+  if(key=="W"||key=="S"){
+    if(drive||mode==Air||board)return key=="W"?"RT":"LT";
+    if(mode==Photo)return "LS";
+    return mode==Nav?"D-PAD":"LS";
+  }
+  if(key=="A"||key=="D")return mode==Nav?"D-PAD":"LS";
+  if(key=="SHIFT")return mode==Bike?"LEFT":"LS";
+  if(key=="E")return mode==Photo?"RB":mode==Map?"RT":mode==Shop?"B":mode==Dialogue||mode==Film?"A":"X";
+  if(key=="Q")return mode==Photo?"LB":mode==Map?"LT":mode==Nav?"LB":"LT";
+  if(key=="F")return "Y";
+  if(key=="G")return "LEFT";
+  if(key=="H")return "LS";
+  if(key=="X")return mode==Nav?"RB":"B";
+  if(key=="B")return mode==Drive?"RB":mode==Replay?"X":"VIEW+X";
+  if(key=="T")return mode==Map||mode==Travel?"Y":mode==Train?"LB/RB":"DOWN";
+  if(key=="Z")return mode==Replay?"Y":"VIEW+B";
+  if(key=="R")return mode==Air||mode==Map||mode==Photo?"X":mode==Train||mode==Shop?"Y":"VIEW+Y";
+  if(key=="J")return board||mode==Bike?"B":"RT";
+  if(key=="K")return board||mode==Bike?"LB":"VIEW+RT";
+  if(key=="L")return "RB";
+  if(key=="U")return "VIEW+A";
+  if(key=="I")return "VIEW+LB";
+  if(key=="O")return "VIEW+LT";
+  if(key=="N")return "VIEW+RT";
+  if(key=="CLICK"||key=="CTRL")return "RT";
+  if(key=="RIGHT CLICK")return "LT";
+  if(key.size()==1&&key[0]>='1'&&key[0]<='8')return "LB/RB";
+  return key;
+}
+static std::string group(const std::string &s){
+  if(s=="W A S D")return mode==Shop?"@D-PAD":"@LS";
+  if(s=="A D")return mode==Nav?"@D-PAD":"@LS";
+  if(s=="W S")return mode==Nav?"@D-PAD":mode==Photo?"@LS":"@RT @LT";
+  if(s=="Q E")return mode==Photo?"@LB @RB":"@LT @RT";
+  if(s=="Q X")return "@LB @RB";
+  return s;
+}
+}
+
+
 namespace Campaign {
   constexpr int count=5;
   // Transfers are scoped to a single child process. A desktop launch always
@@ -1150,6 +1234,13 @@ enum Key {
 };  // F G H E Q X V T 1-8 RETURN, left mouse (or ctrl), right mouse
 struct Input {
   bool down[K_COUNT] = {}, hit[K_COUNT] = {}, rel[K_COUNT] = {};
+  float padX=0,padY=0,padPitch=0;
+  bool padTrick=false;
+  float axis(Key a,Key b) const {
+    if(a==K_UP&&b==K_DOWN&&padY!=0)return padY;
+    if(a==K_RIGHT&&b==K_LEFT&&padX!=0)return padX;
+    return float(down[a])-float(down[b]);
+  }
   bool any = false;
   float mx = 0, my = 0;
 };  // mx, my: mouse travel since the last picture. Under Windows in counts of the mouse, elsewhere in points of the pointer
@@ -9206,6 +9297,33 @@ static const PublicDoor venues[]={
   {5,-472,623.286f,-1,0},{0,1277.212f,660,0,-1}
 };
 static constexpr int venueCount=sizeof venues/sizeof *venues;
+// Activities are simulations in the room, using the same clock, controls and save as the city.
+// Nothing from a pending invitation is charged until the player starts.
+struct ClubGame {
+ const char *house,*name,*station,*goal,*guide,*action;
+ unsigned accent;
+ int cost,pay,mat,qty;
+};
+static const ClubGame clubList[venueCount]={
+ {"PULSE","PHASE LOCK","DJ BOOTH","Mix three tracks. Line up the four channels with the gold targets.","Select with left / right. Trim with up / down. Tune left to right, then lock the mix.","Lock mix",0x58ffe0,0,85,1,1},
+ {"VELVET","VELVET STEPS","DANCE FLOOR","Follow three dance sets. Hit two moves per set to win the crowd.","Tap the matching direction as each arrow crosses the gold stripe.","",0xff649e,0,105,3,1},
+ {"AURUM","CLOSING BELL","TRADING DESK","Flip a contract for 36 credits before the final bell.","Read the forecast. Buy low and sell high. Waiting also advances the market one tick.","Trade",0xf5c969,15,130,-1,0},
+ {"NEST","ROOMMATES","LOUNGE TABLE","Turn over tiles and reunite all six matching pairs.","Memorize the opening reveal. Use the directions to pick two tiles. Finish in 15 turns.","Flip",0xffb98a,0,40,4,2},
+ {"EXTRA LIFE","GHOST RUNNER","BLUE CABINET","Break the blockade. Shoot down twelve drones.","Move in four directions. Hold fire to cut through the swarm and dodge incoming shots.","Fire",0x55dfff,5,90,0,2},
+ {"NIGHT OWL","RUSH HOUR","SERVICE HATCH","Serve four orders before the kitchen closes.","Select each item in ticket order. A mistake costs two seconds. Complete a plate to serve.","Plate item",0xff9a53,0,75,4,1},
+ {"IRONWORKS","IRON CIRCUIT","RINGSIDE","Watch Hammer's gloves. Slip the attack, then counter.","Dodge toward the indicated side. Down guards. Time your jabs and manage your stamina.","Jab",0xff725b,0,125,2,1},
+ {"PRISM","SPLIT LIGHT","MIRROR ISLAND","Bounce the light into the receiver on the right, twice.","Choose a mirror and flip its angle to redirect the beam. Both installations share 16 flips.","Rotate",0xaf9aff,0,50,3,2},
+ {"REDLINE","HOT WIRE","LIFT CONTROLS","Restore the garage switchboard. Light all nine cells.","A relay flips its own power and its neighbors above, below, left and right. You have ten repairs.","Toggle",0xffc859,10,75,2,3},
+ {"EDEN","BLUE HOUR","GROW BEDS","Grow three night blooms without flooding the beds.","Move between pots. Water in short bursts and keep the reservoir within the green band.","Water",0xbaff84,0,40,4,3},
+ {"NIGHT OWL   /   DOCK","LAST ORDERS","DOCKSIDE BAR","Catch eight ripe citrus fruits for the night shift.","Move your tray left and right. Catch the yellow fruit and avoid red bottles. Three spills end the run.","",0xffb944,0,85,1,2},
+ {"PULSE   /   TIDE","UNDERTOW","HOLO STAGE","Surf through eight light gates before your board breaks.","Hold lift to climb, release to dive. Follow the open channel between the pylons. Three lives.","Lift",0x54f0ff,5,110,0,2}
+};
+static const vec3 clubSpot[]={{0,0,-7.95f},{0,0,1.9f},{0,0,-7.95f},{-4.65f,0,2.33f},{-3.25f,0,7.92f},{0,0,-7.95f},
+ {-1.6f,0,-1.24f},{3.4f,0,4.406f},{3,0,-.45f},{-2,0,4.69f},{5.55f,0,0},{0,0,-7.95f}};
+
+struct VenueScores{int best[venueCount]={},wins[venueCount]={};};
+static VenueScores venueScores;
+
 static const vec3 hDoorstep{77,CURB,302.6f};
 typedef std::vector<vec2> Poly;  // convex, counter-clockwise seen from above with x right and z down the page (interior on the left of each edge in x,-z)
 struct HStop {int av,n;const char *name;};
@@ -61617,9 +61735,32 @@ struct Foley {
     static const float f[] = {212, 431, 742, 1185, 1710, 2480}, a[] = {.55f, .60f, .5f, .34f, .22f, .12f}, d[] = {42, 52, 70, 95, 130, 180};
     for (int i = 0; i < 6; i++) mode(w, at, f[i] * p, d[i], a[i] * amp);
   }  // seven plies of maple, struck
-  void ring(Wave &w, float at, float amp, float p, float sus) {
-    static const float f[] = {612, 1130, 1874, 2790, 4120, 5630}, a[] = {.35f, .42f, .34f, .26f, .16f, .09f}, d[] = {13, 15, 19, 26, 34, 46};
-    for (int i = 0; i < 6; i++) mode(w, at, f[i] * p, d[i] / sus, a[i] * amp);
+  // Fragment impacts are finite noise grains. Every contact excites fresh noise
+  // with independent, low-Q filters. No oscillators, tuned partials or shared
+  // filter memory. The final window bounds each grain, including the filter tail.
+  void particle(Wave &w, float at, float colour, float amp, float ms) {
+    if (at < 0 || amp == 0) return;
+    const size_t start=size_t(at*SR);
+    if(start>=w.size())return;
+    const size_t count=std::min(w.size()-start, size_t(std::clamp(ms,1.05f,5.95f)*(.001f*SR)));
+    if(count<4)return;
+    const float cutoff=std::clamp(colour,370.f,5650.f);
+    Svf texture,soft;
+    texture.set(cutoff,.54f);
+    soft.set(std::min(7400.f,2600.f+cutoff*1.07f),.58f);
+    const float gain=amp*std::min(5.8f,1.98f*sqrtf(3300.f/cutoff));
+    const float polarity=nz()<0?-1.f:1.f;
+    for(size_t i=0;i<count;i++){
+      const float k=1.f-float(i)/float(count-1);
+      const float envelope=std::min(1.f,.34f*i)*k*k*(.38f+.62f*k);
+      const float grit=nz()+(i==1?1.24f*polarity:0.f);
+      w[start+i]+=gain*envelope*soft.lp(texture.bp(grit));
+    }
+  }
+  void hardware(Wave &w,float at,float amp,float p,float size){
+    particle(w,at,820*p,amp,5.4f*size);
+    particle(w,at+.0008f,2520*p,amp*.68f,3.8f*size);
+    particle(w,at+r.r(.004f,.009f),1460*p,amp*.34f,3.4f*size);
   }
 
   // A person: glottal pulses with breath, pushed through four formants that glide between two or three vowels.
@@ -61732,8 +61873,8 @@ struct Foley {
         for (int v = 0; v < 3; v++) {
           Wave w = len(.62f);
           burst(w, 0, 4200, .6f, 420, .8f, .0002f);
-          ring(w, 0, 1, 1 + v * .06f, 1.1f);
-          ring(w, .023f + v * .006f, .55f, 1.09f - v * .04f, .8f);
+          hardware(w, 0, 1, 1 + v * .06f, 1.1f);
+          hardware(w, .023f + v * .006f, .55f, 1.09f - v * .04f, .8f);
           mode(w, 0, 118, 30, .5f);
           deck(w, 0, .3f, .95f);
           add(w, .9f);
@@ -61773,7 +61914,7 @@ struct Foley {
           for (int k = 0; k < 7; k++) {
             deck(w, a, .55f * powf(.76f, (float)k), r.r(.85f, 1.25f));
             burst(w, a, 2600, .8f, 260, .35f * powf(.74f, (float)k));
-            if (k == 1 || k == 3) ring(w, a, .16f, 1.2f, .6f);
+            if (k == 1 || k == 3) hardware(w, a, .16f, 1.2f, .6f);
             a += g;
             g *= r.r(.72f, .9f);
           }
@@ -62469,34 +62610,53 @@ struct Noises : Foley {
   static void drive(Wave &w, float g) {
     for (float &v : w) v = tanhf(v * g);
   }
-  // Sheet metal giving way: n blows within T seconds, each one ringing a few modes of a plate.
+  // A collision's weight comes from the initial pressure and folded panel.
+  // Creases and fasteners shear a few milliseconds apart. Keep the low body.
   void crumple(Wave &w, float at, float T, int n, float amp, float p) {
-    for (int i = 0; i < n; i++) {
-      float u = r.f(), t = at + T * u * u, a = amp * r.r(.4f, 1) * (1 - .6f * u);
-      for (int k = 0; k < 4; k++) mode(w, t, r.r(170, 1900) * p, r.r(24, 70), a * .30f);
-      burst(w, t, r.r(700, 3600) * p, .7f, r.r(60, 180), a * .75f, .0003f);
+    for(int i=0;i<n;++i){
+      const float u=r.f(), t=at+T*u*u, a=amp*r.r(.44f,1.f)*(1-.66f*u);
+      burst(w,t,r.r(220,670)*p,.61f,r.r(52,104),a*1.06f,.00055f);
+      particle(w,t,r.r(1050,3150)*p,a*1.10f,r.r(3.1f,5.8f));
+      particle(w,t+r.r(.002f,.011f),r.r(840,2100)*p,a*.63f,r.r(2.4f,5.5f));
     }
   }
-  // Glass on asphalt: a shower of small bright pieces, some of which bounce.
-  void tinkle(Wave &w, float at, float T, int n, float amp) {
-    for (int i = 0; i < n; i++) {
-      float t = at + T * powf(r.f(), 1.5f), f = r.r(2600, 8200), a = amp * r.r(.15f, 1) * expf(-(t - at) / T * 1.4f), gap = r.r(.03f, .09f);
-      for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) {
-        mode(w, t, f, r.r(35, 90), a);
-        mode(w, t, f * 1.63f, 120, a * .5f);
+  // Fragment size affects spectral colour and bounce time. The same piece
+  // gets quieter and darker as it loses energy. Many pieces stop on first contact.
+  void shards(Wave &w,float at,float T,int n,float amp){
+    for(int i=0;i<n;++i){
+      const float u=r.f(), arrival=u*u;
+      float time=at+T*arrival, colour=r.r(2100,5500);
+      float a=amp*r.r(.28f,1.f)*(1-.80f*arrival);
+      float gap=r.r(.017f,.073f);
+      int bounces=r.chance(.36f)?1:r.chance(.68f)?2:3;
+      for(int k=0;k<bounces;++k){
+        particle(w,time,colour,a,r.r(1.35f,3.9f));
+        time+=gap;gap*=.58f;colour*=.88f;a*=.41f;
       }
     }
   }
-  void clatter(Wave &w, float at, float amp, float p, int n = 6) {
-    float gap = r.r(.10f, .17f), a = amp;
-    for (int k = 0; k < n; k++) {
-      ring(w, at, a * .55f, p * r.r(.94f, 1.07f), .35f);
-      burst(w, at, 2300 * p, .8f, 220, a * .6f);
-      mode(w, at, 160 * p, 60, a * .4f);
-      at += gap;
-      gap *= r.r(.66f, .85f);
-      a *= .68f;
+  void looseParts(Wave &w,float at,float amp,float p,int n=6){
+    float gap=r.r(.066f,.143f);
+    for(int k=0;k<n;++k){
+      const float shade=p*r.r(.80f,1.12f);
+      particle(w,at,780*shade,amp*1.05f,r.r(4.5f,5.95f));
+      particle(w,at+.00045f,2140*shade,amp*.75f,r.r(2.2f,4.35f));
+      if(k<3)particle(w,at+r.r(.004f,.013f),1270*shade,amp*.35f,3.6f);
+      at+=gap;gap*=r.r(.61f,.84f);amp*=r.r(.59f,.76f);
     }
+  }
+  void pane(Wave &w,float scale,int variant){
+    // Compression against the frame, a spreading crack, then fragments on the floor.
+    burst(w,0,(360+31*variant)*scale,.57f,46,1.42f,.0006f);
+    particle(w,0,3500+260*variant,2.4f,3.1f);
+    particle(w,.0007f,1490*scale,2.0f,5.4f);
+    for(int k=0;k<23;++k){
+      const float u=r.f();
+      particle(w,.001f+.062f*u*u,r.r(1600,5150),r.r(.60f,1.4f)*(1-u*.68f),r.r(1.5f,5.6f));
+    }
+    shards(w,.017f,.13f,25,.68f);
+    shards(w,.11f,.65f+variant*.05f,48,.35f);
+    looseParts(w,.12f+variant*.014f,.31f,1.16f,5);
   }
   // Noise through a low-pass that closes: smoke, rubble and air after a bang.
   void roar(Wave &w, float at, float f0, float f1, float close, float decay, float amp, float rough = 0) {
@@ -62555,16 +62715,15 @@ struct Noises : Foley {
           int z = v / 2;
           float a = z * .5f;
           Wave w = len(.8f + z * .55f);
-          mode(w, 0, 58 - z * 5, 13 - z * 2, 1);
-          mode(w, 0, 91, 19, .7f);
+          burst(w,0,95-z*8,.6f,12-z*2,2.8f);
           burst(w, 0, 210, .6f, 24 - z * 4, .9f, .001f);
           burst(w, 0, 1500, .5f, 60 - z * 14, .8f, .0004f);
           crumple(w, .004f, .10f + .20f * z, 9 + z * 12, .8f, 1.05f - z * .08f + v % 2 * .07f);
           roar(w, .01f, 4200, 500, 9, 11 - z * 2.6f, .35f + a * .3f, .6f);
           drive(w, 1.5f + a);
           if (z) {
-            tinkle(w, .06f, .35f + z * .2f, 14 + z * 14, .10f);
-            clatter(w, .22f + .05f * (v % 2), .16f, 1.2f + v % 2 * .3f, 5 + z);
+            shards(w, .06f, .35f + z * .2f, 14 + z * 14, .10f);
+            looseParts(w, .22f + .05f * (v % 2), .16f, 1.2f + v % 2 * .3f, 5 + z);
           }
           room(w, .13f + .05f * z);
           add(w, .95f);
@@ -62585,11 +62744,7 @@ struct Noises : Foley {
       case SX_GLASS:
         for (int v = 0; v < 3; v++) {
           Wave w = len(1.35f);
-          burst(w, 0, 3600 + v * 500, .5f, 48, 1.3f, .0002f);
-          burst(w, .006f, 7200, .8f, 30, .8f);
-          mode(w, 0, 190, 40, .35f);
-          tinkle(w, .002f, .20f, 40, .30f);
-          tinkle(w, .12f, .95f, 60, .20f);
+          pane(w,1.05f,v);
           room(w, .08f);
           add(w, .85f);
         }
@@ -62597,14 +62752,14 @@ struct Noises : Foley {
       case SX_DEBRIS:
         for (int v = 0; v < 4; v++) {
           Wave w = len(1.5f);
-          clatter(w, .02f, .5f, .8f + v * .22f, 7);
-          clatter(w, .16f + v * .05f, .3f, 1.7f - v * .15f, 8);
+          looseParts(w, .02f, .5f, .8f + v * .22f, 7);
+          looseParts(w, .16f + v * .05f, .3f, 1.7f - v * .15f, 8);
           if (v & 1)
-            tinkle(w, .05f, .9f, 26, .22f);
+            shards(w, .05f, .9f, 26, .22f);
           else {
             float t = .3f, g = .12f;
             for (int k = 0; k < 9; k++) {
-              burst(w, t, 900, .8f, 120, .3f * powf(.8f, (float)k));
+              particle(w,t,900,.38f*powf(.8f,float(k)),5.3f);
               t += g;
               g *= .84f;
             }
@@ -62626,8 +62781,8 @@ struct Noises : Foley {
           roar(w, .16f, 1500, 90, 1.8f, 1.1f, 1.2f, .8f);
           crumple(w, .01f, .5f, 26, .7f, .8f);
           drive(w, 1.9f);
-          for (int k = 0; k < 4; k++) clatter(w, .7f + k * .38f + v * .1f, .13f, .8f + .3f * k, 6);
-          tinkle(w, .5f, 2.2f, 70, .07f);
+          for (int k = 0; k < 4; k++) looseParts(w, .7f + k * .38f + v * .1f, .13f, .8f + .3f * k, 6);
+          shards(w, .5f, 2.2f, 70, .07f);
           room(w, .22f);
           add(w, 1);
         }
@@ -62640,10 +62795,9 @@ struct Noises : Foley {
           sweep(w, 0, .09f, 230, 84, .5f, .75f);
           roar(w, .002f, 5200, 420, 16, 9, 1.0f);
           drive(w, 2.2f);
-          mode(w, .055f, 2350, 120, .06f);
-          burst(w, .056f, 4200, .9f, 260, .12f);
-          mode(w, .46f + v * .06f, 5100, 40, .022f);
-          mode(w, .55f + v * .05f, 5100, 48, .013f);
+          hardware(w,.055f,.16f,1.12f,.8f);
+          particle(w,.46f+v*.06f,3460,.062f,2.6f);
+          particle(w,.55f+v*.05f,2450,.036f,3.5f);
           add(w, .95f);
         }
         break;  // last: the empty case on the pavement
@@ -62655,7 +62809,7 @@ struct Noises : Foley {
           sweep(w, 0, .06f, 230, 88, .5f, 1.0f);
           roar(w, .002f, 4400, 600, 24, 17, .7f);
           drive(w, 2);
-          mode(w, .034f, 1900, 150, .08f);
+          particle(w,.034f,1900,.15f,3.2f);
           add(w, .9f);
         }
         break;
@@ -62744,15 +62898,14 @@ struct Noises : Foley {
         break;
       case SX_CASH: {
         Wave w = len(1.2f);
-        burst(w, 0, 1500, .7f, 120, .6f);
-        mode(w, 0, 150, 40, .5f);
-        clatter(w, .05f, .10f, 1.5f, 4);
-        for (float a : {.13f, .21f}) {
-          bell(w, a, 2093, 7, .5f);
-          bell(w, a, 2637, 7, .35f);
-        }
-        room(w, .10f);
-        add(w, .7f);
+        hardware(w,0,.7f,1.f,1.f);
+        looseParts(w,.05f,.24f,1.45f,3);
+        // Receipt roller and a spring latch.
+        whoosh(w,.046f,.13f,660,1740,.52f);
+        particle(w,.174f,2450,.82f,3.7f);
+        burst(w,.19f,325,.66f,68,.93f);
+        hardware(w,.199f,.48f,.78f,.9f);
+        add(w,.63f);
       } break;
       case SX_STAR: {
         Wave w = len(1.3f);
@@ -62779,23 +62932,17 @@ struct Noises : Foley {
         for (int v = 0; v < 5; v++) {
           Wave w = len(.62f);
           burst(w, 0, 5200, .8f, 300, .8f, .0002f);
-          mode(w, 0, 1700 + v * 330, 90, .4f);
+          particle(w,0,1520+v*310,.7f,3.6f);
           if (v < 3) {
             burst(w, .001f, 1300 + v * 350, .6f, 75, 1.2f, .0003f);
             mode(w, 0, 210 + v * 40, 60, .5f);
-            for (int k = 0; k < 8; k++) burst(w, .03f + r.r(0, .3f), r.r(1800, 4500), .9f, 220, r.r(.04f, .16f));
+            for(int k=0;k<8;++k)particle(w,.03f+r.r(0,.3f),r.r(1450,3800),r.r(.04f,.16f),r.r(1.4f,4.2f));
             add(w, .6f);
             continue;
           }
-          float f = 2300 + v * 420, ph = 0, d = .36f + v * .04f;
-          Svf s;
-          for (size_t i = 0; i < (size_t)(d * SR); i++) {
-            float u = i / (d * SR), q = f * (1.25f - .72f * smooth(0, 1, u)) * (1 + .012f * osc(u * 9));
-            ph += q / SR;
-            if (i % 32 == 0) s.set(q, 9);
-            w[i] += (osc(ph) * .35f + osc(ph * 1.51f) * .10f + s.bp(nz()) * .9f) * smooth(0, .05f, u) * powf(1 - u, 1.4f) * .7f;
-          }
-          add(w, .6f);
+          whoosh(w,.004f,.15f+v*.018f,1130,2450,.34f);
+          shards(w,.03f,.25f,8,.17f);
+          add(w,.56f);
         }
         break;
       case SX_RELOAD: {
@@ -62914,8 +63061,8 @@ struct Noises : Foley {
         for (int v = 0; v < 5; v++) {
           Wave w = len(.34f);
           burst(w, 0, 1600, .7f, 200, .6f);
-          static const float f[] = {212, 347, 590, 1013, 1630};
-          for (int k = 0; k < 5; k++) mode(w, 0, f[k] * (1 + v * .03f), 16 + k * 9, .34f / (1 + k * .3f));
+          burst(w,0,240+18*v,.65f,23,1.3f);
+          hardware(w,.002f,.45f,.92f+.03f*v,1.f);
           add(w, .65f);
         }
         break;
@@ -63044,7 +63191,7 @@ struct Noises : Foley {
           while (t < 2.35f) {
             mode(w, t, 126 + v * 12, 60, .8f);
             burst(w, t, 1250, .8f, 110, 1);
-            ring(w, t, .16f, .9f + .1f * v, .25f);
+            hardware(w, t, .16f, .9f + .1f * v, .25f);
             burst(w, t + .012f, 3300, .8f, 180, .3f);
             t += (1 / 17.f) * r.r(.95f, 1.05f);
           }
@@ -63186,11 +63333,11 @@ struct Noises : Foley {
           for (int k = 0; k < 46; k++) {
             const float u = r.f(), t = .03f + 2.3f * u * u, a = (1 - u * .8f) * r.r(.25f, 1), p = r.r(.6f, 1.5f);
             burst(w, t, 520 * p, .8f, r.r(40, 90), a * .85f, .0008f);
-            mode(w, t, r.r(120, 330) * p, r.r(40, 80), a * .34f);
-            if (k & 1) burst(w, t, 2300 * p, .7f, r.r(110, 220), a * .34f, .0004f);
+            particle(w,t,670*p,a*.86f,5.6f);
+            if(k&1)particle(w,t,1870*p,a*.48f,3.9f);
           }
-          clatter(w, .5f, .12f, 1.2f, 7);
-          for (int k = 0; k < 60; k++) burst(w, .6f + 2.4f * r.f(), r.r(1400, 4600), .9f, r.r(180, 420), .10f * r.f(), .0003f);
+          looseParts(w, .5f, .12f, 1.2f, 7);
+          for(int k=0;k<60;k++)particle(w,.6f+2.4f*r.f(),r.r(1100,3800),.12f*r.f(),r.r(2.1f,5.6f));
           drive(w, 1.3f);
           room(w, .14f);
           add(w, .95f);
@@ -63240,7 +63387,7 @@ struct Noises : Foley {
           Wave w = len(.42f);
           burst(w, 0, 2500 + v * 330, .6f, 130, 1.2f, .0002f);
           burst(w, .001f, 760 + v * 60, .8f, 80, .8f, .0004f);
-          for (int k = 0; k < 7; k++) burst(w, .05f + .28f * r.f(), r.r(1700, 5200), 1.1f, 260, r.r(.05f, .22f), .0003f);
+          for(int k=0;k<7;k++)particle(w,.05f+.28f*r.f(),r.r(1540,4200),r.r(.07f,.31f),r.r(1.6f,4.75f));
           add(w, .7f);
         }
         break;
@@ -63249,8 +63396,8 @@ struct Noises : Foley {
           Wave w = len(1.1f);
           for (int k = 0; k < 16; k++) {
             const float t = .5f * powf(r.f(), 2);
-            burst(w, t, r.r(900, 3000), 1.6f, r.r(80, 170), r.r(.3f, 1), .0003f);
-            mode(w, t, r.r(210, 620), r.r(40, 90), r.r(.1f, .4f));
+            particle(w,t,r.r(720,2310),r.r(.36f,1.f),r.r(3.4f,5.9f));
+            burst(w,t,r.r(260,620),.63f,r.r(76,144),r.r(.1f,.6f));
           }
           burst(w, 0, 1300, .6f, 45, 1.2f, .0003f);
           drive(w, 1.3f);
@@ -63303,14 +63450,13 @@ struct Noises : Foley {
         float at = .02f;
         for (int k = 0; k < 22; k++) {
           float a = .5f + .3f * r.f();
-          burst(w, at, 1500 + 60 * k + r.r(-200, 200), .8f, 120, a * .7f);
-          mode(w, at, 310 + r.r(-30, 60), 60, a * .4f);
-          mode(w, at, 870 + r.r(-90, 90), 75, a * .22f);
+          hardware(w,at,a,.79f+.014f*k,.88f);
+          burst(w,at,325+r.r(-44,55),.64f,80,a*.76f);
           at += .031f + .004f * r.f();
         }
         mode(w, at, 78, 20, 1.2f);
         burst(w, at, 700, .6f, 42, 1.1f, .001f);
-        clatter(w, at + .02f, .22f, .8f, 3);
+        looseParts(w, at + .02f, .22f, .8f, 3);
         Svf s;
         s.set(240, 1.2f);
         float ph = 0;
@@ -63538,11 +63684,9 @@ struct Smith : Noises {
     for (int k = 0; k < 4; k++) puff(w, at, f[k], .5f, 4.6f / (T * d[k]), amp * a[k] * (k > 1 ? bright : 1), .003f);
   }
   // Something metal and stiff knocks against something like it.
-  void clack(Wave &w, float at, float p, float amp, float ring_ = 1) {
-    static const float f[] = {740, 1610, 2480, 3650, 5200, 7100}, a[] = {.30f, .42f, .5f, .42f, .3f, .18f}, d[] = {75, 95, 120, 150, 190, 240};
-    puff(w, at, 3000 * p, .7f, 420, amp * .8f, .00005f);
-    puff(w, at, 900 * p, .8f, 190, amp * .6f, .0001f);
-    for (int k = 0; k < 6; k++) ping(w, at, f[k] * p * r.r(.97f, 1.03f), d[k] / ring_, a[k] * amp * r.r(.7f, 1.2f) * .6f);
+  void clack(Wave &w,float at,float p,float amp,float ring_=1){
+    hardware(w,at,amp,p,ring_);
+    particle(w,at+.0002f,3880*p,amp*.38f,2.1f);
   }
   // Two parts sliding on each other.
   void rub(Wave &w, float at, float d, float f0, float f1, float amp, float rough = .5f) {
@@ -63596,16 +63740,13 @@ struct Smith : Noises {
   void snap(Wave &w, float at, float amp, float p = 1, int n = 5, float T = .03f) {  // bone: a few dry cracks, very close together
     for (int k = 0; k < n; k++) {
       const float t = at + (k ? T * r.f() : 0), a = amp * (k ? r.r(.3f, .9f) : 1), f = r.r(800, 1500) * p;
-      puff(w, t, f * 1.9f, 1.1f, 260, a, .00005f);
-      ping(w, t, f, 130, a * .7f);
-      ping(w, t, f * 2.31f, 210, a * .5f);
-      ping(w, t, f * .43f, 90, a * .5f);
+      particle(w,t,f*1.7f,a,r.r(1.5f,3.4f));
+      particle(w,t+.00045f,f*.69f,a*.88f,r.r(3.4f,5.9f));
     }
   }
-  void tink(Wave &w, float t, float f, float amp) {  // a crumb of fired clay or glaze
-    ping(w, t, f, 120, amp);
-    ping(w, t, f * 1.72f, 190, amp * .6f);
-    puff(w, t, f * .9f, 1, 500, amp * .5f, .00005f);
+  void ceramicChip(Wave &w,float t,float f,float amp){
+    particle(w,t,f*.82f,amp*1.25f,r.r(1.45f,3.6f));
+    if(r.chance(.32f))particle(w,t+.002f,f*.39f,amp*.45f,4.5f);
   }
   void crackle(Wave &w, float at, float T, float rate, float amp, float hum = 120) {  // electricity: snaps that crowd where the mains wave is high
     const size_t i0 = (size_t)(at * SR), n = (size_t)(T * SR);
@@ -63941,34 +64082,23 @@ struct Smith : Noises {
     put(std::move(w), peak);
   }
 
-  // Brass on tile, or a plastic hull: it hops, and at the end it rolls.
-  void hop(Wave &w, float at, float f, float amp, int n, bool brass) {
-    float gap = r.r(.12f, .19f), a = amp;
-    for (int k = 0; k < n; k++) {
-      const float p = f * r.r(.97f, 1.03f);
-      if (brass) {
-        ping(w, at, p, 34, a * .7f);
-        ping(w, at, p * 1.53f, 46, a * .55f * r.r(.4f, 1));
-        ping(w, at, p * 2.36f, 80, a * .4f * r.r(.3f, 1));
-        ping(w, at, p * .37f, 120, a * .35f);
-        puff(w, at, 6800, .9f, 600, a * .5f, .00005f);
-      } else {
-        ping(w, at, p, 120, a * .8f);
-        ping(w, at, p * 1.9f, 160, a * .5f);
-        ping(w, at, 5300, 90, a * .16f);
-        puff(w, at, p * 1.4f, .9f, 300, a * .8f, .0001f);
-      }
-      at += gap;
-      gap *= r.r(.52f, .74f);
-      a *= r.r(.48f, .74f);
-      if (gap < .012f) break;
+  // The brass rim and the lighter plastic end reach the ground separately.
+  void cartridge(Wave &w,float at,float f,float amp,int hops,bool brass) {
+    float gap=brass?r.r(.091f,.147f):r.r(.083f,.129f);
+    for(int k=0;k<hops&&at<w.size()/SR;++k){
+      const float a=amp*r.r(.74f,1.f);
+      particle(w,at,f*r.r(.80f,1.09f),a,brass?2.45f:4.15f);
+      particle(w,at+.0003f,brass?1190:690,a*.92f,5.3f);
+      if(!brass||r.chance(.47f))
+        particle(w,at+std::min(.65f*gap,r.r(.005f,.023f)),brass?2070:970,a*.55f,brass?2.7f:4.9f);
+      at+=gap; gap*=r.r(.54f,.72f); amp*=r.r(.54f,.71f); f*=.95f;
+    }
+    for(int k=0;k<9&&at<w.size()/SR;++k){
+      particle(w,at,r.r(1240,2600),amp*.46f,r.r(1.2f,2.4f));
+      at+=r.r(.006f,.020f);amp*=.78f;
     }
   }
-  // Things that touch, and what they are made of. A clean ping is a bell; a real part is touched many times, by something that is not flat, and all of it rings the same body.
-  // So the touches are written into a track of their own (tap, drag), and that track then goes through the modes of the thing (body), once for all of them.
-  struct Mode {
-    float f, decay, amp;
-  };
+  // Sparse contact tracks let a slide catch on a rough surface.
   void tap(Wave &x, float at, float T, float amp) {  // a push of T seconds: the harder the two are, the shorter, and the brighter what it wakes
     const int n = std::max(2, (int)(T * SR));
     const size_t i0 = (size_t)(at * SR);
@@ -63990,86 +64120,30 @@ struct Smith : Noises {
       t -= logf(1 - .999f * r.f()) / lerpM(rate0, rate1, u);
     }
   }
-  void strew(Mode *m, int n, float lo, float hi, float d0, float d1, float tilt) {  // n modes over a band, none of them a relative of another. Wood: the high ones go first. Steel: they all go together
-    for (int k = 0; k < n; k++) {
-      const float u = (k + r.f()) / n;
-      m[k] = {lo * powf(hi / lo, u), d0 * powf(d1 / d0, u) * r.r(.75f, 1.35f), powf(hi / lo, u * tilt) * r.r(.35f, 1) * (r.chance(.5f) ? 1 : -1)};
-    }
-  }
-  // The modes answer to how fast the push changes, as air does: a slow push makes no sound of its own.
-  void body(Wave &w, const Wave &x, const Mode *m, int n, float amp, float from = 0, float to = 9, float p = 1) {
-    const size_t i0 = (size_t)(from * SR) + 1, end = std::min(std::min(w.size(), x.size()), (size_t)(to * SR));
-    size_t still = end;
-    while (still > i0 && x[still - 1] == 0) still--;
-    for (int k = 0; k < n; k += 4) {  // four at a time, for they do not wait for each other
-      float c[4] = {}, d[4] = {}, g[4] = {}, y1[4] = {}, y2[4] = {}, slow = 1e6f;
-      for (int j = 0; j < 4 && k + j < n; j++) {
-        const Mode &o = m[k + j];
-        const float a = TAU * std::min(o.f * p, 19000.f) / SR, q = expf(-o.decay / SR);
-        c[j] = 2 * q * cosf(a), d[j] = q * q, g[j] = o.amp * amp * cosf(a / 2), slow = std::min(slow, o.decay);
-      }
-      const size_t i1 = std::min(end, still + (size_t)(6.9f / slow * SR));
-      for (size_t i = i0; i < i1; i++) {
-        const float e = x[i] - x[i - 1];
-        float s = 0;
-        for (int j = 0; j < 4; j++) {
-          const float y = c[j] * y1[j] - d[j] * y2[j] + e * g[j];
-          y2[j] = y1[j], y1[j] = y, s += y;
-        }
-        w[i] += s;
-      }
+  void contacts(Wave &w,const Wave &x,float colour,float amp){
+    // Integrate the short pressure impulses written by chatter/drag. Each
+    // discrete contact makes its own dry, unpitched impact.
+    for(size_t i=0;i<x.size();){
+      if(x[i]<=0){++i;continue;}
+      float energy=0;
+      const float t=float(i)/SR;
+      do {energy+=x[i++];} while(i<x.size()&&x[i]>0);
+      particle(w,t,colour*r.r(.74f,1.28f),amp*std::min(energy,2.f),r.r(2.0f,4.8f));
     }
   }
   void clash(Wave &w, float at, float T, int n, float lo, float hi, float decay, float amp) {  // not one blow but a scuffle: corners meet one after the other, each with a colour of its own
     for (int k = 0; k < n; k++) {
       const float u = k ? r.f() : 0, f = lo * powf(hi / lo, k ? r.f() : .6f);
-      puff(w, at + T * u * u, f, r.r(.5f, 1.3f), decay * r.r(.7f, 1.6f), amp * (k ? r.r(.25f, .8f) * (1 - .5f * u) : 1), .00005f);
+      particle(w,at+T*u*u,f,amp*(k?r.r(.25f,.8f)*(1-.5f*u):1),1300.f/decay*r.r(.77f,1.12f));
     }
   }
   void grit(Wave &w, float at, float T, int n, float amp, float lo = 2200, float hi = 7500) {  // crumbs of glaze and mortar: ticks without a note, most of them early
     for (int k = 0; k < n; k++) {
       const float u = r.f();
-      puff(w, at + T * u * u, r.r(lo, hi), r.r(.8f, 2.2f), r.r(500, 1500), amp * r.r(.1f, 1) * r.r(.3f, 1) * (1 - .6f * u), .00005f);
+      particle(w,at+T*u*u,r.r(lo,hi)*.81f,amp*r.r(.1f,1)*r.r(.3f,1)*(1-.6f*u),r.r(1.24f,3.75f));
     }
   }
-  // An empty case of brass. Its mouth is a thin ring: many high modes in pairs. In the air it rings, every touch of the floor chokes it and strikes it somewhere else.
-  void brass(Wave &w, float at, float f0, float amp, int hops) {
-    float t[40], a[40], gap = r.r(.105f, .170f), v = amp;
-    int n = 0;
-    for (; n < hops; n++) {
-      t[n] = at, a[n] = v * r.r(.75f, 1.15f);
-      if (n && r.chance(.45f) && n + 1 < hops) t[n + 1] = at + r.r(.006f, .019f), a[n + 1] = v * r.r(.25f, .6f), n++;  // the other end comes down after the first
-      at += gap * r.r(.85f, 1.15f), gap *= r.r(.56f, .78f), v *= r.r(.56f, .80f);
-    }
-    for (float d = r.r(.024f, .034f); n < 40 && at < w.size() / SR - .03f; n++) t[n] = at, a[n] = v * r.r(.25f, 1), at += d * r.r(.6f, 1.4f), d *= r.r(.86f, .96f), v *= .86f;  // it whirls on its rim
-    static const float F[] = {1, 1.021f, 1.31f, 1.62f, 1.66f, 2.07f, 2.58f, 3.24f}, A[] = {.34f, .30f, .46f, .46f, .40f, .35f, .26f, .16f};
-    float c[8], d[8], g[8], y1[8] = {}, y2[8] = {};
-    for (int k = 0; k < 8; k++) {
-      const float o = TAU * std::min(f0 * F[k] * r.r(.985f, 1.015f), 18000.f) / SR, q = expf(-r.r(70, 110) * (1 + .10f * k) / SR);
-      c[k] = 2 * q * cosf(o), d[k] = q * q, g[k] = A[k] * sinf(o);
-    }
-    for (int b = 0; b < n; b++) {
-      const size_t i0 = (size_t)(t[b] * SR), i1 = std::min(w.size(), b + 1 < n ? (size_t)(t[b + 1] * SR) : w.size());
-      float in[8];
-      for (int k = 0; k < 8; k++) {
-        const float hold = r.r(.05f, .4f);
-        y1[k] *= hold, y2[k] *= hold, in[k] = a[b] * g[k] * r.r(.15f, 1.1f);
-      }
-      for (size_t i = i0; i < i1; i++) {
-        const float e = i == i0 ? 1 : i < i0 + 14 ? .35f * nz() : 0;
-        float s = 0;
-        for (int k = 0; k < 8; k++) {
-          const float y = c[k] * y1[k] - d[k] * y2[k] + e * in[k];
-          y2[k] = y1[k], y1[k] = y, s += y;
-        }
-        w[i] += s;
-      }
-    }
-    for (int b = 0; b < n; b++) {  // the floor's share of it
-      puff(w, t[b], r.r(5200, 9000), .5f, 1500, a[b] * .42f, .00005f);
-      if (a[b] > .02f) puff(w, t[b], r.r(1700, 2600), .8f, 700, a[b] * .34f, .0001f);
-    }
-  }
+
   void gun(Wave &w, float T, float crack, float body, float bodyHz, float bodyDecay, float lowHz, float low, float g) {
     shock(w, 0, T, 2.3f);
     shock(w, .0013f, T * .8f, -.6f);  // off the floor
@@ -64189,8 +64263,7 @@ std::vector<Wave> Smith::below(int kind) {
       }
       break;
     case SX_RACK: {
-      Mode back[14], home[16];
-      strew(back, 14, 980, 10500, 550, 800, .20f), strew(home, 16, 560, 9500, 440, 630, .16f);  // steel in a fist: many modes, all of them dead within a few ms
+
       for (int v = 0; v < 3; v++) {  // the times are those of the hand on the pump: back at .14, home at .36
         Wave w = len(.62f), x = len(.62f);
         const float b = .128f + .008f * v, g = b + r.r(.072f, .088f), h = .345f + .010f * v;
@@ -64198,14 +64271,14 @@ std::vector<Wave> Smith::below(int kind) {
         drag(x, .030f, b - .032f, 200, 1100, .00012f, .054f);
         chatter(x, b, .00015f, 1, 5, .009f), chatter(x, b + r.r(.016f, .024f), .00012f, .34f, 3, .010f);
         tap(x, b + r.r(.034f, .050f), .0002f, .12f);
-        body(w, x, back, 14, .58f, 0, g, r.r(.98f, 1.02f));
+        contacts(w,x,2540,.69f);
         std::fill(x.begin(), x.end(), 0.f);
         chatter(x, g, .0002f, .10f, 2, .008f);
         drag(x, g + .012f, h - g - .016f, 250, 1300, .00015f, .058f);
         chatter(x, g + r.r(.050f, .066f), .00015f, .26f, 3, .009f);  // the next shell is lifted
         chatter(x, h, .0002f, 1.35f, 6, .008f), chatter(x, h + r.r(.012f, .018f), .00015f, .65f, 4, .008f);  // shut, and the lock behind it
         for (int k = 0; k < 5; k++) tap(x, h + .034f + .11f * r.f(), .0002f, r.r(.03f, .12f));
-        body(w, x, home, 16, .53f, g, .62f, r.r(.98f, 1.02f));
+        contacts(w,x,1780,.74f);
         rub(w, .020f, b - .024f, 1500, 3400, .05f, .98f), rub(w, b - .064f, .060f, 2100, 4600, .09f, .98f);  // the hand gets faster on the way
         rub(w, g + .008f, h - g - .014f, 3400, 1700, .05f, .98f), rub(w, h - .070f, .064f, 2900, 1900, .10f, .98f);
         clash(w, b, .016f, 8, 700, 6500, 260, 1.45f), puff(w, b, 420, .5f, 120, 1, .0004f), puff(w, b, 210, .8f, 75, 1.2f, .0006f);
@@ -64219,9 +64292,9 @@ std::vector<Wave> Smith::below(int kind) {
         Wave w = len(.30f);
         puff(w, .004f, 1500 + 90 * v, 1.2f, 260, .5f);
         rub(w, .012f, .07f, 600 + 50 * v, 1500, .34f);
-        for (int k = 0; k < 6; k++) ping(w, .02f + k * .009f, 1900 + 210 * k, 240, .10f);
+        for(int k=0;k<6;k++)particle(w,.02f+k*.009f,1650+190*k,.19f,2.3f);
         clack(w, .098f, .95f + .05f * v, .75f, .8f);
-        ping(w, .098f, 330 + 18 * v, 75, .5f);
+        particle(w,.098f,480+22*v,1.05f,5.8f);
         put(std::move(w), .7f);
       }
       break;
@@ -64230,7 +64303,7 @@ std::vector<Wave> Smith::below(int kind) {
         Wave w = len(.42f);
         clack(w, .004f, 1.5f, .5f, .6f);
         rub(w, .022f, .11f, 1300, 700, .5f, .7f);
-        for (int k = 0; k < 5; k++) ping(w, .04f + .02f * k, r.r(2600, 4300), 160, .10f);
+        for(int k=0;k<5;k++)particle(w,.04f+.02f*k,r.r(2200,3700),.18f,2.6f);
         clack(w, .14f, 1.15f, .3f);
         puff(w, .20f, 480, .8f, 60, .35f, .004f);
         put(std::move(w), .65f);
@@ -64244,7 +64317,7 @@ std::vector<Wave> Smith::below(int kind) {
         ping(w, .09f, 188, 46, .9f);
         ping(w, .09f, 402, 62, .4f);
         clack(w, .104f, 1.4f, .4f);
-        for (int k = 0; k < 4; k++) ping(w, .11f + .016f * k, r.r(2300, 3900), 150, .10f);
+        for(int k=0;k<4;k++)particle(w,.11f+.016f*k,r.r(1730,3250),.18f,2.9f);
         squash(w, 1.4f);
         put(std::move(w), .8f);
       }
@@ -64256,21 +64329,20 @@ std::vector<Wave> Smith::below(int kind) {
         clack(w, .05f, 1.15f, .55f);
         clack(w, .098f, .85f, 1.2f, 1.4f);
         ping(w, .098f, 290, 52, .6f);
-        for (int k = 0; k < 7; k++) ping(w, .1f + k * .007f, 2900 + 330 * k, 100, .07f / (1 + .3f * k));
+        for(int k=0;k<7;k++)particle(w,.1f+k*.007f,2100+230*k,.13f/(1+.3f*k),2.6f);
         squash(w, 1.4f);
         put(std::move(w), .8f);
       }
       break;
     case SX_DRYFIRE: {
-      Mode m[12];
-      strew(m, 12, 1900, 13000, 560, 710, .12f);
+
       for (int v = 0; v < 2; v++) {  // the trigger gives, the hammer falls, and everything on the gun that is loose says so
         Wave w = len(.16f), x = len(.16f);
         const float h = .009f + .003f * v;
         chatter(x, .001f, .0001f, .34f, 2, .003f);
         chatter(x, h, .0001f, 1, 6, .007f);
         for (int k = 0; k < 4; k++) tap(x, h + .010f + .045f * r.f(), .0001f, r.r(.04f, .18f));
-        body(w, x, m, 12, .075f, 0, .16f, 1 - .03f * v);
+        contacts(w,x,2930-120*v,.19f);
         clash(w, .001f, .003f, 2, 3000, 8000, 1300, .3f), clash(w, h, .008f, 6, 2200, 9000, 400, 1), puff(w, h, 800, .6f, 380, .5f, .0002f);
         squash(w, 1.1f);
         put(std::move(w), .55f);
@@ -64309,9 +64381,9 @@ std::vector<Wave> Smith::below(int kind) {
         Wave m = len(3.9f);
         for (int k = 0; k < 70; k++) {  // what went up comes down
           const float t = .45f + 2.7f * powf(r.f(), 1.5f), a = .5f * (1 - t / 4) * r.f();
-          puff(m, t, r.r(500, 3400), .9f, r.r(90, 260), a);
-          if (k % 3 == 0) tink(m, t + .01f, r.r(2300, 6000), a * .5f);
-          if (k % 5 == 0) ping(m, t, r.r(150, 420), 50, a);
+          particle(m,t,r.r(610,2900),a*1.25f,r.r(3.4f,5.9f));
+          if(k%3==0)ceramicChip(m,t+.01f,r.r(2100,4600),a*.46f);
+          if(k%5==0)burst(m,t,r.r(180,420),.58f,68,a*1.44f);
         }
         lay(w, 0, m, .55f);
         squash(w, 1.25f, 0);
@@ -64385,9 +64457,9 @@ std::vector<Wave> Smith::below(int kind) {
         Wave d = c;
         lopass(d, 340, .9f), lopass(d, 520);  // the belly of it: the same strikes as the walls and the ribs get them
         lay(m, 0, c, .8f), lay(m, .0013f, d, 3.4f);
-        // two feet of rail have been hit with a hammer from inside
-        const float p = r.r(.97f, 1.03f);
-        for (auto &q : {vec3{231, 9, .34f}, vec3{637, 13, .30f}, vec3{1248, 17, .24f}, vec3{2064, 24, .17f}, vec3{3080, 34, .10f}}) ping(m, .0004f, q.x * p, q.y, q.z), ping(m, .0004f, q.x * p * 1.013f, q.y * 1.2f, q.z * .6f);
+        // The rail takes the weight. The contactors release below.
+        burst(m,.0004f,242,.6f,19,.78f);
+        hardware(m,.0016f,.63f,.85f,1.f);
         Svf o;
         o.set(7600, .8f);
         float g = 1;
@@ -64420,7 +64492,7 @@ std::vector<Wave> Smith::below(int kind) {
         lopass(d, 520, .9f);
         lay(w, 0, m, 1.1f), lay(w, .0009f, d, 2.4f);
         corona(w, .01f, .37f + .05f * v, 420, 60, 1.3f, .5f);
-        for (float f : {523.f, 1187.f, 2210.f}) ping(w, .0003f, f * r.r(.9f, 1.1f), 40 + f * .02f, .22f);  // the thing that was hit
+        hardware(w,.0003f,.62f,.72f,.95f);
         squash(w, 1.9f, .06f);
         put(std::move(w), .8f);
       }
@@ -64473,17 +64545,17 @@ std::vector<Wave> Smith::below(int kind) {
           if (i % 32 == 0) {
             if (r.chance(.10f)) tg = r.chance(.2f) ? .22f : r.r(.55f, 1.4f);
             g += (tg - g) * .25f;
-            a.set(2700 + 500 * g, 1.8f), b.set(5400 + 600 * g, 1.2f), c.set(3180 + 120 * v + 260 * g, 22), d.set(820, .7f);
+            a.set(2360+420*g,.74f), b.set(4700+480*g,.69f), c.set(1320+86*v+240*g,.65f), d.set(820,.62f);
           }
           p += hz / SR;
           if (p >= 1) p = 0, hz = r.r(150, 330), hit = r.r(.30f, 1.3f);  // no two teeth are equally long or equally sharp, and some of them skip
           const float x = nz() * (.30f + (hit *= wear));
           w[i] = (a.bp(x) * 1.2f + b.bp(x) * 1.0f + c.bp(x) * 1.5f + d.bp(x) * .8f) * g * smooth(0, .012f, u) * smooth(1, .7f, u);
         }
-        for (int k = 0; k < 30; k++) tink(w, .02f + .50f * r.f(), r.r(2200, 6400), .16f * r.f());
+        for (int k = 0; k < 30; k++) ceramicChip(w, .02f + .50f * r.f(), r.r(2200, 6400), .16f * r.f());
         for (int k = 0; k < 18; k++) puff(w, .01f + .5f * r.f(), r.r(400, 1500), .8f, 140, .6f * r.f());
         squash(w, 1.5f);
-        put(std::move(w), .8f);
+        put(std::move(w),.51f);  // Sustained contact stays behind the initial collision.
       }
       break;
     case SX_SAWSTART:  // one pull at the cord: it coughs, coughs again, catches, stumbles, and then it is there
@@ -64539,12 +64611,10 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_BATSTONE:
       for (int v = 0; v < 3; v++) {
         Wave w = len(.62f), x = len(.62f);
-        static const float f[] = {168, 565, 860, 1130, 1490, 1870, 2420, 2980, 3650, 4600}, a[] = {.5f, .8f, .6f, .9f, .8f, .9f, .7f, .6f, .5f, .4f};  // a yard of ash, held at one end
-        Mode m[10];
-        for (int k = 0; k < 10; k++) m[k] = {f[k] * r.r(.95f, 1.05f), (43 + .04f * f[k]) * r.r(.85f, 1.2f), a[k] * r.r(.6f, 1.1f) * (k & 1 ? -1 : 1)};
+
         chatter(x, 0, .00018f, 1, 3, .003f);
         chatter(x, r.r(.019f, .034f), .0003f, .48f, 3, .009f);  // it springs back and slaps the wall again
-        body(w, x, m, 10, 1.35f, 0, .20f);
+        contacts(w,x,1140,1.4f);
         puff(w, 0, 3400, .4f, 420, 1.9f, .00005f), puff(w, .0003f, 8000, .5f, 600, .9f, .00005f);
         puff(w, 0, 1400, .5f, 260, .8f, .0001f), puff(w, .001f, 240, .6f, 90, .5f, .0008f), puff(w, .002f, 95, .8f, 45, .3f, .002f);
         squash(w, .75f);
@@ -64559,33 +64629,17 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_CASING3:
       for (int v = 0; v < 3; v++) {
         Wave w = len(.62f);
-        brass(w, .002f, (kind == SX_CASING1 ? 3500.f : kind == SX_CASING2 ? 3900.f : 4250.f) * (1 + .05f * v), 1, 5 + v);
-        squash(w, 1.8f);
-        put(std::move(w), .5f);
+        cartridge(w,.002f,(3190.f+290.f*(kind-SX_CASING1))*(1+.04f*v),1,5+v,true);
+        squash(w,1.36f);
+        put(std::move(w),.40f);
       }
       break;
     case SX_SHELLCASE:
-      for (int v = 0; v < 4; v++) {  // a short tube of plastic with a brass foot: the air in it says tock, the foot says tick, and neither of them lasts
-        Wave w = len(.55f), x = len(.55f), y = len(.55f);
-        Mode m[8], b[4];
-        const float p = r.r(.93f, 1.08f);
-        strew(m, 6, 760 * p, 5200, 600, 1100, .05f), strew(b, 4, 3900, 9800, 380, 520, 0);
-        m[6] = {1130 * p, 550, .63f}, m[7] = {3360 * p, 800, .6f};
-        float t = .002f, gap = r.r(.095f, .140f), g = 1;
-        for (int k = 0; k < 4; k++) {
-          const float o = t + r.r(.006f, .030f) * (k ? 1 : 1.5f);  // one end, then the other
-          tap(y, t, .00012f, g * .55f), tap(x, t, .0003f, g * .7f), tap(x, o, .0002f, g * r.r(.35f, .8f));
-          puff(w, t, 3000, .5f, 700, g * .68f, .00005f), puff(w, o, 2100, .5f, 600, g * .44f, .00005f);
-          t += gap, gap *= r.r(.52f, .74f), g *= r.r(.45f, .66f);
-        }
-        float ph = r.f();  // and off it rolls, over a floor that is not even
-        for (float s = t; s < .52f; s += -logf(1 - .999f * r.f()) / 210) {
-          const float u = (s - t) / (.52f - t), e = .5f + .5f * osc(ph + (s - t) * (11 - 5 * u));
-          tap(x, s, r.r(.0002f, .0006f), .20f * r.f() * (.15f + e * e) * (1 - u));
-        }
-        body(w, x, m, 8, .4f), body(w, y, b, 4, 1);
-        squash(w, 1.6f);
-        put(std::move(w), .5f);
+      for(int v=0;v<4;v++){
+        Wave w=len(.55f);
+        cartridge(w,.002f,1780.f+130*v,1,4,false);
+        squash(w,1.42f);
+        put(std::move(w),.42f);
       }
       break;
     // ---- the station comes apart
@@ -64597,17 +64651,15 @@ std::vector<Wave> Smith::below(int kind) {
       for (int v = 0; v < 3; v++) {
         Wave w = len(.85f);
         const float p = 1 - .09f * g + .05f * v;
-        puff(w, 0, 3400 * p, .45f, 210, 1.5f, .00005f);
-        puff(w, .0006f, 1300 * p, .6f, 95, .9f);
-        ping(w, 0, 610 * p, 90, .4f);
-        static const float f[] = {2310, 3480, 5120, 6900};
-        for (int k = 0; k < 4; k++) ping(w, 0, f[k] * p * r.r(.96f, 1.04f), 85 + 30 * k, .5f / (1 + .3f * k));
-        for (int k = 0; k < 2 + g; k++) puff(w, .004f + .03f * r.f(), r.r(2000, 5000), .7f, 260, r.r(.3f, .8f));
+        particle(w,0,2950*p,1.9f,3.8f);
+        particle(w,.0007f,1380*p,1.33f,5.2f);
+        burst(w,.0009f,510*p,.58f,76,1.30f);
+        for(int k=0;k<2+g;++k)ceramicChip(w,.004f+.03f*r.f(),r.r(1850,4400),r.r(.36f,.84f));
         const int n = 6 + 3 * g;
         for (int k = 0; k < n; k++) {  // the pieces reach the floor
           float t = .20f + .30f * r.f(), a = r.r(.08f, .34f), gap = r.r(.03f, .08f);
           const float q = r.r(2000, 5800);
-          for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) tink(w, t, q, a);
+          for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) ceramicChip(w, t, q, a);
         }
         roar(w, .02f, 2600, 900, 6, 9, .12f);
         put(std::move(w), .85f);
@@ -64620,11 +64672,11 @@ std::vector<Wave> Smith::below(int kind) {
         thump(w, .05f, 120, 52, 20, 11, .9f);
         for (int k = 0; k < 64; k++) {
           const float u = r.f(), t = .02f + 1.35f * powf(u, .8f), a = r.r(.2f, .9f) * (1 - .5f * u), q = r.r(1900, 5200);
-          puff(w, t, r.r(1700, 4200), .6f, r.r(140, 260), a);
-          tink(w, t, q, a * .5f);
-          if (k % 3 == 0) puff(w, t, 620, .7f, 80, a * .8f), ping(w, t, r.r(260, 700), 80, a * .4f);
+          particle(w,t,r.r(1200,3050),a*1.25f,r.r(2.4f,5.8f));
+          ceramicChip(w,t+.002f,q,a*.53f);
+          if(k%3==0)burst(w,t,560,.62f,92,a*1.42f);
         }
-        for (int k = 0; k < 40; k++) tink(w, .9f + 1.3f * r.f() * r.f(), r.r(2300, 6800), .16f * r.f());
+        for (int k = 0; k < 40; k++) ceramicChip(w, .9f + 1.3f * r.f() * r.f(), r.r(2300, 6800), .16f * r.f());
         roar(w, .1f, 1700, 300, 1.6f, 1.9f, .55f, .6f);
         squash(w, 1.6f);
         put(std::move(w), .95f);
@@ -64633,20 +64685,17 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_GLASSPANE:
       for (int v = 0; v < 3; v++) {
         Wave w = len(2.3f);
-        puff(w, 0, 5200, .4f, 70, 1.8f, .00005f);
-        puff(w, .004f, 2300, .5f, 55, 1.2f);
-        ping(w, 0, 372 + 30 * v, 26, .4f);
-        ping(w, 0, 655 + 40 * v, 32, .3f);
-        for (int k = 0; k < 5; k++) puff(w, .012f + .02f * k * r.r(.8f, 1.2f), r.r(3000, 7000), .6f, 200, r.r(.5f, 1));
-        tinkle(w, .004f, .30f, 46, .34f);
-        tinkle(w, .28f, .9f, 70, .30f);
-        for (int k = 0; k < 7; k++) {  // big pieces fall flat
-          const float t = .33f + .5f * r.f();
-          puff(w, t, 3800, .5f, 90, .5f);
-          ping(w, t, r.r(900, 2100), 60, .22f);
+        pane(w,.75f,v);
+        // Long panes let go in sections. The last large slab lands flat.
+        for(int k=0;k<6;k++){
+          const float t=.19f+.62f*r.f();
+          burst(w,t,545+86*v,.55f,69,.80f);
+          particle(w,t,1880,.63f,5.6f);
+          shards(w,t,.088f,8,.35f);
         }
-        squash(w, 1.3f);
-        put(std::move(w), .9f);
+        shards(w,.62f,.70f,30,.14f);
+        squash(w,1.25f);
+        put(std::move(w),.82f);
       }
       break;
     case SX_LAMPPOP:
@@ -64654,10 +64703,10 @@ std::vector<Wave> Smith::below(int kind) {
         Wave w = len(1.0f);
         shock(w, 0, .0012f, -1.6f);
         thump(w, 0, 420, 170, 60, 40, .9f);
-        puff(w, 0, 2600, .5f, 130, 1.5f);
-        tinkle(w, .004f, .25f, 16, .30f);
+        particle(w,0,2490,2.1f,4.1f);
+        shards(w, .004f, .25f, 16, .30f);
         crackle(w, .02f, .5f, 90, .9f);
-        tinkle(w, .42f, .4f, 14, .16f);
+        shards(w, .42f, .4f, 14, .16f);
         put(std::move(w), .85f);
       }
       break;
@@ -64666,18 +64715,18 @@ std::vector<Wave> Smith::below(int kind) {
       for (int v = 0; v < 3; v++) {
         const bool sheet = kind == SX_METALHIT2;
         Wave w = len(sheet ? .5f : .9f), x = len(sheet ? .5f : .9f);
-        Mode m[22];
+
         chatter(x, 0, .0001f, 1, 5, .004f);
         if (sheet) {
-          strew(m, 18, 270 + 26 * v, 7400, 52, 46, .30f);
+
           float t = r.r(.012f, .018f), g = .54f;  // the door knocks in its frame, the lock in its hole
           for (int k = 0; k < 10; k++) chatter(x, t, .0002f, g * r.r(.3f, 1), 2, .004f), t += r.r(.010f, .034f), g *= .86f;
-          body(w, x, m, 18, .20f);
+          contacts(w,x,1210,.67f);
           puff(w, 0, 3600, .4f, 380, 1.9f, .00005f), puff(w, 0, 700, .5f, 130, 1.0f, .0002f), puff(w, .0005f, 180, .8f, 36, 3.4f, .001f);
         } else {
-          strew(m, 22, 830 + 80 * v, 11500, 34, 52, .20f);
+
           drag(x, .001f, .035f, 2600, 700, .0001f, .10f);  // the lead goes to pieces on it
-          body(w, x, m, 22, .22f);
+          contacts(w,x,2030,.78f);
           puff(w, 0, 4600, .4f, 380, 2.2f, .00005f), puff(w, 0, 1500, .5f, 200, 1.2f), puff(w, .0005f, 420, .5f, 110, 1.4f, .0004f), puff(w, .0005f, 140, .8f, 38, 5.6f, .001f);
         }
         squash(w, sheet ? 1.1f : 1.3f);
@@ -64690,12 +64739,12 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_METALHIT3:  // a handrail, a turnstile: hollow steel
       for (int v = 0; v < 3; v++) {
         Wave w = len(.8f), x = len(.8f);
-        Mode m[20];
+
         chatter(x, 0, .0001f, 1, 4, .003f);
-        strew(m, 20, 520 + 60 * v, 9000, 30, 58, .24f);
+
         float t = r.r(.016f, .024f), g = .42f;  // it shakes in its sockets
         for (int k = 0; k < 7; k++) chatter(x, t, .0002f, g * r.r(.3f, 1), 2, .004f), t += r.r(.012f, .040f), g *= .80f;
-        body(w, x, m, 20, .22f);
+        contacts(w,x,1570,.69f);
         puff(w, 0, 4200, .4f, 400, 2.0f, .00005f), puff(w, 0, 1100, .5f, 170, 1.3f, .0001f), puff(w, .0005f, 300, .7f, 70, 2.2f, .0006f), puff(w, .0005f, 150, .8f, 40, 3.6f, .001f);
         squash(w, 1.2f);
         roar(w, .002f, 6500, 2400, 14, 24, .15f, .8f);
@@ -65119,7 +65168,7 @@ void Smith::things(int kind) {
         for (float x : X) {
           const float t = BRAKE_T * (1 - sqrtf(std::max(0.f, 1 - (x + .4f * v) / full))), s = speed(t), q = (.22f + .60f * s) * r.r(.8f, 1.2f);
           thump(w, t, 150, 82, 80, 58, .9f * q), puff(w, t, 390, .7f, 75, 1.7f * q, .001f), puff(w, t, 1500, .7f, 170, 1.1f * q * s);
-          ping(w, t, r.r(395, 425), 38, .34f * q), ping(w, t, r.r(1080, 1170), 50, .26f * q), ping(w, t, r.r(2300, 2480), 80, .14f * q);
+          hardware(w,t,.56f*q,.77f,.94f);
           clack(w, t + r.r(.012f, .03f), .55f, .22f * q);
         }
         // the song. A wheel is a bell held by its shoe: each of its notes either dies at once or feeds itself from the friction until it can grow no more. Which one,
@@ -65193,7 +65242,7 @@ void Smith::things(int kind) {
         thump(w, 0, 180, 52, 28, 13, 1.3f);
         puff(w, 0, 700, .45f, 28, 1.9f);
         puff(w, 0, 2600, .5f, 70, 1.0f);
-        for (float f : {143.f, 287.f, 611.f, 1190.f}) ping(w, 0, f * r.r(.96f, 1.04f), 12 + f * .02f, .4f);
+        burst(w,0,235+v*20,.56f,17,1.26f);
         snap(w, .002f, 1.2f, .7f, 14, .10f);
         squash(w, 2.2f);
         squelch(w, .01f, .4f, 1.1f, 2200, 280);
@@ -65255,7 +65304,7 @@ void Smith::things(int kind) {
         for (float t : {0.f, .0f}) (void)t;
         thump(w, 0, 170, 74 + 5 * v, 55, 36, .85f);
         puff(w, 0, 700, .5f, 70, 1.5f), puff(w, 0, 2200, .6f, 130, .8f);
-        ping(w, 0, 412 + 13 * v, 26, .32f), ping(w, 0, 1130 + 40 * v, 34, .28f), ping(w, 0, 2370, 50, .18f);
+        hardware(w,0,.68f,.84f+.04f*v,1.f);
         squash(w, 1.6f);
         put(std::move(w), .85f);
       }
@@ -65281,8 +65330,8 @@ void Smith::things(int kind) {
       clack(w, 0, .9f, .7f), clack(w, .055f, 1.15f, .5f);
       rub(w, .06f, .10f, 900, 1700, .3f);
       thump(w, .17f, 160, 88, 50, 34, .9f), clack(w, .17f, .7f, .7f);
-      for (float a : {.19f, .27f}) bell(w, a, 2217.5f, 5.5f, .42f), bell(w, a, 3322, 7, .22f);
-      for (int k = 0; k < 9; k++) ping(w, .24f + .3f * r.f(), r.r(4200, 7400), 40, .10f);  // coins
+      hardware(w,.194f,.49f,1.38f,.76f);
+      looseParts(w,.245f,.29f,1.6f,4);
       put(std::move(w), .7f);
     } break;
     case SX_NOPE: {
@@ -65429,9 +65478,9 @@ void Smith::things(int kind) {
         thump(w, 0, 190 * p, 98, 90, 80, .62f);
         puff(w, 0, 1350 * p, .6f, 165, 1.0f);
         puff(w, 0, 3900 * p, .7f, 330, .4f);
-        ping(w, 0, 517 * p, 85, .16f);
+        particle(w,0,610*p,.31f,5.2f);
         puff(w, s, 900 * p, .6f, 130, .55f, .002f);
-        for (int k = 0; k < 7; k++) puff(w, s * .6f + .08f * r.f(), r.r(2600, 6200), 1.3f, 380, .26f * r.f());
+        grit(w,s*.6f,.08f,7,.28f,1600,4300);
         put(std::move(w), .75f);
       }
       break;
@@ -65441,7 +65490,7 @@ void Smith::things(int kind) {
         Wave w = len(.42f);
         const float p = P[v], g = .012f + .006f * ((v * 5) % 6);
         thump(w, 0, 170 * p, 76 * p, 60, 42, .85f), puff(w, 0, 620 * p, .5f, 60, 1.2f + .16f * ((v * 7) % 5)), puff(w, g, 1500 * p, .6f, 120, .7f), thump(w, g * 1.2f, 130 * p, 66 * p, 50, 40, .3f + .13f * (v % 4));
-        for (int k = 0; k < 9; k++) puff(w, .02f + .16f * r.f(), r.r(2200, 5600), 1.2f, 340, .25f * r.f());
+        grit(w,.02f,.16f,9,.31f,1770,5100);
         squash(w, 1.4f);
         put(std::move(w), .85f);
       }
@@ -65461,21 +65510,16 @@ void Smith::things(int kind) {
         put(std::move(w), .8f);
       }
       break;
-    // ---- what the glass says to his ear, dry and close, between two shots
-    case SX_HIT: {
-      Wave w = len(.055f);
-      puff(w, 0, 3300, 1.1f, 260, .7f, .0001f), ping(w, 0, 2950, 95, .8f), ping(w, 0, 4130, 130, .35f);
-      put(std::move(w), .8f);
-    } break;
-    case SX_KILL:  // the same with a second one under it
-    case SX_HEADSHOT: {  // or a coin on the counter: heads are what he is paid for
-      Wave w = len(kind == SX_KILL ? .11f : .26f);
-      puff(w, 0, 3300, 1.1f, 260, .7f, .0001f), ping(w, 0, 2950, 190, .8f), ping(w, 0, 4130, 240, .35f);
-      if (kind == SX_KILL)
-        puff(w, .046f, 1700, 1, 150, .8f, .0001f), ping(w, .046f, 1760, 95, .9f), ping(w, .046f, 2637, 130, .35f);
-      else
-        for (int k = 0; k < 2; k++) ping(w, .046f * (k + 1), k ? 3951.f : 2960.f, 34, .55f), ping(w, .046f * (k + 1), k ? 7902.f : 5920.f, 60, .12f), puff(w, .046f * (k + 1), 4200, 1, 400, .2f, .0001f);
-      put(std::move(w), .8f);
+    // Hit feedback uses one, two or three dry contacts. A distinct spacing
+    // remains legible even when the bright top is masked by automatic fire.
+    case SX_HIT:
+    case SX_KILL:
+    case SX_HEADSHOT: {
+      Wave w=len(kind==SX_HIT?.055f:kind==SX_KILL?.11f:.26f);
+      hardware(w,0,1.05f,1.13f,.92f);
+      if(kind!=SX_HIT)hardware(w,.046f,.92f,.67f,1.07f);
+      if(kind==SX_HEADSHOT)hardware(w,.092f,.84f,1.49f,.65f);
+      put(std::move(w),.65f);
     } break;
     case SX_RADIO:
       for (int v = 0; v < 3; v++) {  // dispatch is on the line: the key, her breath in the carrier, the key again
@@ -65651,7 +65695,7 @@ void Smith::street(int kind) {
         air(m, .004f, .42f, .34f, .9f);
         for (int k = 0; k < 4; k++) puff(m, .028f + .031f * k * r.r(.8f, 1.2f), 1500 - 210 * k, .5f, 60, .26f / (1 + .6f * k), .002f);  // the nearest walls
         clack(m, .043f + .003f * v, 1.1f, .10f), clack(m, .072f + .004f * v, .92f, .13f);
-        hop(m, .45f + .05f * v, 3500 + 260 * v, .045f, 3, true);
+        cartridge(m,.45f+.05f*v,2920+240*v,.065f,3,true);
         lay(w, 0, m);
         put(std::move(w), .96f);
       }
@@ -65681,11 +65725,11 @@ void Smith::street(int kind) {
         crumple(w, .01f, .5f, 22, .6f, .8f);
         squash(w, 2, .2f);
         Wave m = len(4.6f);
-        for (int k = 0; k < 4; k++) clatter(m, .7f + k * .4f + v * .1f, .22f, .8f + .3f * k, 6);
+        for (int k = 0; k < 4; k++) looseParts(m, .7f + k * .4f + v * .1f, .22f, .8f + .3f * k, 6);
         for (int k = 0; k < 46; k++) {
           const float t = .5f + 3 * powf(r.f(), 1.4f), a = .30f * (1 - t / 4.4f) * r.f();
-          puff(m, t, r.r(500, 3600), .9f, r.r(90, 240), a);
-          if (k % 3 == 0) tink(m, t, r.r(2600, 7000), a * .6f);
+          particle(m,t,r.r(560,2820),a*1.30f,r.r(2.45f,5.9f));
+          if(k%3==0)ceramicChip(m,t+.002f,r.r(2100,4500),a*.54f);
         }
         lay(w, 0, m, .7f);
         room(w, .16f);
@@ -65700,18 +65744,17 @@ void Smith::street(int kind) {
         shock(w, 0, .0016f + .0016f * z, 1.1f + .3f * z);
         thump(w, 0, 190, 62 - z * 6, 46 - 8 * z, 17 - z * 3, 1.0f + .2f * z);
         puff(w, 0, 430, .5f, 34 - z * 6, 1.4f, .0008f), puff(w, 0, 1700, .45f, 60 - z * 13, 1.5f);
-        for (int k = 0; k < 7 + 2 * z; k++) {  // the plate it hit is a drum nobody tuned
-          const float f = (120 + 74 * k * r.r(.8f, 1.25f)) * p;
-          ping(w, 0, f, 16 + 5 * k, .34f / (1 + .2f * k));
-        }
+        // Weight under the folded body and the first hard bite of the frame.
+        burst(w,0,174*p,.62f,19-z*2,1.7f,.0011f);
+        hardware(w,.003f,.85f,p,.95f);
         crumple(w, .003f, .11f + .22f * z, 12 + z * 14, .9f, p);
         rub(w, .02f, .10f + .20f * z, 1400 * p, 520, .5f + .2f * z, 1);  // steel folding over steel
         for (int k = 0; k < 5 + 7 * z; k++) snap(w, .01f + (.1f + .3f * z) * r.f(), .25f, r.r(1.2f, 2), 2, .01f);  // clips and lamps
         squash(w, 1.7f + .25f * z);
         if (z) {
           Wave m = len(.95f + z * .65f);
-          tinkle(m, .05f, .4f + z * .3f, 12 + z * 12, .16f);
-          clatter(m, .20f + .06f * (v % 2), .26f, 1.15f + v % 2 * .3f, 6 + z);
+          shards(m, .05f, .4f + z * .3f, 12 + z * 12, .16f);
+          looseParts(m, .20f + .06f * (v % 2), .26f, 1.15f + v % 2 * .3f, 6 + z);
           roar(m, .03f, 2600, 500, 6, 6 - z, .22f, .7f);
           lay(w, 0, m);
         }
@@ -65722,17 +65765,9 @@ void Smith::street(int kind) {
     case SX_GLASS:
       for (int v = 0; v < 4; v++) {
         Wave w = len(1.5f);
-        puff(w, 0, 4600 + v * 400, .4f, 75, 1.9f, .00005f), puff(w, .003f, 2300, .5f, 70, .9f);
-        ping(w, 0, 430 + 35 * v, 40, .3f), ping(w, 0, 1180 + 60 * v, 48, .25f);
-        for (int k = 0; k < 4; k++) puff(w, .008f + .018f * k * r.r(.7f, 1.3f), r.r(3200, 7600), .6f, 230, r.r(.4f, .9f));
-        squash(w, 1.4f);
-        for (int k = 0; k < 74; k++) {  // small bright pieces, each of which hops
-          float t = .01f + 1.15f * powf(r.f(), 1.6f), a = r.r(.04f, .26f) * expf(-t * 1.2f), gap = r.r(.025f, .08f);
-          const float f = r.r(2700, 8800), d = r.r(45, 110);
-          for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) ping(w, t, f, d, a), ping(w, t, f * 1.63f, 140, a * .5f);
-          if (k % 6 == 0) puff(w, t, 5200, .8f, 260, a);
-        }
-        put(std::move(w), .88f);
+        pane(w,1.f,v);
+        squash(w,1.19f);
+        put(std::move(w),.77f);
       }
       break;
     case SX_PUNCH:
@@ -65770,10 +65805,10 @@ void Smith::street(int kind) {
     case SX_STEP_METAL:
       for (int v = 0; v < 6; v++) {  // a plate over nothing
         Wave w = len(.50f);
-        static const float f[] = {118, 203, 341, 566, 948, 1510, 2390};
-        puff(w, 0, 1500, .6f, 190, .8f), puff(w, 0, 4300, .8f, 420, .3f);
-        for (int k = 0; k < 7; k++) ping(w, .0005f * k, f[k] * (1 + .035f * v) * r.r(.98f, 1.02f), 13 + k * 8, .34f / (1 + k * .22f));
-        for (int k = 0; k < 4; k++) puff(w, .022f + .017f * k, 1900, 1.2f, 260, .16f / (1 + k));  // it is not screwed down
+        puff(w,0,174+v*9,.66f,23,1.5f,.0006f);
+        puff(w,0,740,.62f,91,.76f);
+        hardware(w,.0006f,.63f,.78f,.98f);
+        looseParts(w,.02f,.16f,.69f,4);
         put(std::move(w), .65f);
       }
       break;
@@ -65815,10 +65850,10 @@ void Smith::street(int kind) {
           const float u = r.f(), t = .02f + 2.5f * u * u, a = (1 - u * .8f) * r.r(.25f, 1), p = r.r(.6f, 1.5f);
           puff(w, t, 480 * p, .7f, r.r(36, 85), a * 1.1f, .0008f);
           thump(w, t, 210 * p, 80 * p, 50, r.r(36, 60), a * .5f);
-          if (k & 1) puff(w, t, 2300 * p, .6f, r.r(110, 220), a * .5f, .0003f), tink(w, t + .004f, r.r(1500, 3300), a * .10f);
+          if(k&1)particle(w,t,1980*p,a*.62f,4.4f),ceramicChip(w,t+.004f,r.r(1500,3300),a*.20f);
         }
         squash(w, 1.5f);
-        for (int k = 0; k < 80; k++) puff(w, .5f + 3.0f * r.f() * r.f(), r.r(1400, 5200), .9f, r.r(180, 420), .13f * r.f(), .0003f);
+        grit(w,.5f,3.f,80,.18f,1290,4240);
         room(w, .13f);
         put(std::move(w), .96f);
       }
@@ -65826,13 +65861,11 @@ void Smith::street(int kind) {
     case SX_CLANK:
       for (int v = 0; v < 4; v++) {
         Wave w = len(.80f);
-        static const float f[] = {288, 612, 1043, 1720, 2690, 4080, 5900};
-        puff(w, 0, 3900, .5f, 380, 1.1f, .00005f), puff(w, 0, 900, .6f, 120, .8f), thump(w, 0, 190, 105, 60, 45, .5f);
-        for (float at : {0.f, .024f + .007f * v})
-          for (int k = 0; k < 7; k++) {
-            const float q = f[k] * (1 + v * .06f) * r.r(.985f, 1.015f), a = (at > 0 ? .5f : 1) * .36f / (1 + .2f * k);
-            ping(w, at, q, 9 + 4.5f * k, a), ping(w, at, q * 1.009f + 1.5f, 11 + 5 * k, a * .6f);
-          }
+        puff(w,0,900,.5f,110,.94f);
+        thump(w,0,190,105,60,45,.64f);
+        hardware(w,0,1.17f,1+v*.046f,.97f);
+        hardware(w,.024f+.007f*v,.66f,.92f+v*.05f,.84f);
+        looseParts(w,.056f,.22f,.81f,3);
         squash(w, 1.35f);
         put(std::move(w), .9f);
       }
@@ -68686,8 +68719,8 @@ struct Cellar {
       send[i] += (L + R) * .5f * mg * .03f;
     }
   }
-  // ---- his own head: after a blast he hears through wool, and a note that is not there
-  float mu = 0, ml[4] = {}, ring = 0;
+  // Keep the brief loss of clarity after a blast. Let the room return naturally.
+  float mu = 0, ml[4] = {};
   void head(const Cave &b, float *l, float *r, int n) {
     const float dt = n / SR;
     mu += (b.muffle - mu) * (1 - expf(-dt * (b.muffle > mu ? 60 : 3)));
@@ -68695,11 +68728,9 @@ struct Cellar {
     const float a = 1 - expf(-TAU * 16000 * powf(.035f, sqrtf(mu)) / SR), g = 1 - .35f * mu;
     for (int i = 0; i < n; i++) {
       ml[0] += (l[i] - ml[0]) * a, ml[1] += (ml[0] - ml[1]) * a, ml[2] += (r[i] - ml[2]) * a, ml[3] += (ml[2] - ml[3]) * a;
-      ring += 5230 / SR;
-      ring -= floorf(ring);
-      const float t = (osc(ring) + .4f * osc(ring * 1.19f)) * .026f * mu, k = std::min(1.f, mu * 5);
-      l[i] = lerpM(l[i], ml[1], k) * g + t;
-      r[i] = lerpM(r[i], ml[3], k) * g + t * .8f;
+      const float k = std::min(1.f, mu * 5);
+      l[i] = lerpM(l[i], ml[1], k) * g;
+      r[i] = lerpM(r[i], ml[3], k) * g;
     }
   }
 };
@@ -83574,20 +83605,15 @@ struct Ears {
       case SX_CRASH: {
         const int c = q.vol < .5f ? 0 : q.vol < .85f ? 2 : 4;
         go(sfx, vol * (c == 0 ? .75f : c == 2 ? 1.f : 1.25f), pn, lp, 0, c + r.i(2));
-        if (c >= 2) {
-          go(SX_DEBRIS, vol * .45f, pn, r.r(.9f, 1.1f) * slow, .12f, -1);
-          if (r.chance(c == 4 ? .9f : .45f)) go(SX_GLASS, vol * .5f, pn, r.r(.9f, 1.1f) * slow, .015f, -1);
-        }
+        if(c==4)go(SX_DEBRIS,vol*.18f,pn,r.r(.88f,1.03f)*slow,.17f,-1);
         return;
       }
       case SX_RICO:
         go(sfx, vol, pn, lp, 0, r.chance(.22f) ? 3 + r.i(2) : r.i(3));
-        return;  // most bullets only chip the wall, one in five sings
+        return;  // wall chips, with an occasional passing rush
       case SX_BOOM:
         go(sfx, vol, pn, lp, 0, -1);
-        go(SX_DEBRIS, vol * .5f, pn - .2f, .8f * slow, .55f, -1);
-        go(SX_DEBRIS, vol * .35f, pn + .25f, 1.05f * slow, 1.1f, -1);
-        go(SX_GLASS, vol * .4f, pn, .9f * slow, .05f, -1);
+        go(SX_DEBRIS,vol*.22f,pn,.84f*slow,.57f,-1);
         return;
       default:
         go(sfx, vol, pn, lp, 0, var);
@@ -84511,7 +84537,7 @@ void noiseMarcy(int line);  // one of the lines she has a voice for, over his ra
 const char *paText();       // what the loudspeaker is saying just now, for a subtitle, or nullptr
 // Who makes which sound. Call snd.play(SX_, vol, pan, pitch) for what he does himself, noiseAt(SX_, place, vol, pitch) or snd.at for what happens somewhere; distance,
 // walls, echo and variants are added here. Yours: shots, reloads, dry fire, bat and saw blows, hits on flesh, tile, metal and glass, heads and limbs that burst, things that
-// break, blasts (SX_ROCKETBANG also shakes tiles loose and leaves his ears ringing), buying. Made in 65_noise.inc by watching zed[], me, run, the train and space.knocks(),
+// break, blasts (SX_ROCKETBANG also shakes tiles loose and muffles his hearing), buying. Made in 65_noise.inc by watching zed[], me, run, the train and space.knocks(),
 // so do not call them: voices, steps and swings of the dead (from Zed::act, phase, swell, stage), his gasps, cases and pieces that hit the floor
 // (U_CASING with Arm in sub, U_GIB, U_SHARD, U_PROP), the rumble, wind, rails and brakes of the train, loudspeaker, stings at each phase, heart, music. The running saw: Scene::saw, see noiseSaw.
 void noiseSaw(float throttle, float load);  // guns: every tick while he holds the saw and it runs; load 0..1: how hard it cuts
@@ -97549,7 +97575,7 @@ struct Skater {
   }
   void step(const Input &in) {
     tick++;
-    float want = (in.down[K_RIGHT] ? 1.f : 0) - (in.down[K_LEFT] ? 1.f : 0);
+    float want = in.axis(K_RIGHT,K_LEFT);
     steer = damp(steer, want, 13, DT);
     landT += DT;
     bannerT += DT;
@@ -98983,7 +99009,7 @@ struct Player {
         mouseT = 0;  // aimAt: the point being aimed at; camEye, camHub: written by the camera, where it is and the place in the
                     // middle of its picture that is abreast of him; turn: aiming with the keys alone, left and right turn the camera
 
-  static float axis(const Input &in, Key a, Key b) { return (in.down[a] ? 1.f : 0) - (in.down[b] ? 1.f : 0); }
+  static float axis(const Input &in, Key a, Key b) { return in.axis(a,b); }
   vec3 base() const { return hero.p + vec3{0, visY, 0}; }
   Skel world(const Skel &l) const { return moved(l, {0, 0, 0}, 0, base() + slide, hero.yaw); }
   void blend(float d) {
@@ -101062,14 +101088,14 @@ struct Player {
     if (wire <= 0 && !hero.dead) {
       if (go_ > 0) {
         if (v < -1.5f)
-          k.brk = 1;
+          k.brk = fabsf(go_);
         else
-          k.thr = 1;
+          k.thr = go_;
       } else if (go_ < 0) {
         if (v > 1.2f)
-          k.brk = 1;
+          k.brk = fabsf(go_);
         else
-          k.thr = -1;
+          k.thr = go_;
       }
     } else
       k.hand = true;
@@ -115797,13 +115823,46 @@ struct Ink {
   // ---- small parts used everywhere ----
   char label[27] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   std::string mark(std::string k) const {
+    if(Gamepad::connected)return Gamepad::label(k);
     if (k.size() == 1 || k == "WASD")
       for (char &c : k)
         if (c >= 'A' && c <= 'Z') c = label[c - 'A'];
     return k;
   }  // label: what the letter keys of this keyboard have printed on them (90_main asks the system)
-  float keyW(const std::string &k, float s) const { return std::max(s * 1.72f, width(FN_CAPS, s, mark(k)) + s * .95f); }
+  float keyW(const std::string &k, float s) const {
+    if(Gamepad::connected){
+      auto l=Gamepad::label(k);
+      if(l.size()==1||l=="LS"||l=="RS"||l=="UP"||l=="DOWN"||l=="LEFT"||l=="RIGHT")return s*1.78f;
+    }
+    return std::max(s * 1.72f, width(FN_CAPS, s, mark(k)) + s * .95f);
+  }
+  float padKey(float x,float y,const std::string &k,float z){
+    const std::string l=Gamepad::label(k);
+    float w=keyW(k,z),mid=x+w*.5f,h=z*1.72f;
+    unsigned tint=l=="A"?0x8bef93:l=="B"?0xff756d:l=="X"?0x69caff:l=="Y"?0xffd665:0xb8f7ff;
+    bool face=l=="A"||l=="B"||l=="X"||l=="Y";
+    bool stick=l=="LS"||l=="RS",arrow=l=="UP"||l=="LEFT"||l=="DOWN"||l=="RIGHT";
+    if(face||stick||arrow){
+      disc(mid,y+z*.12f,h*.526f,C(0x020712,.92f));
+      disc(mid,y,h*.485f,C(face?tint:0x102638),z*.088f,C(face?0xfaffff:tint,.89f));
+      if(arrow){
+        vec2 axis=l=="UP"?vec2{0,-1}:l=="DOWN"?vec2{0,1}:l=="LEFT"?vec2{-1,0}:vec2{1,0};
+        vec2 perp={-axis.y,axis.x},p={mid,y};
+        line(p-axis*(z*.45f),p+axis*(z*.11f),z*.25f,C(tint));
+        poly({p+axis*(z*.52f),p-axis*(z*.06f)+perp*(z*.44f),p-axis*(z*.06f)-perp*(z*.44f)},C(tint));
+      }else text(FN_CAPS,face?z*1.14f:z*.88f,mid,y,C(face?0x051322:tint),l,0);
+    }else{
+      float r=l=="LT"||l=="RT"?h*.38f:h*.22f;
+      box(x,y-h*.38f,w,h*.93f,r,C(0x020510,.83f));
+      box(x,y-h*.47f,w,h*.94f,r,C(0x11283a),C(0x071626),z*.085f,C(tint));
+      text(FN_CAPS,z,mid,y,C(tint),l,0);
+    }
+    return w;
+  }
+
+
   float key(float x, float y, const std::string &k, float s = 13, unsigned face = PAPER) {
+    if(Gamepad::connected)return padKey(x,y,k,s);
     float w = keyW(k, s), h = s * 1.62f;
     box(x, y - h * .5f + s * .16f, w, h, s * .34f, C(0x6e6757));
     box(x, y - h * .5f, w, h, s * .34f, C(face), {0, 0, 0, -1}, s * .07f, C(0xffffff));
@@ -115815,7 +115874,7 @@ struct Ink {
   float keysW(const std::string &l, float s) const {
     float w = 0;
     std::string k;
-    for (char c : l + " ") {
+    for (char c : (Gamepad::connected?Gamepad::group(l):l) + " ") {
       if (c == ' ') {
         if (!k.empty()) w += keyW(k, s) + s * .22f;
         k.clear();
@@ -115827,7 +115886,7 @@ struct Ink {
   float keys(float x, float y, const std::string &l, float s = 13, unsigned face = PAPER) {
     float x0 = x;
     std::string k;
-    for (char c : l + " ") {
+    for (char c : (Gamepad::connected?Gamepad::group(l):l) + " ") {
       if (c == ' ') {
         if (!k.empty()) x += key(x, y, k, s, face) + s * .22f;
         k.clear();
@@ -115870,7 +115929,39 @@ struct KeySheet {
   std::vector<KeyRow> brief;
   std::vector<KeyGroup> all;
 };  // brief: the strip at the foot of the screen, most important first
+static const KeySheet &padSheet(int g){
+  static const KeyGroup shared={"CITY",{{"@UP","IFONE"},{"@VIEW","Map, tap"},{"@MENU","Pause"},{"@DOWN","Controls / retry"},{"@VIEW+X","Music"},{"@VIEW+B","Replay"}}};
+  static const KeyGroup tricks={"TRICKS",{{"@B","Kickflip / heel clicker"},{"@LB","Heelflip / nac-nac"},{"@RB","Shove-it / whip"},{"@VIEW+A","Tre / superman"},{"@VIEW+LB","Hardflip / can-can"},{"@VIEW+LT","Impossible / no-hander"},{"@VIEW+RT","Indy / cliffhanger"},{"@VIEW+RB","Method / lazyboy"}}};
+  static const KeyGroup drive={"DRIVE",{{"@RT","Throttle"},{"@LT","Brake / reverse"},{"@LS","Steer"},{"@RS","Look / click for camera"},{"@A","Handbrake"},{"@B","Look back"},{"@LS","Click for horn or siren"},{"@Y","Get out"}}};
+  static const KeyGroup two={"RIDE",{{"@RT @LT","Power / brake"},{"@LS","Steer / click for horn"},{"@RS","Look / click for camera"},{"@LEFT","Lean / wheelie"},{"@A","Jump / brake"},{"@X","Interact"},{"@Y","Get off"}}};
+  static const std::vector<KeyRow> bike={{"@RT","Gas"},{"@LT","Brake"},{"@LS","Steer"},{"@A","Jump"},{"@LEFT","Lean"},{"@Y","Get off"},{"@RS","Camera"}};
+  static const KeySheet pads[GU_N]={
+    {"ON FOOT",IC_WALK,
+      {{"@LS","Move"},{"@RS","Look"},{"@A","Jump"},{"@X","Use"},{"@Y","Ride"},{"@LEFT","Board"},{"@RT","Punch"},{"@LB @RB","Weapons"},{"@UP","IFONE"},{"@VIEW","Map"}},
+      {{"MOVE",{{"@LS","Move / click to sprint"},{"@RS",true?"Look / click for first person":"Look / click for camera"},{"@A","Jump, vault, climb"},{"@B","Crouch"},{"@X","Use, enter, talk"},{"@Y","Enter vehicle"},{"@LEFT","Skateboard"}}},
+       {"FIGHT",{{"@LT","Aim"},{"@RT","Fire / melee"},{"@LB @RB","Previous / next weapon"},{"@VIEW+LT","Lock on"},{"@VIEW+RT","Kick"},{"@VIEW+LS","Look back"}}},shared}},
+    {"SKATEBOARD",IC_BOARD,{{"@LS","Steer"},{"@RT","Push"},{"@LT","Brake"},{"@A","Ollie"},{"@B","Flip"},{"@LS","Click for manual"},{"@LEFT","Step off"}},
+      {{"BOARD",{{"@LS","Push / steer / balance"},{"@RT @LT","Push / slow"},{"@A","Hold, release to ollie"},{"@LS","Click and hold for manual"},{"@X","Grab bumper"},{"@LEFT","Dismount"},{"@VIEW+Y","Reset"}}},tricks,shared}},
+    {"BICYCLE",IC_BMX,bike,{two,tricks,shared}},
+    {"MOTORCYCLE",IC_MOTO,bike,{two,tricks,shared}},
+    {"CAR",IC_CAR,{{"@RT","Gas"},{"@LT","Brake"},{"@LS","Steer"},{"@A","Handbrake"},{"@Y","Get out"},{"@RB","Radio"},{"@LS","Horn"},{"@VIEW","Map"}},
+      {drive,{"VEHICLE",{{"@X","Work / trade"},{"@RB","Radio station"},{"@VIEW+Y","Right vehicle"},{"@VIEW+RS","Photo mode"},{"@UP","IFONE"},{"@VIEW","Map"}}},
+       {"IN FLIGHT",{{"@RT @LT","Throttle / brake"},{"@LS","Bank / climb / dive"},{"@RS","Look / click for view"},{"@X","Assisted landing"},{"@Y","Leave parked jet"}}}}},
+    {"IN THE WATER",IC_SWIM,{{"@LS","Swim"},{"@A","Climb out"},{"@VIEW","Map"}},{{"SWIM",{{"@LS","Swim / click for speed"},{"@RS","Look"},{"@A","Climb out at the bank"}}},shared}},
+    {"REPLAY",IC_TAPE,{{"@Y","New angles"},{"@B","Back"}},{{"REPLAY",{{"@Y","New camera angles"},{"@A @B","Back to the game"},{"@X","Music"}}}}},
+    {"BELOW THE STREETS",IC_SKULL,{{"@LS","Move"},{"@RT","Fire"},{"@Y","Reload"},{"@X","Use"}},
+      {{"MOVE",{{"@LS","Move / click to run"},{"@RS","Aim / click for light"},{"@B","Crouch / slide"},{"@A","Jump / climb"}}},
+       {"TOOLS",{{"@LT","Aim"},{"@RT","Fire / melee"},{"@Y","Reload"},{"@LB @RB","Previous / next tool"}}},
+       {"NIGHT SHIFT",{{"@X","Interact / stairs"},{"@DOWN","Open supply"},{"@A","Buy"},{"@Y","Refill"},{"@B","Close supply"},{"@MENU","Pause"}}}}},
+    {"THE HUSTLE",IC_CASH,{{"@LB @RB","Tabs"},{"@A","Select"},{"@B","Back"}},
+      {{"HUSTLE",{{"@MENU","Pause and open Hustle"},{"@LB @RB","Change tab"},{"@D-PAD","Select / amount"},{"@A","Confirm"},{"@B","Back"}}},
+       {"STREET",{{"@X","Trade or collect"},{"@VIEW","Open map"}}}}}
+  };
+  return pads[g];
+}
+
 static const KeySheet &keySheet(int g) {
+  if(Gamepad::connected)return padSheet(g);
 #ifdef __APPLE__
   static const char *const fullKey = "CMD-F";  // one cap: the menu goes by the letter and not by the place
 #else
@@ -116932,6 +117023,11 @@ struct Hud {
       before = k;
       w.clear();
     };
+    if(Gamepad::connected){
+      if(s.find("Hold Q to aim, press J")==0)return set(z,"[LT] Aim   [RT] Fire   [LB] [RB] Weapons",room);
+      if(s.find("Hold Q or the right mouse")==0)return set(z,"[LT] Aim   [RT] Fire. Most walls give way, and the low houses fall",room);
+      if(s.find("Show Mina a kickflip")==0)return set(z,"Show Mina a kickflip: [@A] to jump, then [@B]",room);
+    }
     for (size_t i = 0; i < s.size(); i++) {
       const char c = i == 3 && s[1] == ':' ? (char)toupper(s[3]) : s[i];
       if (c == ' ')
@@ -116961,7 +117057,7 @@ struct Hud {
   float strip(float cx, float y, float room, const std::vector<KeyRow> &row, float z = 12.5f) {
     const float gap = 15;
     auto wide = [&](const KeyRow &r) { return ink.keysW(r.k, z) + 6 + ink.width(FN_BODY, z * 1.2f, r.d) + gap; };
-    const KeyRow last{"TAB", "All keys"};
+    const KeyRow last{"TAB",Gamepad::connected?"Controls":"All keys"};
     float w = wide(last) - gap;
     std::vector<KeyRow> show;
     for (auto &r : row) {
@@ -118416,7 +118512,7 @@ struct Chart {
         fixed.push_back({r.p, law ? 0x3d7bffu : 0xf4f1e8u, law ? BI_PRECINCT : BI_HOSPITAL, false, r.name});
       }
     }
-    for(auto &d:venues)fixed.push_back({d.foot(),vTone[d.type],BI_VENUE,false,vName[d.type]});
+    for(auto &d:venues)fixed.push_back({d.foot(),clubList[&d-venues].accent,BI_VENUE,false,clubList[&d-venues].house});
     fixed.push_back({{-634,15,970},0x52e6ff,BI_STUNT,false,"QUAY 87   /   JETS"});
     fixed.push_back({transitPoint(), 0x37e1d0, BI_TRANSIT, false, transitLabel()});
     fixed.push_back({{24,0,278},0x62d884,BI_SKATE,false,"THE SKATE BLOCK"});
@@ -119017,7 +119113,7 @@ struct CityTravel {
     }
     for(int i=0;i<venueCount;i++){
       const auto &q=venues[i];int k=q.type;
-      add(INSIDE,vName[k],q.foot(),vTone[k],BI_VENUE,vType[k],i);
+      add(INSIDE,clubList[i].house,q.foot(),clubList[i].accent,BI_VENUE,clubList[i].name,i);
     }
     add(PLAY,"QUAY 87",{-634,15,970},0x52e6ff,BI_STUNT,"Flight deck");
     add(PLAY,"THE PIT",LAP_AT,0xfba32c,BI_JOB,"Time trial");
@@ -119196,8 +119292,8 @@ struct CityTravel {
     }
     const char* reason=retry>t?"No clear landing. Try again":localBlock();
     ink.box(28,h-78,w-24,42,5,reason?C(0x512436):C(0xffcc48));
-    ink.fit(FN_CAPS,16,16+w*.5f,h-57,reason?white:dark,reason?reason:"ENTER     /     TRAVEL",w-40,0);
-    ink.fit(FN_BODY,12,16+w*.5f,h-25,C(0xbed0dd),ink.mark("A")+" / D  Category      "+ink.mark("W")+" / S  Select      Esc  Back",w-30,0);
+    ink.fit(FN_CAPS,16,16+w*.5f,h-57,reason?white:dark,reason?reason:Gamepad::connected?"A     /     TRAVEL":"ENTER     /     TRAVEL",w-40,0);
+    ink.fit(FN_BODY,12,16+w*.5f,h-25,C(0xbed0dd),Gamepad::connected?"LB / RB  Category       D-PAD  Select       B  Back":ink.mark("A")+" / D  Category      "+ink.mark("W")+" / S  Select      Esc  Back",w-30,0);
     if(mouse.x>=0)ink.ring(mouse.x,mouse.y,6,2,white);
   }
 };
@@ -119239,6 +119335,7 @@ struct MouseSpeed {
 // ============================================================================
 
 struct SaveData {
+  VenueScores rooms;
   int lc[21]={},lcAct=1,lcMarkers=0;
   bool lcStarted=false,lcBroker=false,lcDone=false;
   bool lcOpened=false,lcFurnace=false;
@@ -119282,6 +119379,8 @@ struct SaveData {
   template <class V>
   void each(V &v) {
     v.set("jobs", jobs, DEF_N);
+    v.row("lc.venue_best",rooms.best,venueCount,0,999999);
+    v.row("lc.venue_wins",rooms.wins,venueCount,0,999999);
     v.num("lc.started",lcStarted,0,1);
     v.num("lc.opened",lcOpened,0,1);
     v.num("lc.furnace",lcFurnace,0,1);
@@ -120112,7 +120211,7 @@ static void transitHUD(bool play) {
     ink.plate(x-w*.5f,y-35,w,70,.93f,6);
     ink.fit(FN_CAPS,18,x,y-12,Ink::C(transitHome ? 0x65efda : Ink::CAB),transitLabel(),w-28,0);
     ink.fit(FN_BODY,16,x,y+13,Ink::C(Ink::PAPER),
-            lock ? lock : "[E] Board the line. Vehicles stay in this city.",w-24,0);
+            lock ? lock : Gamepad::connected?"[X] Board the line. Vehicles stay in this city.":"[E] Board the line. Vehicles stay in this city.",w-24,0);
   }
 }
 static Saves saves;
@@ -120505,6 +120604,7 @@ struct Front {
     if(id==8)return under::walkOffNote();
     if(id==11)return "Return to the contact to try again.";
     if(id!=12&&id!=5)return "";
+    if(saves.lost&&id==12&&Gamepad::connected)return "Save failed. Check free space and retry, or press B to stay.";
     if(saves.lost)return id==12?"Save failed. Check free space and retry, or press Esc to stay.":"Save failed. Quitting may lose unsaved progress.";
     if(saves.pendingOpening)return "Leave before the opening ends. Your save slot will stay unchanged.";
     if(LC::openedNight&&LC::mission==1)return "Next time, start at home with Furnace Rites active.";
@@ -120991,7 +121091,7 @@ struct Front {
         return fmt("%s - stock %d - $%d each. Buyer pins pay better than walk-ups.", DRUG_PROD_NAME[r], drugs.st.stock[r], drugs.sellPrice(r));
       }
       case HT_RAID:
-        return "Scout a rival stash, drive to the pin, press E, clear the guards and grab the stash.";
+        return (Gamepad::connected?"Scout a rival stash, drive to the pin, press X, clear the guards and grab the stash.":"Scout a rival stash, drive to the pin, press E, clear the guards and grab the stash.");
       case HT_MARKET:
         return std::string(DRUG_MARKET_ADDR) + "  -  " + drugs.marketWhen();
       case HT_GUIDE:
@@ -121236,7 +121336,7 @@ struct Front {
       ink.text(FN_CAPS, 11.5f, x + 28, y + 130, C(Ink::PAPER, .60f), "STASH RAID");
       if (!drugs.st.raidOn) {
         ink.text(FN_STEN, 28, x + 28, y + 170, C(Ink::PAPER), "NO STASH ON THE BOARD");
-        auto dl = ink.wrap(FN_BODY, 16, "Scout a rival corner, drive to the pin and press E. Clear the guards, then grab the stash. Cash, product and precursors are inside.", w - 80);
+        auto dl = ink.wrap(FN_BODY, 16, (Gamepad::connected?"Scout a rival corner, drive to the pin and press X. Clear the guards, then grab the stash. Cash, product and precursors are inside.":"Scout a rival corner, drive to the pin and press E. Clear the guards, then grab the stash. Cash, product and precursors are inside."), w - 80);
         for (size_t i = 0; i < dl.size(); i++) ink.fit(FN_BODY, 16, x + 28, y + 200 + i * 20, C(Ink::PAPER, .84f), dl[i], w - 80);
         ink.fit(FN_TAPE, 13, x + 28, y + 286, C(Ink::PAPER, .66f), fmt("NEXT AUTO-SCOUT  %d:%02d   -   NERVE COST %d", (int)drugs.st.raidT / 60, (int)drugs.st.raidT % 60, DRUG_RAID_NERVE), w - 80);
       } else {
@@ -121263,7 +121363,7 @@ struct Front {
       ink.fit(FN_TAPE, 13, x + 28, y + 228, C(Ink::PAPER, .72f), DRUG_MARKET_ADDR, w - 80);
       auto dl = ink.wrap(FN_BODY, 16,
                          op ? (here ? six?"Pollen costs $18 here. Standard supplies are 25% off and buyers pay 35% over street. Use SUPPLY and SELL.":"You are at the market. Components are 25% off and product sells for 35% over street right now. Use SUPPLY and SELL."
-                                    : "The market is open in Lowmarket. Follow the map pin to the Curve and press E to trade.")
+                                    : (Gamepad::connected?"The market is open in Lowmarket. Follow the map pin to the Curve and press X to trade.":"The market is open in Lowmarket. Follow the map pin to the Curve and press E to trade."))
                             : "Every third night, when the city stops watching, the Curve in Lowmarket opens for business: raw chemistry at a quarter off, and buyers who pay over the odds.",
                          w - 80);
       for (size_t i = 0; i < dl.size() && i < 4; i++) ink.fit(FN_BODY, 16, x + 28, y + 266 + i * 20, C(Ink::PAPER, .84f), dl[i], w - 80);
@@ -121289,7 +121389,7 @@ struct Front {
         float ly = y + 158;
         if(six)sect(lx,ly,"SUPPLY","Buy basic supplies from the burner. Gather two Pollen at Eden once a night, or buy Pollen for $18 at the Night Market.");
         else sect(lx, ly, "SUPPLY", "Buy ION $12, FLUX $6, TAR $14, LUX $10 and GEL $5 from the burner on the SUPPLY tab. Beeper delivery to your stash; at the Night Market in Lowmarket everything is 25% off.");
-        sect(lx, ly, "STASH RAIDS", "On the RAID tab, scout a rival corner. Drive to the red pin, press E, clear the guards and press E again to grab the stash: cash, product and free mats.");
+        sect(lx, ly, "STASH RAIDS", (Gamepad::connected?"On the RAID tab, scout a rival corner. Drive to the red pin, press X, clear the guards and press X again to grab the stash: cash, product and free mats.":"On the RAID tab, scout a rival corner. Drive to the red pin, press E, clear the guards and press E again to grab the stash: cash, product and free mats."));
         sect(lx, ly, "SELL", "Walk-ups and green buyer pins turn product into cash for more mats. Buyer pins pay more than walk-ups.");
         ink.text(FN_CAPS, 11.5f, rx, y + 132, C(Ink::CAB), "THE MENU");
         float ry = y + 160;
@@ -121309,12 +121409,12 @@ struct Front {
       } else {
         float ly = y + 158;
         sect(lx, ly, "LAB", "Pick a recipe, set the amount, COOK. Mats and nerve are spent up front. Only one batch runs at a time; it keeps cooking while you are out. Up to 10 units.");
-        sect(lx, ly, "SELL", "Walk-ups pay base plus rank. Green buyer pins pay better: drive to the pin and press E. Night Market buyers pay 35% over street.");
+        sect(lx, ly, "SELL", (Gamepad::connected?"Walk-ups pay base plus rank. Green buyer pins pay better: drive to the pin and press X. Night Market buyers pay 35% over street.":"Walk-ups pay base plus rank. Green buyer pins pay better: drive to the pin and press E. Night Market buyers pay 35% over street."));
         sect(lx, ly, "RANK", "XP comes from cooking, walk-ups, delivered pins and raids. Rank 1 opens HALO and VEIL; rank 2 opens PRISM, the Night Market and better rates.");
         float ry = y + 158;
-        sect(rx, ry, "STASH RAID", "Scout on RAID, drive to the red pin and press E. Clear the guards, then press E to grab the stash. Leave and the raid is blown. Nerve cost 8.");
-        sect(rx, ry, "NIGHT MARKET", "Every third night, 20:00-04:00, in Lowmarket at the Curve. Rank 2 needed. Follow the yellow pin; press E to open the board. SUPPLY and SELL use night rates. The MARKET tab has the clock and a wait button.");
-        sect(rx, ry, "PINS & KEYS", "Green cash = buyer, red = stash, yellow = Night Market. The footer shows your tab, choose and amount keys; ENTER acts, ESC backs out. In the street, E works the pins.");
+        sect(rx, ry, "STASH RAID", (Gamepad::connected?"Scout on RAID, drive to the red pin and press X. Clear the guards, then press X to grab the stash. Leave and the raid is blown. Nerve cost 8.":"Scout on RAID, drive to the red pin and press E. Clear the guards, then press E to grab the stash. Leave and the raid is blown. Nerve cost 8."));
+        sect(rx, ry, "NIGHT MARKET", (Gamepad::connected?"Every third night, 20:00-04:00, in Lowmarket at the Curve. Rank 2 needed. Follow the yellow pin; press X to open the board. SUPPLY and SELL use night rates. The MARKET tab has the clock and a wait button.":"Every third night, 20:00-04:00, in Lowmarket at the Curve. Rank 2 needed. Follow the yellow pin; press E to open the board. SUPPLY and SELL use night rates. The MARKET tab has the clock and a wait button."));
+        sect(rx, ry, "PINS & KEYS", (Gamepad::connected?"Green marks a buyer, red a stash and yellow the Night Market. LB and RB change tabs. Use the D-pad to select and adjust amounts. A confirms, B goes back and X works the pins.":"Green cash = buyer, red = stash, yellow = Night Market. The footer shows your tab, choose and amount keys; ENTER acts, ESC backs out. In the street, E works the pins."));
       }
     }
 
@@ -121475,7 +121575,9 @@ struct Front {
       column(74, 201, 1);
     }
     if (page == HOME) {
-      foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", asked ? "Cancel" : under::run.on() ? "Back to work" : "Back to the street"}});
+      if(Gamepad::connected&&title&&!asked)foot({{"@LS","Navigate"},{"@D-PAD","Choose"},{"@A","Select"}});
+      else if(Gamepad::connected)foot({{"@D-PAD","Choose"},{"@A","Select"},{"@B",asked?"Cancel":"Resume"}});
+      else foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", asked ? "Cancel" : under::run.on() ? "Back to work" : "Back to the street"}});
       if (W_ < 660) return;
       if (under::run.on())
         under::breakCard(W_ - 340, 200, 296);
@@ -121492,7 +121594,7 @@ struct Front {
     if (page == KEYS) keys(bx, by, bw, bh);
     if (page == OPTIONS) options(bx, by, bw);
 #ifdef _WIN32
-    if (page == OPTIONS && opt == O_MOUSE) {  // here the counts are the mouse's own, so it can be said in centimetres
+    if (page == OPTIONS && opt == O_MOUSE && !Gamepad::connected) {  // here the counts are the mouse's own, so it can be said in centimetres
       const float inch = 2.54f * 360 / (.022f * speed);
       ink.fit(FN_BODY, 16, bx + 28, by + bh + 20, C(Ink::PAPER, .9f),
               fmt("A full turn takes %.1f cm of desk at 800 DPI, %.1f cm at 1600 DPI.", inch / 800, inch / 1600), bw - 56, -1, Hud::ol(1.6f));
@@ -121511,9 +121613,9 @@ struct Front {
     ink.key(ex, by + 24, "ESC", 11.5f);
     spots.push_back({ex - 8, by + 6, 84, 36, 99});
     if (page == KEYS)
-      foot({{"A D", "Other vehicles"}, {"ESC", "Back"}});
+      foot({{Gamepad::connected?"@LB @RB":"A D", "Other vehicles"}, {"ESC", "Back"}});
     else if (page == OPTIONS)
-      foot(slides(opt) ? std::vector<KeyRow>{{"W S", "Choose"}, {"A D", "Change"}, {"MOUSE", "Drag, or turn the wheel"}, {"ESC", "Back"}}
+      foot(slides(opt)&&!Gamepad::connected ? std::vector<KeyRow>{{"W S", "Choose"}, {"A D", "Change"}, {"MOUSE", "Drag, or turn the wheel"}, {"ESC", "Back"}}
                        : std::vector<KeyRow>{{"W S", "Choose"}, {"A D", "Change"}, {"ESC", "Back"}});
     else if (page == GANG)
       foot({{"W S", "Choose"}, {"ENTER", "Join / leave"}, {"ESC", "Back"}});
@@ -121536,7 +121638,7 @@ struct Front {
       spots.push_back({q, y + 10, 50, 44, 100 + i});
       q += 52;
     }
-    ink.fit(FN_STEN, 25, q + 14, y + 33, C(Ink::PAPER), k.name, x + w - 122 - q);
+    ink.fit(FN_STEN, 25, q + 14, y + 33, C(Ink::PAPER), Gamepad::connected?std::string("XBOX   /   ")+k.name:k.name, x + w - 122 - q);
     ink.checkRow(x + 22, y + 62, w - 44, 3.6f, .85f);
     float z = 16.5f;
     while (z > 11 && Hud::list(tab, 0, 0, w - 50, h - 92, z, false) > h - 92) z -= .5f;
@@ -121556,7 +121658,7 @@ struct Front {
       bool on = i == opt;
       if (on) ink.box(x + 18, yy - OPT_H * .5f + .5f, w - 36, OPT_H - 1, 8, C(0x34313b));
       ink.icon(I[i], x + 46, yy, 23, C(on ? Ink::CAB : Ink::PAPER));
-      ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), N[i]);
+      ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), (Gamepad::connected&&i==O_MOUSE)?"Look speed":N[i]);
       ink.box(vx, yy - 14, vw, 28, 6, C(on ? Ink::CAB : 0x24222a));
       if (slides(i)) {
         const float at = trackW * share(i), k = drag == i ? 1.15f : 1;
@@ -121891,6 +121993,7 @@ SaveData Saves::take() const {
   const Missions &M = missions;
   const Tally &q = front.tally;
   d.jobs = M.done;
+  d.rooms=venueScores;
   d.lcStarted=LC::started;d.lcAct=std::min(3,1+LC::progress/7);
   d.lcDone=d.lcBroker=LC::broker;d.lcMarkers=LC::markers;
   d.lcOpened=LC::openedNight;
@@ -121983,6 +122086,7 @@ SaveData Saves::take() const {
   return d;
 }
 void Saves::apply(const SaveData &d) {
+  venueScores=d.rooms;
   LC::restore(d.stories(),d.lcStarted);
   Missions &M = missions;
   if (hero.mode == PM_ENTER) player.stopEnter();
@@ -123611,7 +123715,7 @@ static void lcPhone(){
   const auto &e=LC::ep[n];
   grad(0,0,720,840,0,0x1d1b32,night,1);
   txt("IFONE   /   DISPATCH",40,73,18,13,quiet);
-  txt("CLOSE   X",675,73,16,13,PAPER,1);
+  txt(Gamepad::connected?"BACK   B":"CLOSE   X",675,73,16,13,PAPER,1);
   if(tap(535,40,154,60)){LC::page=0;return;}
   for(int i=1;i<=2;i++){
     int x=i==1?38:365;bool on=i==LC::page;
@@ -123633,7 +123737,7 @@ static void lcPhone(){
     txt(LC::broker?"HOUSE ACCOUNT":"$"+commas(e.pay),676,203,19,12,gold,1);
     txt(LC::broker?"BROKER OF THE NIGHT":e.name,40,248,32,14,PAPER);
     txt(Str(e.giver)+"    /    "+e.where,41,287,18,11,quiet);
-    Str note=LC::broker?"You own the night. Call in any marker and the crew will answer.":LC::mission?LC::objective:
+    Str note=LC::broker?"You own the night. Call in any marker and the crew will answer.":LC::mission?(Gamepad::connected&&LC::objective.size()>2&&LC::objective[0]=='['&&LC::objective[2]==']'?"["+Gamepad::label(LC::objective.substr(1,1))+"]"+LC::objective.substr(3):LC::objective):
        LC::offerText(n);
     para(note,42,330,19,10.5,PAPER,618,25);
     if(!LC::broker){
@@ -133136,6 +133240,13 @@ enum Key {
 };  // F G H E Q X V T 1-6 RETURN, left mouse (or ctrl), right mouse
 struct Input {
   bool down[K_COUNT] = {}, hit[K_COUNT] = {}, rel[K_COUNT] = {};
+  float padX=0,padY=0,padPitch=0;
+  bool padTrick=false;
+  float axis(Key a,Key b) const {
+    if(a==K_UP&&b==K_DOWN&&padY!=0)return padY;
+    if(a==K_RIGHT&&b==K_LEFT&&padX!=0)return padX;
+    return float(down[a])-float(down[b]);
+  }
   bool any = false;
   float mx = 0, my = 0;
 };  // mx, my: mouse travel since the last picture. Under Windows in counts of the mouse, elsewhere in points of the pointer
@@ -184005,9 +184116,32 @@ struct Foley {
     static const float f[] = {212, 431, 742, 1185, 1710, 2480}, a[] = {.55f, .60f, .5f, .34f, .22f, .12f}, d[] = {42, 52, 70, 95, 130, 180};
     for (int i = 0; i < 6; i++) mode(w, at, f[i] * p, d[i], a[i] * amp);
   }  // seven plies of maple, struck
-  void ring(Wave &w, float at, float amp, float p, float sus) {
-    static const float f[] = {612, 1130, 1874, 2790, 4120, 5630}, a[] = {.35f, .42f, .34f, .26f, .16f, .09f}, d[] = {13, 15, 19, 26, 34, 46};
-    for (int i = 0; i < 6; i++) mode(w, at, f[i] * p, d[i] / sus, a[i] * amp);
+  // Fragment impacts are finite noise grains. Every contact excites fresh noise
+  // with independent, low-Q filters. No oscillators, tuned partials or shared
+  // filter memory. The final window bounds each grain, including the filter tail.
+  void particle(Wave &w, float at, float colour, float amp, float ms) {
+    if (at < 0 || amp == 0) return;
+    const size_t start=size_t(at*SR);
+    if(start>=w.size())return;
+    const size_t count=std::min(w.size()-start, size_t(std::clamp(ms,1.05f,5.95f)*(.001f*SR)));
+    if(count<4)return;
+    const float cutoff=std::clamp(colour,370.f,5650.f);
+    Svf texture,soft;
+    texture.set(cutoff,.54f);
+    soft.set(std::min(7400.f,2600.f+cutoff*1.07f),.58f);
+    const float gain=amp*std::min(5.8f,1.98f*sqrtf(3300.f/cutoff));
+    const float polarity=nz()<0?-1.f:1.f;
+    for(size_t i=0;i<count;i++){
+      const float k=1.f-float(i)/float(count-1);
+      const float envelope=std::min(1.f,.34f*i)*k*k*(.38f+.62f*k);
+      const float grit=nz()+(i==1?1.24f*polarity:0.f);
+      w[start+i]+=gain*envelope*soft.lp(texture.bp(grit));
+    }
+  }
+  void hardware(Wave &w,float at,float amp,float p,float size){
+    particle(w,at,820*p,amp,5.4f*size);
+    particle(w,at+.0008f,2520*p,amp*.68f,3.8f*size);
+    particle(w,at+r.r(.004f,.009f),1460*p,amp*.34f,3.4f*size);
   }
 
   // A person: glottal pulses with breath, pushed through four formants that glide between two or three vowels.
@@ -184120,8 +184254,8 @@ struct Foley {
         for (int v = 0; v < 3; v++) {
           Wave w = len(.62f);
           burst(w, 0, 4200, .6f, 420, .8f, .0002f);
-          ring(w, 0, 1, 1 + v * .06f, 1.1f);
-          ring(w, .023f + v * .006f, .55f, 1.09f - v * .04f, .8f);
+          hardware(w, 0, 1, 1 + v * .06f, 1.1f);
+          hardware(w, .023f + v * .006f, .55f, 1.09f - v * .04f, .8f);
           mode(w, 0, 118, 30, .5f);
           deck(w, 0, .3f, .95f);
           add(w, .9f);
@@ -184161,7 +184295,7 @@ struct Foley {
           for (int k = 0; k < 7; k++) {
             deck(w, a, .55f * powf(.76f, (float)k), r.r(.85f, 1.25f));
             burst(w, a, 2600, .8f, 260, .35f * powf(.74f, (float)k));
-            if (k == 1 || k == 3) ring(w, a, .16f, 1.2f, .6f);
+            if (k == 1 || k == 3) hardware(w, a, .16f, 1.2f, .6f);
             a += g;
             g *= r.r(.72f, .9f);
           }
@@ -184857,34 +184991,53 @@ struct Noises : Foley {
   static void drive(Wave &w, float g) {
     for (float &v : w) v = tanhf(v * g);
   }
-  // Sheet metal giving way: n blows within T seconds, each one ringing a few modes of a plate.
+  // A collision's weight comes from the initial pressure and folded panel.
+  // Creases and fasteners shear a few milliseconds apart. Keep the low body.
   void crumple(Wave &w, float at, float T, int n, float amp, float p) {
-    for (int i = 0; i < n; i++) {
-      float u = r.f(), t = at + T * u * u, a = amp * r.r(.4f, 1) * (1 - .6f * u);
-      for (int k = 0; k < 4; k++) mode(w, t, r.r(170, 1900) * p, r.r(24, 70), a * .30f);
-      burst(w, t, r.r(700, 3600) * p, .7f, r.r(60, 180), a * .75f, .0003f);
+    for(int i=0;i<n;++i){
+      const float u=r.f(), t=at+T*u*u, a=amp*r.r(.44f,1.f)*(1-.66f*u);
+      burst(w,t,r.r(220,670)*p,.61f,r.r(52,104),a*1.06f,.00055f);
+      particle(w,t,r.r(1050,3150)*p,a*1.10f,r.r(3.1f,5.8f));
+      particle(w,t+r.r(.002f,.011f),r.r(840,2100)*p,a*.63f,r.r(2.4f,5.5f));
     }
   }
-  // Glass on asphalt: a shower of small bright pieces, some of which bounce.
-  void tinkle(Wave &w, float at, float T, int n, float amp) {
-    for (int i = 0; i < n; i++) {
-      float t = at + T * powf(r.f(), 1.5f), f = r.r(2600, 8200), a = amp * r.r(.15f, 1) * expf(-(t - at) / T * 1.4f), gap = r.r(.03f, .09f);
-      for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) {
-        mode(w, t, f, r.r(35, 90), a);
-        mode(w, t, f * 1.63f, 120, a * .5f);
+  // Fragment size affects spectral colour and bounce time. The same piece
+  // gets quieter and darker as it loses energy. Many pieces stop on first contact.
+  void shards(Wave &w,float at,float T,int n,float amp){
+    for(int i=0;i<n;++i){
+      const float u=r.f(), arrival=u*u;
+      float time=at+T*arrival, colour=r.r(2100,5500);
+      float a=amp*r.r(.28f,1.f)*(1-.80f*arrival);
+      float gap=r.r(.017f,.073f);
+      int bounces=r.chance(.36f)?1:r.chance(.68f)?2:3;
+      for(int k=0;k<bounces;++k){
+        particle(w,time,colour,a,r.r(1.35f,3.9f));
+        time+=gap;gap*=.58f;colour*=.88f;a*=.41f;
       }
     }
   }
-  void clatter(Wave &w, float at, float amp, float p, int n = 6) {
-    float gap = r.r(.10f, .17f), a = amp;
-    for (int k = 0; k < n; k++) {
-      ring(w, at, a * .55f, p * r.r(.94f, 1.07f), .35f);
-      burst(w, at, 2300 * p, .8f, 220, a * .6f);
-      mode(w, at, 160 * p, 60, a * .4f);
-      at += gap;
-      gap *= r.r(.66f, .85f);
-      a *= .68f;
+  void looseParts(Wave &w,float at,float amp,float p,int n=6){
+    float gap=r.r(.066f,.143f);
+    for(int k=0;k<n;++k){
+      const float shade=p*r.r(.80f,1.12f);
+      particle(w,at,780*shade,amp*1.05f,r.r(4.5f,5.95f));
+      particle(w,at+.00045f,2140*shade,amp*.75f,r.r(2.2f,4.35f));
+      if(k<3)particle(w,at+r.r(.004f,.013f),1270*shade,amp*.35f,3.6f);
+      at+=gap;gap*=r.r(.61f,.84f);amp*=r.r(.59f,.76f);
     }
+  }
+  void pane(Wave &w,float scale,int variant){
+    // Compression against the frame, a spreading crack, then fragments on the floor.
+    burst(w,0,(360+31*variant)*scale,.57f,46,1.42f,.0006f);
+    particle(w,0,3500+260*variant,2.4f,3.1f);
+    particle(w,.0007f,1490*scale,2.0f,5.4f);
+    for(int k=0;k<23;++k){
+      const float u=r.f();
+      particle(w,.001f+.062f*u*u,r.r(1600,5150),r.r(.60f,1.4f)*(1-u*.68f),r.r(1.5f,5.6f));
+    }
+    shards(w,.017f,.13f,25,.68f);
+    shards(w,.11f,.65f+variant*.05f,48,.35f);
+    looseParts(w,.12f+variant*.014f,.31f,1.16f,5);
   }
   // Noise through a low-pass that closes: smoke, rubble and air after a bang.
   void roar(Wave &w, float at, float f0, float f1, float close, float decay, float amp, float rough = 0) {
@@ -184943,16 +185096,15 @@ struct Noises : Foley {
           int z = v / 2;
           float a = z * .5f;
           Wave w = len(.8f + z * .55f);
-          mode(w, 0, 58 - z * 5, 13 - z * 2, 1);
-          mode(w, 0, 91, 19, .7f);
+          burst(w,0,95-z*8,.6f,12-z*2,2.8f);
           burst(w, 0, 210, .6f, 24 - z * 4, .9f, .001f);
           burst(w, 0, 1500, .5f, 60 - z * 14, .8f, .0004f);
           crumple(w, .004f, .10f + .20f * z, 9 + z * 12, .8f, 1.05f - z * .08f + v % 2 * .07f);
           roar(w, .01f, 4200, 500, 9, 11 - z * 2.6f, .35f + a * .3f, .6f);
           drive(w, 1.5f + a);
           if (z) {
-            tinkle(w, .06f, .35f + z * .2f, 14 + z * 14, .10f);
-            clatter(w, .22f + .05f * (v % 2), .16f, 1.2f + v % 2 * .3f, 5 + z);
+            shards(w, .06f, .35f + z * .2f, 14 + z * 14, .10f);
+            looseParts(w, .22f + .05f * (v % 2), .16f, 1.2f + v % 2 * .3f, 5 + z);
           }
           room(w, .13f + .05f * z);
           add(w, .95f);
@@ -184973,11 +185125,7 @@ struct Noises : Foley {
       case SX_GLASS:
         for (int v = 0; v < 3; v++) {
           Wave w = len(1.35f);
-          burst(w, 0, 3600 + v * 500, .5f, 48, 1.3f, .0002f);
-          burst(w, .006f, 7200, .8f, 30, .8f);
-          mode(w, 0, 190, 40, .35f);
-          tinkle(w, .002f, .20f, 40, .30f);
-          tinkle(w, .12f, .95f, 60, .20f);
+          pane(w,1.05f,v);
           room(w, .08f);
           add(w, .85f);
         }
@@ -184985,14 +185133,14 @@ struct Noises : Foley {
       case SX_DEBRIS:
         for (int v = 0; v < 4; v++) {
           Wave w = len(1.5f);
-          clatter(w, .02f, .5f, .8f + v * .22f, 7);
-          clatter(w, .16f + v * .05f, .3f, 1.7f - v * .15f, 8);
+          looseParts(w, .02f, .5f, .8f + v * .22f, 7);
+          looseParts(w, .16f + v * .05f, .3f, 1.7f - v * .15f, 8);
           if (v & 1)
-            tinkle(w, .05f, .9f, 26, .22f);
+            shards(w, .05f, .9f, 26, .22f);
           else {
             float t = .3f, g = .12f;
             for (int k = 0; k < 9; k++) {
-              burst(w, t, 900, .8f, 120, .3f * powf(.8f, (float)k));
+              particle(w,t,900,.38f*powf(.8f,float(k)),5.3f);
               t += g;
               g *= .84f;
             }
@@ -185014,8 +185162,8 @@ struct Noises : Foley {
           roar(w, .16f, 1500, 90, 1.8f, 1.1f, 1.2f, .8f);
           crumple(w, .01f, .5f, 26, .7f, .8f);
           drive(w, 1.9f);
-          for (int k = 0; k < 4; k++) clatter(w, .7f + k * .38f + v * .1f, .13f, .8f + .3f * k, 6);
-          tinkle(w, .5f, 2.2f, 70, .07f);
+          for (int k = 0; k < 4; k++) looseParts(w, .7f + k * .38f + v * .1f, .13f, .8f + .3f * k, 6);
+          shards(w, .5f, 2.2f, 70, .07f);
           room(w, .22f);
           add(w, 1);
         }
@@ -185028,10 +185176,9 @@ struct Noises : Foley {
           sweep(w, 0, .09f, 230, 84, .5f, .75f);
           roar(w, .002f, 5200, 420, 16, 9, 1.0f);
           drive(w, 2.2f);
-          mode(w, .055f, 2350, 120, .06f);
-          burst(w, .056f, 4200, .9f, 260, .12f);
-          mode(w, .46f + v * .06f, 5100, 40, .022f);
-          mode(w, .55f + v * .05f, 5100, 48, .013f);
+          hardware(w,.055f,.16f,1.12f,.8f);
+          particle(w,.46f+v*.06f,3460,.062f,2.6f);
+          particle(w,.55f+v*.05f,2450,.036f,3.5f);
           add(w, .95f);
         }
         break;  // last: the empty case on the pavement
@@ -185043,7 +185190,7 @@ struct Noises : Foley {
           sweep(w, 0, .06f, 230, 88, .5f, 1.0f);
           roar(w, .002f, 4400, 600, 24, 17, .7f);
           drive(w, 2);
-          mode(w, .034f, 1900, 150, .08f);
+          particle(w,.034f,1900,.15f,3.2f);
           add(w, .9f);
         }
         break;
@@ -185132,15 +185279,14 @@ struct Noises : Foley {
         break;
       case SX_CASH: {
         Wave w = len(1.2f);
-        burst(w, 0, 1500, .7f, 120, .6f);
-        mode(w, 0, 150, 40, .5f);
-        clatter(w, .05f, .10f, 1.5f, 4);
-        for (float a : {.13f, .21f}) {
-          bell(w, a, 2093, 7, .5f);
-          bell(w, a, 2637, 7, .35f);
-        }
-        room(w, .10f);
-        add(w, .7f);
+        hardware(w,0,.7f,1.f,1.f);
+        looseParts(w,.05f,.24f,1.45f,3);
+        // Receipt roller and a spring latch.
+        whoosh(w,.046f,.13f,660,1740,.52f);
+        particle(w,.174f,2450,.82f,3.7f);
+        burst(w,.19f,325,.66f,68,.93f);
+        hardware(w,.199f,.48f,.78f,.9f);
+        add(w,.63f);
       } break;
       case SX_STAR: {
         Wave w = len(1.3f);
@@ -185167,23 +185313,17 @@ struct Noises : Foley {
         for (int v = 0; v < 5; v++) {
           Wave w = len(.62f);
           burst(w, 0, 5200, .8f, 300, .8f, .0002f);
-          mode(w, 0, 1700 + v * 330, 90, .4f);
+          particle(w,0,1520+v*310,.7f,3.6f);
           if (v < 3) {
             burst(w, .001f, 1300 + v * 350, .6f, 75, 1.2f, .0003f);
             mode(w, 0, 210 + v * 40, 60, .5f);
-            for (int k = 0; k < 8; k++) burst(w, .03f + r.r(0, .3f), r.r(1800, 4500), .9f, 220, r.r(.04f, .16f));
+            for(int k=0;k<8;++k)particle(w,.03f+r.r(0,.3f),r.r(1450,3800),r.r(.04f,.16f),r.r(1.4f,4.2f));
             add(w, .6f);
             continue;
           }
-          float f = 2300 + v * 420, ph = 0, d = .36f + v * .04f;
-          Svf s;
-          for (size_t i = 0; i < (size_t)(d * SR); i++) {
-            float u = i / (d * SR), q = f * (1.25f - .72f * smooth(0, 1, u)) * (1 + .012f * osc(u * 9));
-            ph += q / SR;
-            if (i % 32 == 0) s.set(q, 9);
-            w[i] += (osc(ph) * .35f + osc(ph * 1.51f) * .10f + s.bp(nz()) * .9f) * smooth(0, .05f, u) * powf(1 - u, 1.4f) * .7f;
-          }
-          add(w, .6f);
+          whoosh(w,.004f,.15f+v*.018f,1130,2450,.34f);
+          shards(w,.03f,.25f,8,.17f);
+          add(w,.56f);
         }
         break;
       case SX_RELOAD: {
@@ -185302,8 +185442,8 @@ struct Noises : Foley {
         for (int v = 0; v < 5; v++) {
           Wave w = len(.34f);
           burst(w, 0, 1600, .7f, 200, .6f);
-          static const float f[] = {212, 347, 590, 1013, 1630};
-          for (int k = 0; k < 5; k++) mode(w, 0, f[k] * (1 + v * .03f), 16 + k * 9, .34f / (1 + k * .3f));
+          burst(w,0,240+18*v,.65f,23,1.3f);
+          hardware(w,.002f,.45f,.92f+.03f*v,1.f);
           add(w, .65f);
         }
         break;
@@ -185432,7 +185572,7 @@ struct Noises : Foley {
           while (t < 2.35f) {
             mode(w, t, 126 + v * 12, 60, .8f);
             burst(w, t, 1250, .8f, 110, 1);
-            ring(w, t, .16f, .9f + .1f * v, .25f);
+            hardware(w, t, .16f, .9f + .1f * v, .25f);
             burst(w, t + .012f, 3300, .8f, 180, .3f);
             t += (1 / 17.f) * r.r(.95f, 1.05f);
           }
@@ -185574,11 +185714,11 @@ struct Noises : Foley {
           for (int k = 0; k < 46; k++) {
             const float u = r.f(), t = .03f + 2.3f * u * u, a = (1 - u * .8f) * r.r(.25f, 1), p = r.r(.6f, 1.5f);
             burst(w, t, 520 * p, .8f, r.r(40, 90), a * .85f, .0008f);
-            mode(w, t, r.r(120, 330) * p, r.r(40, 80), a * .34f);
-            if (k & 1) burst(w, t, 2300 * p, .7f, r.r(110, 220), a * .34f, .0004f);
+            particle(w,t,670*p,a*.86f,5.6f);
+            if(k&1)particle(w,t,1870*p,a*.48f,3.9f);
           }
-          clatter(w, .5f, .12f, 1.2f, 7);
-          for (int k = 0; k < 60; k++) burst(w, .6f + 2.4f * r.f(), r.r(1400, 4600), .9f, r.r(180, 420), .10f * r.f(), .0003f);
+          looseParts(w, .5f, .12f, 1.2f, 7);
+          for(int k=0;k<60;k++)particle(w,.6f+2.4f*r.f(),r.r(1100,3800),.12f*r.f(),r.r(2.1f,5.6f));
           drive(w, 1.3f);
           room(w, .14f);
           add(w, .95f);
@@ -185628,7 +185768,7 @@ struct Noises : Foley {
           Wave w = len(.42f);
           burst(w, 0, 2500 + v * 330, .6f, 130, 1.2f, .0002f);
           burst(w, .001f, 760 + v * 60, .8f, 80, .8f, .0004f);
-          for (int k = 0; k < 7; k++) burst(w, .05f + .28f * r.f(), r.r(1700, 5200), 1.1f, 260, r.r(.05f, .22f), .0003f);
+          for(int k=0;k<7;k++)particle(w,.05f+.28f*r.f(),r.r(1540,4200),r.r(.07f,.31f),r.r(1.6f,4.75f));
           add(w, .7f);
         }
         break;
@@ -185637,8 +185777,8 @@ struct Noises : Foley {
           Wave w = len(1.1f);
           for (int k = 0; k < 16; k++) {
             const float t = .5f * powf(r.f(), 2);
-            burst(w, t, r.r(900, 3000), 1.6f, r.r(80, 170), r.r(.3f, 1), .0003f);
-            mode(w, t, r.r(210, 620), r.r(40, 90), r.r(.1f, .4f));
+            particle(w,t,r.r(720,2310),r.r(.36f,1.f),r.r(3.4f,5.9f));
+            burst(w,t,r.r(260,620),.63f,r.r(76,144),r.r(.1f,.6f));
           }
           burst(w, 0, 1300, .6f, 45, 1.2f, .0003f);
           drive(w, 1.3f);
@@ -185691,14 +185831,13 @@ struct Noises : Foley {
         float at = .02f;
         for (int k = 0; k < 22; k++) {
           float a = .5f + .3f * r.f();
-          burst(w, at, 1500 + 60 * k + r.r(-200, 200), .8f, 120, a * .7f);
-          mode(w, at, 310 + r.r(-30, 60), 60, a * .4f);
-          mode(w, at, 870 + r.r(-90, 90), 75, a * .22f);
+          hardware(w,at,a,.79f+.014f*k,.88f);
+          burst(w,at,325+r.r(-44,55),.64f,80,a*.76f);
           at += .031f + .004f * r.f();
         }
         mode(w, at, 78, 20, 1.2f);
         burst(w, at, 700, .6f, 42, 1.1f, .001f);
-        clatter(w, at + .02f, .22f, .8f, 3);
+        looseParts(w, at + .02f, .22f, .8f, 3);
         Svf s;
         s.set(240, 1.2f);
         float ph = 0;
@@ -185926,11 +186065,9 @@ struct Smith : Noises {
     for (int k = 0; k < 4; k++) puff(w, at, f[k], .5f, 4.6f / (T * d[k]), amp * a[k] * (k > 1 ? bright : 1), .003f);
   }
   // Something metal and stiff knocks against something like it.
-  void clack(Wave &w, float at, float p, float amp, float ring_ = 1) {
-    static const float f[] = {740, 1610, 2480, 3650, 5200, 7100}, a[] = {.30f, .42f, .5f, .42f, .3f, .18f}, d[] = {75, 95, 120, 150, 190, 240};
-    puff(w, at, 3000 * p, .7f, 420, amp * .8f, .00005f);
-    puff(w, at, 900 * p, .8f, 190, amp * .6f, .0001f);
-    for (int k = 0; k < 6; k++) ping(w, at, f[k] * p * r.r(.97f, 1.03f), d[k] / ring_, a[k] * amp * r.r(.7f, 1.2f) * .6f);
+  void clack(Wave &w,float at,float p,float amp,float ring_=1){
+    hardware(w,at,amp,p,ring_);
+    particle(w,at+.0002f,3880*p,amp*.38f,2.1f);
   }
   // Two parts sliding on each other.
   void rub(Wave &w, float at, float d, float f0, float f1, float amp, float rough = .5f) {
@@ -185984,16 +186121,13 @@ struct Smith : Noises {
   void snap(Wave &w, float at, float amp, float p = 1, int n = 5, float T = .03f) {  // bone: a few dry cracks, very close together
     for (int k = 0; k < n; k++) {
       const float t = at + (k ? T * r.f() : 0), a = amp * (k ? r.r(.3f, .9f) : 1), f = r.r(800, 1500) * p;
-      puff(w, t, f * 1.9f, 1.1f, 260, a, .00005f);
-      ping(w, t, f, 130, a * .7f);
-      ping(w, t, f * 2.31f, 210, a * .5f);
-      ping(w, t, f * .43f, 90, a * .5f);
+      particle(w,t,f*1.7f,a,r.r(1.5f,3.4f));
+      particle(w,t+.00045f,f*.69f,a*.88f,r.r(3.4f,5.9f));
     }
   }
-  void tink(Wave &w, float t, float f, float amp) {  // a crumb of fired clay or glaze
-    ping(w, t, f, 120, amp);
-    ping(w, t, f * 1.72f, 190, amp * .6f);
-    puff(w, t, f * .9f, 1, 500, amp * .5f, .00005f);
+  void ceramicChip(Wave &w,float t,float f,float amp){
+    particle(w,t,f*.82f,amp*1.25f,r.r(1.45f,3.6f));
+    if(r.chance(.32f))particle(w,t+.002f,f*.39f,amp*.45f,4.5f);
   }
   void crackle(Wave &w, float at, float T, float rate, float amp, float hum = 120) {  // electricity: snaps that crowd where the mains wave is high
     const size_t i0 = (size_t)(at * SR), n = (size_t)(T * SR);
@@ -186329,34 +186463,23 @@ struct Smith : Noises {
     put(std::move(w), peak);
   }
 
-  // Brass on tile, or a plastic hull: it hops, and at the end it rolls.
-  void hop(Wave &w, float at, float f, float amp, int n, bool brass) {
-    float gap = r.r(.12f, .19f), a = amp;
-    for (int k = 0; k < n; k++) {
-      const float p = f * r.r(.97f, 1.03f);
-      if (brass) {
-        ping(w, at, p, 34, a * .7f);
-        ping(w, at, p * 1.53f, 46, a * .55f * r.r(.4f, 1));
-        ping(w, at, p * 2.36f, 80, a * .4f * r.r(.3f, 1));
-        ping(w, at, p * .37f, 120, a * .35f);
-        puff(w, at, 6800, .9f, 600, a * .5f, .00005f);
-      } else {
-        ping(w, at, p, 120, a * .8f);
-        ping(w, at, p * 1.9f, 160, a * .5f);
-        ping(w, at, 5300, 90, a * .16f);
-        puff(w, at, p * 1.4f, .9f, 300, a * .8f, .0001f);
-      }
-      at += gap;
-      gap *= r.r(.52f, .74f);
-      a *= r.r(.48f, .74f);
-      if (gap < .012f) break;
+  // The brass rim and the lighter plastic end reach the ground separately.
+  void cartridge(Wave &w,float at,float f,float amp,int hops,bool brass) {
+    float gap=brass?r.r(.091f,.147f):r.r(.083f,.129f);
+    for(int k=0;k<hops&&at<w.size()/SR;++k){
+      const float a=amp*r.r(.74f,1.f);
+      particle(w,at,f*r.r(.80f,1.09f),a,brass?2.45f:4.15f);
+      particle(w,at+.0003f,brass?1190:690,a*.92f,5.3f);
+      if(!brass||r.chance(.47f))
+        particle(w,at+std::min(.65f*gap,r.r(.005f,.023f)),brass?2070:970,a*.55f,brass?2.7f:4.9f);
+      at+=gap; gap*=r.r(.54f,.72f); amp*=r.r(.54f,.71f); f*=.95f;
+    }
+    for(int k=0;k<9&&at<w.size()/SR;++k){
+      particle(w,at,r.r(1240,2600),amp*.46f,r.r(1.2f,2.4f));
+      at+=r.r(.006f,.020f);amp*=.78f;
     }
   }
-  // Things that touch, and what they are made of. A clean ping is a bell; a real part is touched many times, by something that is not flat, and all of it rings the same body.
-  // So the touches are written into a track of their own (tap, drag), and that track then goes through the modes of the thing (body), once for all of them.
-  struct Mode {
-    float f, decay, amp;
-  };
+  // Sparse contact tracks let a slide catch on a rough surface.
   void tap(Wave &x, float at, float T, float amp) {  // a push of T seconds: the harder the two are, the shorter, and the brighter what it wakes
     const int n = std::max(2, (int)(T * SR));
     const size_t i0 = (size_t)(at * SR);
@@ -186378,86 +186501,30 @@ struct Smith : Noises {
       t -= logf(1 - .999f * r.f()) / lerpM(rate0, rate1, u);
     }
   }
-  void strew(Mode *m, int n, float lo, float hi, float d0, float d1, float tilt) {  // n modes over a band, none of them a relative of another. Wood: the high ones go first. Steel: they all go together
-    for (int k = 0; k < n; k++) {
-      const float u = (k + r.f()) / n;
-      m[k] = {lo * powf(hi / lo, u), d0 * powf(d1 / d0, u) * r.r(.75f, 1.35f), powf(hi / lo, u * tilt) * r.r(.35f, 1) * (r.chance(.5f) ? 1 : -1)};
-    }
-  }
-  // The modes answer to how fast the push changes, as air does: a slow push makes no sound of its own.
-  void body(Wave &w, const Wave &x, const Mode *m, int n, float amp, float from = 0, float to = 9, float p = 1) {
-    const size_t i0 = (size_t)(from * SR) + 1, end = std::min(std::min(w.size(), x.size()), (size_t)(to * SR));
-    size_t still = end;
-    while (still > i0 && x[still - 1] == 0) still--;
-    for (int k = 0; k < n; k += 4) {  // four at a time, for they do not wait for each other
-      float c[4] = {}, d[4] = {}, g[4] = {}, y1[4] = {}, y2[4] = {}, slow = 1e6f;
-      for (int j = 0; j < 4 && k + j < n; j++) {
-        const Mode &o = m[k + j];
-        const float a = TAU * std::min(o.f * p, 19000.f) / SR, q = expf(-o.decay / SR);
-        c[j] = 2 * q * cosf(a), d[j] = q * q, g[j] = o.amp * amp * cosf(a / 2), slow = std::min(slow, o.decay);
-      }
-      const size_t i1 = std::min(end, still + (size_t)(6.9f / slow * SR));
-      for (size_t i = i0; i < i1; i++) {
-        const float e = x[i] - x[i - 1];
-        float s = 0;
-        for (int j = 0; j < 4; j++) {
-          const float y = c[j] * y1[j] - d[j] * y2[j] + e * g[j];
-          y2[j] = y1[j], y1[j] = y, s += y;
-        }
-        w[i] += s;
-      }
+  void contacts(Wave &w,const Wave &x,float colour,float amp){
+    // Integrate the short pressure impulses written by chatter/drag. Each
+    // discrete contact makes its own dry, unpitched impact.
+    for(size_t i=0;i<x.size();){
+      if(x[i]<=0){++i;continue;}
+      float energy=0;
+      const float t=float(i)/SR;
+      do {energy+=x[i++];} while(i<x.size()&&x[i]>0);
+      particle(w,t,colour*r.r(.74f,1.28f),amp*std::min(energy,2.f),r.r(2.0f,4.8f));
     }
   }
   void clash(Wave &w, float at, float T, int n, float lo, float hi, float decay, float amp) {  // not one blow but a scuffle: corners meet one after the other, each with a colour of its own
     for (int k = 0; k < n; k++) {
       const float u = k ? r.f() : 0, f = lo * powf(hi / lo, k ? r.f() : .6f);
-      puff(w, at + T * u * u, f, r.r(.5f, 1.3f), decay * r.r(.7f, 1.6f), amp * (k ? r.r(.25f, .8f) * (1 - .5f * u) : 1), .00005f);
+      particle(w,at+T*u*u,f,amp*(k?r.r(.25f,.8f)*(1-.5f*u):1),1300.f/decay*r.r(.77f,1.12f));
     }
   }
   void grit(Wave &w, float at, float T, int n, float amp, float lo = 2200, float hi = 7500) {  // crumbs of glaze and mortar: ticks without a note, most of them early
     for (int k = 0; k < n; k++) {
       const float u = r.f();
-      puff(w, at + T * u * u, r.r(lo, hi), r.r(.8f, 2.2f), r.r(500, 1500), amp * r.r(.1f, 1) * r.r(.3f, 1) * (1 - .6f * u), .00005f);
+      particle(w,at+T*u*u,r.r(lo,hi)*.81f,amp*r.r(.1f,1)*r.r(.3f,1)*(1-.6f*u),r.r(1.24f,3.75f));
     }
   }
-  // An empty case of brass. Its mouth is a thin ring: many high modes in pairs. In the air it rings, every touch of the floor chokes it and strikes it somewhere else.
-  void brass(Wave &w, float at, float f0, float amp, int hops) {
-    float t[40], a[40], gap = r.r(.105f, .170f), v = amp;
-    int n = 0;
-    for (; n < hops; n++) {
-      t[n] = at, a[n] = v * r.r(.75f, 1.15f);
-      if (n && r.chance(.45f) && n + 1 < hops) t[n + 1] = at + r.r(.006f, .019f), a[n + 1] = v * r.r(.25f, .6f), n++;  // the other end comes down after the first
-      at += gap * r.r(.85f, 1.15f), gap *= r.r(.56f, .78f), v *= r.r(.56f, .80f);
-    }
-    for (float d = r.r(.024f, .034f); n < 40 && at < w.size() / SR - .03f; n++) t[n] = at, a[n] = v * r.r(.25f, 1), at += d * r.r(.6f, 1.4f), d *= r.r(.86f, .96f), v *= .86f;  // it whirls on its rim
-    static const float F[] = {1, 1.021f, 1.31f, 1.62f, 1.66f, 2.07f, 2.58f, 3.24f}, A[] = {.34f, .30f, .46f, .46f, .40f, .35f, .26f, .16f};
-    float c[8], d[8], g[8], y1[8] = {}, y2[8] = {};
-    for (int k = 0; k < 8; k++) {
-      const float o = TAU * std::min(f0 * F[k] * r.r(.985f, 1.015f), 18000.f) / SR, q = expf(-r.r(70, 110) * (1 + .10f * k) / SR);
-      c[k] = 2 * q * cosf(o), d[k] = q * q, g[k] = A[k] * sinf(o);
-    }
-    for (int b = 0; b < n; b++) {
-      const size_t i0 = (size_t)(t[b] * SR), i1 = std::min(w.size(), b + 1 < n ? (size_t)(t[b + 1] * SR) : w.size());
-      float in[8];
-      for (int k = 0; k < 8; k++) {
-        const float hold = r.r(.05f, .4f);
-        y1[k] *= hold, y2[k] *= hold, in[k] = a[b] * g[k] * r.r(.15f, 1.1f);
-      }
-      for (size_t i = i0; i < i1; i++) {
-        const float e = i == i0 ? 1 : i < i0 + 14 ? .35f * nz() : 0;
-        float s = 0;
-        for (int k = 0; k < 8; k++) {
-          const float y = c[k] * y1[k] - d[k] * y2[k] + e * in[k];
-          y2[k] = y1[k], y1[k] = y, s += y;
-        }
-        w[i] += s;
-      }
-    }
-    for (int b = 0; b < n; b++) {  // the floor's share of it
-      puff(w, t[b], r.r(5200, 9000), .5f, 1500, a[b] * .42f, .00005f);
-      if (a[b] > .02f) puff(w, t[b], r.r(1700, 2600), .8f, 700, a[b] * .34f, .0001f);
-    }
-  }
+
   void gun(Wave &w, float T, float crack, float body, float bodyHz, float bodyDecay, float lowHz, float low, float g) {
     shock(w, 0, T, 2.3f);
     shock(w, .0013f, T * .8f, -.6f);  // off the floor
@@ -186577,8 +186644,7 @@ std::vector<Wave> Smith::below(int kind) {
       }
       break;
     case SX_RACK: {
-      Mode back[14], home[16];
-      strew(back, 14, 980, 10500, 550, 800, .20f), strew(home, 16, 560, 9500, 440, 630, .16f);  // steel in a fist: many modes, all of them dead within a few ms
+
       for (int v = 0; v < 3; v++) {  // the times are those of the hand on the pump: back at .14, home at .36
         Wave w = len(.62f), x = len(.62f);
         const float b = .128f + .008f * v, g = b + r.r(.072f, .088f), h = .345f + .010f * v;
@@ -186586,14 +186652,14 @@ std::vector<Wave> Smith::below(int kind) {
         drag(x, .030f, b - .032f, 200, 1100, .00012f, .054f);
         chatter(x, b, .00015f, 1, 5, .009f), chatter(x, b + r.r(.016f, .024f), .00012f, .34f, 3, .010f);
         tap(x, b + r.r(.034f, .050f), .0002f, .12f);
-        body(w, x, back, 14, .58f, 0, g, r.r(.98f, 1.02f));
+        contacts(w,x,2540,.69f);
         std::fill(x.begin(), x.end(), 0.f);
         chatter(x, g, .0002f, .10f, 2, .008f);
         drag(x, g + .012f, h - g - .016f, 250, 1300, .00015f, .058f);
         chatter(x, g + r.r(.050f, .066f), .00015f, .26f, 3, .009f);  // the next shell is lifted
         chatter(x, h, .0002f, 1.35f, 6, .008f), chatter(x, h + r.r(.012f, .018f), .00015f, .65f, 4, .008f);  // shut, and the lock behind it
         for (int k = 0; k < 5; k++) tap(x, h + .034f + .11f * r.f(), .0002f, r.r(.03f, .12f));
-        body(w, x, home, 16, .53f, g, .62f, r.r(.98f, 1.02f));
+        contacts(w,x,1780,.74f);
         rub(w, .020f, b - .024f, 1500, 3400, .05f, .98f), rub(w, b - .064f, .060f, 2100, 4600, .09f, .98f);  // the hand gets faster on the way
         rub(w, g + .008f, h - g - .014f, 3400, 1700, .05f, .98f), rub(w, h - .070f, .064f, 2900, 1900, .10f, .98f);
         clash(w, b, .016f, 8, 700, 6500, 260, 1.45f), puff(w, b, 420, .5f, 120, 1, .0004f), puff(w, b, 210, .8f, 75, 1.2f, .0006f);
@@ -186607,9 +186673,9 @@ std::vector<Wave> Smith::below(int kind) {
         Wave w = len(.30f);
         puff(w, .004f, 1500 + 90 * v, 1.2f, 260, .5f);
         rub(w, .012f, .07f, 600 + 50 * v, 1500, .34f);
-        for (int k = 0; k < 6; k++) ping(w, .02f + k * .009f, 1900 + 210 * k, 240, .10f);
+        for(int k=0;k<6;k++)particle(w,.02f+k*.009f,1650+190*k,.19f,2.3f);
         clack(w, .098f, .95f + .05f * v, .75f, .8f);
-        ping(w, .098f, 330 + 18 * v, 75, .5f);
+        particle(w,.098f,480+22*v,1.05f,5.8f);
         put(std::move(w), .7f);
       }
       break;
@@ -186618,7 +186684,7 @@ std::vector<Wave> Smith::below(int kind) {
         Wave w = len(.42f);
         clack(w, .004f, 1.5f, .5f, .6f);
         rub(w, .022f, .11f, 1300, 700, .5f, .7f);
-        for (int k = 0; k < 5; k++) ping(w, .04f + .02f * k, r.r(2600, 4300), 160, .10f);
+        for(int k=0;k<5;k++)particle(w,.04f+.02f*k,r.r(2200,3700),.18f,2.6f);
         clack(w, .14f, 1.15f, .3f);
         puff(w, .20f, 480, .8f, 60, .35f, .004f);
         put(std::move(w), .65f);
@@ -186632,7 +186698,7 @@ std::vector<Wave> Smith::below(int kind) {
         ping(w, .09f, 188, 46, .9f);
         ping(w, .09f, 402, 62, .4f);
         clack(w, .104f, 1.4f, .4f);
-        for (int k = 0; k < 4; k++) ping(w, .11f + .016f * k, r.r(2300, 3900), 150, .10f);
+        for(int k=0;k<4;k++)particle(w,.11f+.016f*k,r.r(1730,3250),.18f,2.9f);
         squash(w, 1.4f);
         put(std::move(w), .8f);
       }
@@ -186644,21 +186710,20 @@ std::vector<Wave> Smith::below(int kind) {
         clack(w, .05f, 1.15f, .55f);
         clack(w, .098f, .85f, 1.2f, 1.4f);
         ping(w, .098f, 290, 52, .6f);
-        for (int k = 0; k < 7; k++) ping(w, .1f + k * .007f, 2900 + 330 * k, 100, .07f / (1 + .3f * k));
+        for(int k=0;k<7;k++)particle(w,.1f+k*.007f,2100+230*k,.13f/(1+.3f*k),2.6f);
         squash(w, 1.4f);
         put(std::move(w), .8f);
       }
       break;
     case SX_DRYFIRE: {
-      Mode m[12];
-      strew(m, 12, 1900, 13000, 560, 710, .12f);
+
       for (int v = 0; v < 2; v++) {  // the trigger gives, the hammer falls, and everything on the gun that is loose says so
         Wave w = len(.16f), x = len(.16f);
         const float h = .009f + .003f * v;
         chatter(x, .001f, .0001f, .34f, 2, .003f);
         chatter(x, h, .0001f, 1, 6, .007f);
         for (int k = 0; k < 4; k++) tap(x, h + .010f + .045f * r.f(), .0001f, r.r(.04f, .18f));
-        body(w, x, m, 12, .075f, 0, .16f, 1 - .03f * v);
+        contacts(w,x,2930-120*v,.19f);
         clash(w, .001f, .003f, 2, 3000, 8000, 1300, .3f), clash(w, h, .008f, 6, 2200, 9000, 400, 1), puff(w, h, 800, .6f, 380, .5f, .0002f);
         squash(w, 1.1f);
         put(std::move(w), .55f);
@@ -186697,9 +186762,9 @@ std::vector<Wave> Smith::below(int kind) {
         Wave m = len(3.9f);
         for (int k = 0; k < 70; k++) {  // what went up comes down
           const float t = .45f + 2.7f * powf(r.f(), 1.5f), a = .5f * (1 - t / 4) * r.f();
-          puff(m, t, r.r(500, 3400), .9f, r.r(90, 260), a);
-          if (k % 3 == 0) tink(m, t + .01f, r.r(2300, 6000), a * .5f);
-          if (k % 5 == 0) ping(m, t, r.r(150, 420), 50, a);
+          particle(m,t,r.r(610,2900),a*1.25f,r.r(3.4f,5.9f));
+          if(k%3==0)ceramicChip(m,t+.01f,r.r(2100,4600),a*.46f);
+          if(k%5==0)burst(m,t,r.r(180,420),.58f,68,a*1.44f);
         }
         lay(w, 0, m, .55f);
         squash(w, 1.25f, 0);
@@ -186773,9 +186838,9 @@ std::vector<Wave> Smith::below(int kind) {
         Wave d = c;
         lopass(d, 340, .9f), lopass(d, 520);  // the belly of it: the same strikes as the walls and the ribs get them
         lay(m, 0, c, .8f), lay(m, .0013f, d, 3.4f);
-        // two feet of rail have been hit with a hammer from inside
-        const float p = r.r(.97f, 1.03f);
-        for (auto &q : {vec3{231, 9, .34f}, vec3{637, 13, .30f}, vec3{1248, 17, .24f}, vec3{2064, 24, .17f}, vec3{3080, 34, .10f}}) ping(m, .0004f, q.x * p, q.y, q.z), ping(m, .0004f, q.x * p * 1.013f, q.y * 1.2f, q.z * .6f);
+        // The rail takes the weight. The contactors release below.
+        burst(m,.0004f,242,.6f,19,.78f);
+        hardware(m,.0016f,.63f,.85f,1.f);
         Svf o;
         o.set(7600, .8f);
         float g = 1;
@@ -186808,7 +186873,7 @@ std::vector<Wave> Smith::below(int kind) {
         lopass(d, 520, .9f);
         lay(w, 0, m, 1.1f), lay(w, .0009f, d, 2.4f);
         corona(w, .01f, .37f + .05f * v, 420, 60, 1.3f, .5f);
-        for (float f : {523.f, 1187.f, 2210.f}) ping(w, .0003f, f * r.r(.9f, 1.1f), 40 + f * .02f, .22f);  // the thing that was hit
+        hardware(w,.0003f,.62f,.72f,.95f);
         squash(w, 1.9f, .06f);
         put(std::move(w), .8f);
       }
@@ -186861,17 +186926,17 @@ std::vector<Wave> Smith::below(int kind) {
           if (i % 32 == 0) {
             if (r.chance(.10f)) tg = r.chance(.2f) ? .22f : r.r(.55f, 1.4f);
             g += (tg - g) * .25f;
-            a.set(2700 + 500 * g, 1.8f), b.set(5400 + 600 * g, 1.2f), c.set(3180 + 120 * v + 260 * g, 22), d.set(820, .7f);
+            a.set(2360+420*g,.74f), b.set(4700+480*g,.69f), c.set(1320+86*v+240*g,.65f), d.set(820,.62f);
           }
           p += hz / SR;
           if (p >= 1) p = 0, hz = r.r(150, 330), hit = r.r(.30f, 1.3f);  // no two teeth are equally long or equally sharp, and some of them skip
           const float x = nz() * (.30f + (hit *= wear));
           w[i] = (a.bp(x) * 1.2f + b.bp(x) * 1.0f + c.bp(x) * 1.5f + d.bp(x) * .8f) * g * smooth(0, .012f, u) * smooth(1, .7f, u);
         }
-        for (int k = 0; k < 30; k++) tink(w, .02f + .50f * r.f(), r.r(2200, 6400), .16f * r.f());
+        for (int k = 0; k < 30; k++) ceramicChip(w, .02f + .50f * r.f(), r.r(2200, 6400), .16f * r.f());
         for (int k = 0; k < 18; k++) puff(w, .01f + .5f * r.f(), r.r(400, 1500), .8f, 140, .6f * r.f());
         squash(w, 1.5f);
-        put(std::move(w), .8f);
+        put(std::move(w),.51f);  // Sustained contact stays behind the initial collision.
       }
       break;
     case SX_SAWSTART:  // one pull at the cord: it coughs, coughs again, catches, stumbles, and then it is there
@@ -186927,12 +186992,10 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_BATSTONE:
       for (int v = 0; v < 3; v++) {
         Wave w = len(.62f), x = len(.62f);
-        static const float f[] = {168, 565, 860, 1130, 1490, 1870, 2420, 2980, 3650, 4600}, a[] = {.5f, .8f, .6f, .9f, .8f, .9f, .7f, .6f, .5f, .4f};  // a yard of ash, held at one end
-        Mode m[10];
-        for (int k = 0; k < 10; k++) m[k] = {f[k] * r.r(.95f, 1.05f), (43 + .04f * f[k]) * r.r(.85f, 1.2f), a[k] * r.r(.6f, 1.1f) * (k & 1 ? -1 : 1)};
+
         chatter(x, 0, .00018f, 1, 3, .003f);
         chatter(x, r.r(.019f, .034f), .0003f, .48f, 3, .009f);  // it springs back and slaps the wall again
-        body(w, x, m, 10, 1.35f, 0, .20f);
+        contacts(w,x,1140,1.4f);
         puff(w, 0, 3400, .4f, 420, 1.9f, .00005f), puff(w, .0003f, 8000, .5f, 600, .9f, .00005f);
         puff(w, 0, 1400, .5f, 260, .8f, .0001f), puff(w, .001f, 240, .6f, 90, .5f, .0008f), puff(w, .002f, 95, .8f, 45, .3f, .002f);
         squash(w, .75f);
@@ -186947,33 +187010,17 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_CASING3:
       for (int v = 0; v < 3; v++) {
         Wave w = len(.62f);
-        brass(w, .002f, (kind == SX_CASING1 ? 3500.f : kind == SX_CASING2 ? 3900.f : 4250.f) * (1 + .05f * v), 1, 5 + v);
-        squash(w, 1.8f);
-        put(std::move(w), .5f);
+        cartridge(w,.002f,(3190.f+290.f*(kind-SX_CASING1))*(1+.04f*v),1,5+v,true);
+        squash(w,1.36f);
+        put(std::move(w),.40f);
       }
       break;
     case SX_SHELLCASE:
-      for (int v = 0; v < 4; v++) {  // a short tube of plastic with a brass foot: the air in it says tock, the foot says tick, and neither of them lasts
-        Wave w = len(.55f), x = len(.55f), y = len(.55f);
-        Mode m[8], b[4];
-        const float p = r.r(.93f, 1.08f);
-        strew(m, 6, 760 * p, 5200, 600, 1100, .05f), strew(b, 4, 3900, 9800, 380, 520, 0);
-        m[6] = {1130 * p, 550, .63f}, m[7] = {3360 * p, 800, .6f};
-        float t = .002f, gap = r.r(.095f, .140f), g = 1;
-        for (int k = 0; k < 4; k++) {
-          const float o = t + r.r(.006f, .030f) * (k ? 1 : 1.5f);  // one end, then the other
-          tap(y, t, .00012f, g * .55f), tap(x, t, .0003f, g * .7f), tap(x, o, .0002f, g * r.r(.35f, .8f));
-          puff(w, t, 3000, .5f, 700, g * .68f, .00005f), puff(w, o, 2100, .5f, 600, g * .44f, .00005f);
-          t += gap, gap *= r.r(.52f, .74f), g *= r.r(.45f, .66f);
-        }
-        float ph = r.f();  // and off it rolls, over a floor that is not even
-        for (float s = t; s < .52f; s += -logf(1 - .999f * r.f()) / 210) {
-          const float u = (s - t) / (.52f - t), e = .5f + .5f * osc(ph + (s - t) * (11 - 5 * u));
-          tap(x, s, r.r(.0002f, .0006f), .20f * r.f() * (.15f + e * e) * (1 - u));
-        }
-        body(w, x, m, 8, .4f), body(w, y, b, 4, 1);
-        squash(w, 1.6f);
-        put(std::move(w), .5f);
+      for(int v=0;v<4;v++){
+        Wave w=len(.55f);
+        cartridge(w,.002f,1780.f+130*v,1,4,false);
+        squash(w,1.42f);
+        put(std::move(w),.42f);
       }
       break;
     // ---- the station comes apart
@@ -186985,17 +187032,15 @@ std::vector<Wave> Smith::below(int kind) {
       for (int v = 0; v < 3; v++) {
         Wave w = len(.85f);
         const float p = 1 - .09f * g + .05f * v;
-        puff(w, 0, 3400 * p, .45f, 210, 1.5f, .00005f);
-        puff(w, .0006f, 1300 * p, .6f, 95, .9f);
-        ping(w, 0, 610 * p, 90, .4f);
-        static const float f[] = {2310, 3480, 5120, 6900};
-        for (int k = 0; k < 4; k++) ping(w, 0, f[k] * p * r.r(.96f, 1.04f), 85 + 30 * k, .5f / (1 + .3f * k));
-        for (int k = 0; k < 2 + g; k++) puff(w, .004f + .03f * r.f(), r.r(2000, 5000), .7f, 260, r.r(.3f, .8f));
+        particle(w,0,2950*p,1.9f,3.8f);
+        particle(w,.0007f,1380*p,1.33f,5.2f);
+        burst(w,.0009f,510*p,.58f,76,1.30f);
+        for(int k=0;k<2+g;++k)ceramicChip(w,.004f+.03f*r.f(),r.r(1850,4400),r.r(.36f,.84f));
         const int n = 6 + 3 * g;
         for (int k = 0; k < n; k++) {  // the pieces reach the floor
           float t = .20f + .30f * r.f(), a = r.r(.08f, .34f), gap = r.r(.03f, .08f);
           const float q = r.r(2000, 5800);
-          for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) tink(w, t, q, a);
+          for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) ceramicChip(w, t, q, a);
         }
         roar(w, .02f, 2600, 900, 6, 9, .12f);
         put(std::move(w), .85f);
@@ -187008,11 +187053,11 @@ std::vector<Wave> Smith::below(int kind) {
         thump(w, .05f, 120, 52, 20, 11, .9f);
         for (int k = 0; k < 64; k++) {
           const float u = r.f(), t = .02f + 1.35f * powf(u, .8f), a = r.r(.2f, .9f) * (1 - .5f * u), q = r.r(1900, 5200);
-          puff(w, t, r.r(1700, 4200), .6f, r.r(140, 260), a);
-          tink(w, t, q, a * .5f);
-          if (k % 3 == 0) puff(w, t, 620, .7f, 80, a * .8f), ping(w, t, r.r(260, 700), 80, a * .4f);
+          particle(w,t,r.r(1200,3050),a*1.25f,r.r(2.4f,5.8f));
+          ceramicChip(w,t+.002f,q,a*.53f);
+          if(k%3==0)burst(w,t,560,.62f,92,a*1.42f);
         }
-        for (int k = 0; k < 40; k++) tink(w, .9f + 1.3f * r.f() * r.f(), r.r(2300, 6800), .16f * r.f());
+        for (int k = 0; k < 40; k++) ceramicChip(w, .9f + 1.3f * r.f() * r.f(), r.r(2300, 6800), .16f * r.f());
         roar(w, .1f, 1700, 300, 1.6f, 1.9f, .55f, .6f);
         squash(w, 1.6f);
         put(std::move(w), .95f);
@@ -187021,20 +187066,17 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_GLASSPANE:
       for (int v = 0; v < 3; v++) {
         Wave w = len(2.3f);
-        puff(w, 0, 5200, .4f, 70, 1.8f, .00005f);
-        puff(w, .004f, 2300, .5f, 55, 1.2f);
-        ping(w, 0, 372 + 30 * v, 26, .4f);
-        ping(w, 0, 655 + 40 * v, 32, .3f);
-        for (int k = 0; k < 5; k++) puff(w, .012f + .02f * k * r.r(.8f, 1.2f), r.r(3000, 7000), .6f, 200, r.r(.5f, 1));
-        tinkle(w, .004f, .30f, 46, .34f);
-        tinkle(w, .28f, .9f, 70, .30f);
-        for (int k = 0; k < 7; k++) {  // big pieces fall flat
-          const float t = .33f + .5f * r.f();
-          puff(w, t, 3800, .5f, 90, .5f);
-          ping(w, t, r.r(900, 2100), 60, .22f);
+        pane(w,.75f,v);
+        // Long panes let go in sections. The last large slab lands flat.
+        for(int k=0;k<6;k++){
+          const float t=.19f+.62f*r.f();
+          burst(w,t,545+86*v,.55f,69,.80f);
+          particle(w,t,1880,.63f,5.6f);
+          shards(w,t,.088f,8,.35f);
         }
-        squash(w, 1.3f);
-        put(std::move(w), .9f);
+        shards(w,.62f,.70f,30,.14f);
+        squash(w,1.25f);
+        put(std::move(w),.82f);
       }
       break;
     case SX_LAMPPOP:
@@ -187042,10 +187084,10 @@ std::vector<Wave> Smith::below(int kind) {
         Wave w = len(1.0f);
         shock(w, 0, .0012f, -1.6f);
         thump(w, 0, 420, 170, 60, 40, .9f);
-        puff(w, 0, 2600, .5f, 130, 1.5f);
-        tinkle(w, .004f, .25f, 16, .30f);
+        particle(w,0,2490,2.1f,4.1f);
+        shards(w, .004f, .25f, 16, .30f);
         crackle(w, .02f, .5f, 90, .9f);
-        tinkle(w, .42f, .4f, 14, .16f);
+        shards(w, .42f, .4f, 14, .16f);
         put(std::move(w), .85f);
       }
       break;
@@ -187054,18 +187096,18 @@ std::vector<Wave> Smith::below(int kind) {
       for (int v = 0; v < 3; v++) {
         const bool sheet = kind == SX_METALHIT2;
         Wave w = len(sheet ? .5f : .9f), x = len(sheet ? .5f : .9f);
-        Mode m[22];
+
         chatter(x, 0, .0001f, 1, 5, .004f);
         if (sheet) {
-          strew(m, 18, 270 + 26 * v, 7400, 52, 46, .30f);
+
           float t = r.r(.012f, .018f), g = .54f;  // the door knocks in its frame, the lock in its hole
           for (int k = 0; k < 10; k++) chatter(x, t, .0002f, g * r.r(.3f, 1), 2, .004f), t += r.r(.010f, .034f), g *= .86f;
-          body(w, x, m, 18, .20f);
+          contacts(w,x,1210,.67f);
           puff(w, 0, 3600, .4f, 380, 1.9f, .00005f), puff(w, 0, 700, .5f, 130, 1.0f, .0002f), puff(w, .0005f, 180, .8f, 36, 3.4f, .001f);
         } else {
-          strew(m, 22, 830 + 80 * v, 11500, 34, 52, .20f);
+
           drag(x, .001f, .035f, 2600, 700, .0001f, .10f);  // the lead goes to pieces on it
-          body(w, x, m, 22, .22f);
+          contacts(w,x,2030,.78f);
           puff(w, 0, 4600, .4f, 380, 2.2f, .00005f), puff(w, 0, 1500, .5f, 200, 1.2f), puff(w, .0005f, 420, .5f, 110, 1.4f, .0004f), puff(w, .0005f, 140, .8f, 38, 5.6f, .001f);
         }
         squash(w, sheet ? 1.1f : 1.3f);
@@ -187078,12 +187120,12 @@ std::vector<Wave> Smith::below(int kind) {
     case SX_METALHIT3:  // a handrail, a turnstile: hollow steel
       for (int v = 0; v < 3; v++) {
         Wave w = len(.8f), x = len(.8f);
-        Mode m[20];
+
         chatter(x, 0, .0001f, 1, 4, .003f);
-        strew(m, 20, 520 + 60 * v, 9000, 30, 58, .24f);
+
         float t = r.r(.016f, .024f), g = .42f;  // it shakes in its sockets
         for (int k = 0; k < 7; k++) chatter(x, t, .0002f, g * r.r(.3f, 1), 2, .004f), t += r.r(.012f, .040f), g *= .80f;
-        body(w, x, m, 20, .22f);
+        contacts(w,x,1570,.69f);
         puff(w, 0, 4200, .4f, 400, 2.0f, .00005f), puff(w, 0, 1100, .5f, 170, 1.3f, .0001f), puff(w, .0005f, 300, .7f, 70, 2.2f, .0006f), puff(w, .0005f, 150, .8f, 40, 3.6f, .001f);
         squash(w, 1.2f);
         roar(w, .002f, 6500, 2400, 14, 24, .15f, .8f);
@@ -187507,7 +187549,7 @@ void Smith::things(int kind) {
         for (float x : X) {
           const float t = BRAKE_T * (1 - sqrtf(std::max(0.f, 1 - (x + .4f * v) / full))), s = speed(t), q = (.22f + .60f * s) * r.r(.8f, 1.2f);
           thump(w, t, 150, 82, 80, 58, .9f * q), puff(w, t, 390, .7f, 75, 1.7f * q, .001f), puff(w, t, 1500, .7f, 170, 1.1f * q * s);
-          ping(w, t, r.r(395, 425), 38, .34f * q), ping(w, t, r.r(1080, 1170), 50, .26f * q), ping(w, t, r.r(2300, 2480), 80, .14f * q);
+          hardware(w,t,.56f*q,.77f,.94f);
           clack(w, t + r.r(.012f, .03f), .55f, .22f * q);
         }
         // the song. A wheel is a bell held by its shoe: each of its notes either dies at once or feeds itself from the friction until it can grow no more. Which one,
@@ -187581,7 +187623,7 @@ void Smith::things(int kind) {
         thump(w, 0, 180, 52, 28, 13, 1.3f);
         puff(w, 0, 700, .45f, 28, 1.9f);
         puff(w, 0, 2600, .5f, 70, 1.0f);
-        for (float f : {143.f, 287.f, 611.f, 1190.f}) ping(w, 0, f * r.r(.96f, 1.04f), 12 + f * .02f, .4f);
+        burst(w,0,235+v*20,.56f,17,1.26f);
         snap(w, .002f, 1.2f, .7f, 14, .10f);
         squash(w, 2.2f);
         squelch(w, .01f, .4f, 1.1f, 2200, 280);
@@ -187643,7 +187685,7 @@ void Smith::things(int kind) {
         for (float t : {0.f, .0f}) (void)t;
         thump(w, 0, 170, 74 + 5 * v, 55, 36, .85f);
         puff(w, 0, 700, .5f, 70, 1.5f), puff(w, 0, 2200, .6f, 130, .8f);
-        ping(w, 0, 412 + 13 * v, 26, .32f), ping(w, 0, 1130 + 40 * v, 34, .28f), ping(w, 0, 2370, 50, .18f);
+        hardware(w,0,.68f,.84f+.04f*v,1.f);
         squash(w, 1.6f);
         put(std::move(w), .85f);
       }
@@ -187669,8 +187711,8 @@ void Smith::things(int kind) {
       clack(w, 0, .9f, .7f), clack(w, .055f, 1.15f, .5f);
       rub(w, .06f, .10f, 900, 1700, .3f);
       thump(w, .17f, 160, 88, 50, 34, .9f), clack(w, .17f, .7f, .7f);
-      for (float a : {.19f, .27f}) bell(w, a, 2217.5f, 5.5f, .42f), bell(w, a, 3322, 7, .22f);
-      for (int k = 0; k < 9; k++) ping(w, .24f + .3f * r.f(), r.r(4200, 7400), 40, .10f);  // coins
+      hardware(w,.194f,.49f,1.38f,.76f);
+      looseParts(w,.245f,.29f,1.6f,4);
       put(std::move(w), .7f);
     } break;
     case SX_NOPE: {
@@ -187817,9 +187859,9 @@ void Smith::things(int kind) {
         thump(w, 0, 190 * p, 98, 90, 80, .62f);
         puff(w, 0, 1350 * p, .6f, 165, 1.0f);
         puff(w, 0, 3900 * p, .7f, 330, .4f);
-        ping(w, 0, 517 * p, 85, .16f);
+        particle(w,0,610*p,.31f,5.2f);
         puff(w, s, 900 * p, .6f, 130, .55f, .002f);
-        for (int k = 0; k < 7; k++) puff(w, s * .6f + .08f * r.f(), r.r(2600, 6200), 1.3f, 380, .26f * r.f());
+        grit(w,s*.6f,.08f,7,.28f,1600,4300);
         put(std::move(w), .75f);
       }
       break;
@@ -187829,7 +187871,7 @@ void Smith::things(int kind) {
         Wave w = len(.42f);
         const float p = P[v], g = .012f + .006f * ((v * 5) % 6);
         thump(w, 0, 170 * p, 76 * p, 60, 42, .85f), puff(w, 0, 620 * p, .5f, 60, 1.2f + .16f * ((v * 7) % 5)), puff(w, g, 1500 * p, .6f, 120, .7f), thump(w, g * 1.2f, 130 * p, 66 * p, 50, 40, .3f + .13f * (v % 4));
-        for (int k = 0; k < 9; k++) puff(w, .02f + .16f * r.f(), r.r(2200, 5600), 1.2f, 340, .25f * r.f());
+        grit(w,.02f,.16f,9,.31f,1770,5100);
         squash(w, 1.4f);
         put(std::move(w), .85f);
       }
@@ -187849,21 +187891,16 @@ void Smith::things(int kind) {
         put(std::move(w), .8f);
       }
       break;
-    // ---- what the glass says to his ear, dry and close, between two shots
-    case SX_HIT: {
-      Wave w = len(.055f);
-      puff(w, 0, 3300, 1.1f, 260, .7f, .0001f), ping(w, 0, 2950, 95, .8f), ping(w, 0, 4130, 130, .35f);
-      put(std::move(w), .8f);
-    } break;
-    case SX_KILL:  // the same with a second one under it
-    case SX_HEADSHOT: {  // or a coin on the counter: heads are what he is paid for
-      Wave w = len(kind == SX_KILL ? .11f : .26f);
-      puff(w, 0, 3300, 1.1f, 260, .7f, .0001f), ping(w, 0, 2950, 190, .8f), ping(w, 0, 4130, 240, .35f);
-      if (kind == SX_KILL)
-        puff(w, .046f, 1700, 1, 150, .8f, .0001f), ping(w, .046f, 1760, 95, .9f), ping(w, .046f, 2637, 130, .35f);
-      else
-        for (int k = 0; k < 2; k++) ping(w, .046f * (k + 1), k ? 3951.f : 2960.f, 34, .55f), ping(w, .046f * (k + 1), k ? 7902.f : 5920.f, 60, .12f), puff(w, .046f * (k + 1), 4200, 1, 400, .2f, .0001f);
-      put(std::move(w), .8f);
+    // Hit feedback uses one, two or three dry contacts. A distinct spacing
+    // remains legible even when the bright top is masked by automatic fire.
+    case SX_HIT:
+    case SX_KILL:
+    case SX_HEADSHOT: {
+      Wave w=len(kind==SX_HIT?.055f:kind==SX_KILL?.11f:.26f);
+      hardware(w,0,1.05f,1.13f,.92f);
+      if(kind!=SX_HIT)hardware(w,.046f,.92f,.67f,1.07f);
+      if(kind==SX_HEADSHOT)hardware(w,.092f,.84f,1.49f,.65f);
+      put(std::move(w),.65f);
     } break;
     case SX_RADIO:
       for (int v = 0; v < 3; v++) {  // dispatch is on the line: the key, her breath in the carrier, the key again
@@ -188039,7 +188076,7 @@ void Smith::street(int kind) {
         air(m, .004f, .42f, .34f, .9f);
         for (int k = 0; k < 4; k++) puff(m, .028f + .031f * k * r.r(.8f, 1.2f), 1500 - 210 * k, .5f, 60, .26f / (1 + .6f * k), .002f);  // the nearest walls
         clack(m, .043f + .003f * v, 1.1f, .10f), clack(m, .072f + .004f * v, .92f, .13f);
-        hop(m, .45f + .05f * v, 3500 + 260 * v, .045f, 3, true);
+        cartridge(m,.45f+.05f*v,2920+240*v,.065f,3,true);
         lay(w, 0, m);
         put(std::move(w), .96f);
       }
@@ -188069,11 +188106,11 @@ void Smith::street(int kind) {
         crumple(w, .01f, .5f, 22, .6f, .8f);
         squash(w, 2, .2f);
         Wave m = len(4.6f);
-        for (int k = 0; k < 4; k++) clatter(m, .7f + k * .4f + v * .1f, .22f, .8f + .3f * k, 6);
+        for (int k = 0; k < 4; k++) looseParts(m, .7f + k * .4f + v * .1f, .22f, .8f + .3f * k, 6);
         for (int k = 0; k < 46; k++) {
           const float t = .5f + 3 * powf(r.f(), 1.4f), a = .30f * (1 - t / 4.4f) * r.f();
-          puff(m, t, r.r(500, 3600), .9f, r.r(90, 240), a);
-          if (k % 3 == 0) tink(m, t, r.r(2600, 7000), a * .6f);
+          particle(m,t,r.r(560,2820),a*1.30f,r.r(2.45f,5.9f));
+          if(k%3==0)ceramicChip(m,t+.002f,r.r(2100,4500),a*.54f);
         }
         lay(w, 0, m, .7f);
         room(w, .16f);
@@ -188088,18 +188125,17 @@ void Smith::street(int kind) {
         shock(w, 0, .0016f + .0016f * z, 1.1f + .3f * z);
         thump(w, 0, 190, 62 - z * 6, 46 - 8 * z, 17 - z * 3, 1.0f + .2f * z);
         puff(w, 0, 430, .5f, 34 - z * 6, 1.4f, .0008f), puff(w, 0, 1700, .45f, 60 - z * 13, 1.5f);
-        for (int k = 0; k < 7 + 2 * z; k++) {  // the plate it hit is a drum nobody tuned
-          const float f = (120 + 74 * k * r.r(.8f, 1.25f)) * p;
-          ping(w, 0, f, 16 + 5 * k, .34f / (1 + .2f * k));
-        }
+        // Weight under the folded body and the first hard bite of the frame.
+        burst(w,0,174*p,.62f,19-z*2,1.7f,.0011f);
+        hardware(w,.003f,.85f,p,.95f);
         crumple(w, .003f, .11f + .22f * z, 12 + z * 14, .9f, p);
         rub(w, .02f, .10f + .20f * z, 1400 * p, 520, .5f + .2f * z, 1);  // steel folding over steel
         for (int k = 0; k < 5 + 7 * z; k++) snap(w, .01f + (.1f + .3f * z) * r.f(), .25f, r.r(1.2f, 2), 2, .01f);  // clips and lamps
         squash(w, 1.7f + .25f * z);
         if (z) {
           Wave m = len(.95f + z * .65f);
-          tinkle(m, .05f, .4f + z * .3f, 12 + z * 12, .16f);
-          clatter(m, .20f + .06f * (v % 2), .26f, 1.15f + v % 2 * .3f, 6 + z);
+          shards(m, .05f, .4f + z * .3f, 12 + z * 12, .16f);
+          looseParts(m, .20f + .06f * (v % 2), .26f, 1.15f + v % 2 * .3f, 6 + z);
           roar(m, .03f, 2600, 500, 6, 6 - z, .22f, .7f);
           lay(w, 0, m);
         }
@@ -188110,17 +188146,9 @@ void Smith::street(int kind) {
     case SX_GLASS:
       for (int v = 0; v < 4; v++) {
         Wave w = len(1.5f);
-        puff(w, 0, 4600 + v * 400, .4f, 75, 1.9f, .00005f), puff(w, .003f, 2300, .5f, 70, .9f);
-        ping(w, 0, 430 + 35 * v, 40, .3f), ping(w, 0, 1180 + 60 * v, 48, .25f);
-        for (int k = 0; k < 4; k++) puff(w, .008f + .018f * k * r.r(.7f, 1.3f), r.r(3200, 7600), .6f, 230, r.r(.4f, .9f));
-        squash(w, 1.4f);
-        for (int k = 0; k < 74; k++) {  // small bright pieces, each of which hops
-          float t = .01f + 1.15f * powf(r.f(), 1.6f), a = r.r(.04f, .26f) * expf(-t * 1.2f), gap = r.r(.025f, .08f);
-          const float f = r.r(2700, 8800), d = r.r(45, 110);
-          for (int b = 0; b < 3; b++, t += gap, gap *= .6f, a *= .45f) ping(w, t, f, d, a), ping(w, t, f * 1.63f, 140, a * .5f);
-          if (k % 6 == 0) puff(w, t, 5200, .8f, 260, a);
-        }
-        put(std::move(w), .88f);
+        pane(w,1.f,v);
+        squash(w,1.19f);
+        put(std::move(w),.77f);
       }
       break;
     case SX_PUNCH:
@@ -188158,10 +188186,10 @@ void Smith::street(int kind) {
     case SX_STEP_METAL:
       for (int v = 0; v < 6; v++) {  // a plate over nothing
         Wave w = len(.50f);
-        static const float f[] = {118, 203, 341, 566, 948, 1510, 2390};
-        puff(w, 0, 1500, .6f, 190, .8f), puff(w, 0, 4300, .8f, 420, .3f);
-        for (int k = 0; k < 7; k++) ping(w, .0005f * k, f[k] * (1 + .035f * v) * r.r(.98f, 1.02f), 13 + k * 8, .34f / (1 + k * .22f));
-        for (int k = 0; k < 4; k++) puff(w, .022f + .017f * k, 1900, 1.2f, 260, .16f / (1 + k));  // it is not screwed down
+        puff(w,0,174+v*9,.66f,23,1.5f,.0006f);
+        puff(w,0,740,.62f,91,.76f);
+        hardware(w,.0006f,.63f,.78f,.98f);
+        looseParts(w,.02f,.16f,.69f,4);
         put(std::move(w), .65f);
       }
       break;
@@ -188203,10 +188231,10 @@ void Smith::street(int kind) {
           const float u = r.f(), t = .02f + 2.5f * u * u, a = (1 - u * .8f) * r.r(.25f, 1), p = r.r(.6f, 1.5f);
           puff(w, t, 480 * p, .7f, r.r(36, 85), a * 1.1f, .0008f);
           thump(w, t, 210 * p, 80 * p, 50, r.r(36, 60), a * .5f);
-          if (k & 1) puff(w, t, 2300 * p, .6f, r.r(110, 220), a * .5f, .0003f), tink(w, t + .004f, r.r(1500, 3300), a * .10f);
+          if(k&1)particle(w,t,1980*p,a*.62f,4.4f),ceramicChip(w,t+.004f,r.r(1500,3300),a*.20f);
         }
         squash(w, 1.5f);
-        for (int k = 0; k < 80; k++) puff(w, .5f + 3.0f * r.f() * r.f(), r.r(1400, 5200), .9f, r.r(180, 420), .13f * r.f(), .0003f);
+        grit(w,.5f,3.f,80,.18f,1290,4240);
         room(w, .13f);
         put(std::move(w), .96f);
       }
@@ -188214,13 +188242,11 @@ void Smith::street(int kind) {
     case SX_CLANK:
       for (int v = 0; v < 4; v++) {
         Wave w = len(.80f);
-        static const float f[] = {288, 612, 1043, 1720, 2690, 4080, 5900};
-        puff(w, 0, 3900, .5f, 380, 1.1f, .00005f), puff(w, 0, 900, .6f, 120, .8f), thump(w, 0, 190, 105, 60, 45, .5f);
-        for (float at : {0.f, .024f + .007f * v})
-          for (int k = 0; k < 7; k++) {
-            const float q = f[k] * (1 + v * .06f) * r.r(.985f, 1.015f), a = (at > 0 ? .5f : 1) * .36f / (1 + .2f * k);
-            ping(w, at, q, 9 + 4.5f * k, a), ping(w, at, q * 1.009f + 1.5f, 11 + 5 * k, a * .6f);
-          }
+        puff(w,0,900,.5f,110,.94f);
+        thump(w,0,190,105,60,45,.64f);
+        hardware(w,0,1.17f,1+v*.046f,.97f);
+        hardware(w,.024f+.007f*v,.66f,.92f+v*.05f,.84f);
+        looseParts(w,.056f,.22f,.81f,3);
         squash(w, 1.35f);
         put(std::move(w), .9f);
       }
@@ -191074,8 +191100,8 @@ struct Cellar {
       send[i] += (L + R) * .5f * mg * .03f;
     }
   }
-  // ---- his own head: after a blast he hears through wool, and a note that is not there
-  float mu = 0, ml[4] = {}, ring = 0;
+  // Keep the brief loss of clarity after a blast. Let the room return naturally.
+  float mu = 0, ml[4] = {};
   void head(const Cave &b, float *l, float *r, int n) {
     const float dt = n / SR;
     mu += (b.muffle - mu) * (1 - expf(-dt * (b.muffle > mu ? 60 : 3)));
@@ -191083,11 +191109,9 @@ struct Cellar {
     const float a = 1 - expf(-TAU * 16000 * powf(.035f, sqrtf(mu)) / SR), g = 1 - .35f * mu;
     for (int i = 0; i < n; i++) {
       ml[0] += (l[i] - ml[0]) * a, ml[1] += (ml[0] - ml[1]) * a, ml[2] += (r[i] - ml[2]) * a, ml[3] += (ml[2] - ml[3]) * a;
-      ring += 5230 / SR;
-      ring -= floorf(ring);
-      const float t = (osc(ring) + .4f * osc(ring * 1.19f)) * .026f * mu, k = std::min(1.f, mu * 5);
-      l[i] = lerpM(l[i], ml[1], k) * g + t;
-      r[i] = lerpM(r[i], ml[3], k) * g + t * .8f;
+      const float k = std::min(1.f, mu * 5);
+      l[i] = lerpM(l[i], ml[1], k) * g;
+      r[i] = lerpM(r[i], ml[3], k) * g;
     }
   }
 };
@@ -193520,20 +193544,15 @@ struct Ears {
       case SX_CRASH: {
         const int c = q.vol < .5f ? 0 : q.vol < .85f ? 2 : 4;
         go(sfx, vol * (c == 0 ? .75f : c == 2 ? 1.f : 1.25f), pn, lp, 0, c + r.i(2));
-        if (c >= 2) {
-          go(SX_DEBRIS, vol * .45f, pn, r.r(.9f, 1.1f) * slow, .12f, -1);
-          if (r.chance(c == 4 ? .9f : .45f)) go(SX_GLASS, vol * .5f, pn, r.r(.9f, 1.1f) * slow, .015f, -1);
-        }
+        if(c==4)go(SX_DEBRIS,vol*.18f,pn,r.r(.88f,1.03f)*slow,.17f,-1);
         return;
       }
       case SX_RICO:
         go(sfx, vol, pn, lp, 0, r.chance(.22f) ? 3 + r.i(2) : r.i(3));
-        return;  // most bullets only chip the wall, one in five sings
+        return;  // wall chips, with an occasional passing rush
       case SX_BOOM:
         go(sfx, vol, pn, lp, 0, -1);
-        go(SX_DEBRIS, vol * .5f, pn - .2f, .8f * slow, .55f, -1);
-        go(SX_DEBRIS, vol * .35f, pn + .25f, 1.05f * slow, 1.1f, -1);
-        go(SX_GLASS, vol * .4f, pn, .9f * slow, .05f, -1);
+        go(SX_DEBRIS,vol*.22f,pn,.84f*slow,.57f,-1);
         return;
       default:
         go(sfx, vol, pn, lp, 0, var);
@@ -194415,7 +194434,7 @@ void noiseMarcy(int line);  // one of the lines she has a voice for, over his ra
 const char *paText();       // what the loudspeaker is saying just now, for a subtitle, or nullptr
 // Who makes which sound. Call snd.play(SX_, vol, pan, pitch) for what he does himself, noiseAt(SX_, place, vol, pitch) or snd.at for what happens somewhere; distance,
 // walls, echo and variants are added here. Yours: shots, reloads, dry fire, bat and saw blows, hits on flesh, tile, metal and glass, heads and limbs that burst, things that
-// break, blasts (SX_ROCKETBANG also shakes tiles loose and leaves his ears ringing), buying. Made in 65_noise.inc by watching zed[], me, run, the train and space.knocks(),
+// break, blasts (SX_ROCKETBANG also shakes tiles loose and muffles his hearing), buying. Made in 65_noise.inc by watching zed[], me, run, the train and space.knocks(),
 // so do not call them: voices, steps and swings of the dead (from Zed::act, phase, swell, stage), his gasps, cases and pieces that hit the floor
 // (U_CASING with Arm in sub, U_GIB, U_SHARD, U_PROP), the rumble, wind, rails and brakes of the train, loudspeaker, stings at each phase, heart, music. The running saw: Scene::saw, see noiseSaw.
 void noiseSaw(float throttle, float load);  // guns: every tick while he holds the saw and it runs; load 0..1: how hard it cuts
@@ -207490,7 +207509,7 @@ struct Skater {
   }
   void step(const Input &in) {
     tick++;
-    float want = (in.down[K_RIGHT] ? 1.f : 0) - (in.down[K_LEFT] ? 1.f : 0);
+    float want = in.axis(K_RIGHT,K_LEFT);
     steer = damp(steer, want, 13, DT);
     landT += DT;
     bannerT += DT;
@@ -208666,7 +208685,7 @@ struct Player {
         mouseT = 0;  // aimAt: the point being aimed at; camEye, camHub: written by the camera, where it is and the place in the
                     // middle of its picture that is abreast of him; turn: aiming with the keys alone, left and right turn the camera
 
-  static float axis(const Input &in, Key a, Key b) { return (in.down[a] ? 1.f : 0) - (in.down[b] ? 1.f : 0); }
+  static float axis(const Input &in, Key a, Key b) { return in.axis(a,b); }
   vec3 base() const { return hero.p + vec3{0, visY, 0}; }
   Skel world(const Skel &l) const { return moved(l, {0, 0, 0}, 0, base() + slide, hero.yaw); }
   void blend(float d) {
@@ -210607,14 +210626,14 @@ struct Player {
     if (wire <= 0 && !hero.dead) {
       if (go_ > 0) {
         if (v < -1.5f)
-          k.brk = 1;
+          k.brk = fabsf(go_);
         else
-          k.thr = 1;
+          k.thr = go_;
       } else if (go_ < 0) {
         if (v > 1.2f)
-          k.brk = 1;
+          k.brk = fabsf(go_);
         else
-          k.thr = -1;
+          k.thr = go_;
       }
     } else
       k.hand = true;
@@ -224967,13 +224986,46 @@ struct Ink {
   // ---- small parts used everywhere ----
   char label[27] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   std::string mark(std::string k) const {
+    if(Gamepad::connected)return Gamepad::label(k);
     if (k.size() == 1 || k == "WASD")
       for (char &c : k)
         if (c >= 'A' && c <= 'Z') c = label[c - 'A'];
     return k;
   }  // label: what the letter keys of this keyboard have printed on them (90_main asks the system)
-  float keyW(const std::string &k, float s) const { return std::max(s * 1.72f, width(FN_CAPS, s, mark(k)) + s * .95f); }
+  float keyW(const std::string &k, float s) const {
+    if(Gamepad::connected){
+      auto l=Gamepad::label(k);
+      if(l.size()==1||l=="LS"||l=="RS"||l=="UP"||l=="DOWN"||l=="LEFT"||l=="RIGHT")return s*1.78f;
+    }
+    return std::max(s * 1.72f, width(FN_CAPS, s, mark(k)) + s * .95f);
+  }
+  float padKey(float x,float y,const std::string &k,float z){
+    const std::string l=Gamepad::label(k);
+    float w=keyW(k,z),mid=x+w*.5f,h=z*1.72f;
+    unsigned tint=l=="A"?0x8bef93:l=="B"?0xff756d:l=="X"?0x69caff:l=="Y"?0xffd665:0xb8f7ff;
+    bool face=l=="A"||l=="B"||l=="X"||l=="Y";
+    bool stick=l=="LS"||l=="RS",arrow=l=="UP"||l=="LEFT"||l=="DOWN"||l=="RIGHT";
+    if(face||stick||arrow){
+      disc(mid,y+z*.12f,h*.526f,C(0x020712,.92f));
+      disc(mid,y,h*.485f,C(face?tint:0x102638),z*.088f,C(face?0xfaffff:tint,.89f));
+      if(arrow){
+        vec2 axis=l=="UP"?vec2{0,-1}:l=="DOWN"?vec2{0,1}:l=="LEFT"?vec2{-1,0}:vec2{1,0};
+        vec2 perp={-axis.y,axis.x},p={mid,y};
+        line(p-axis*(z*.45f),p+axis*(z*.11f),z*.25f,C(tint));
+        poly({p+axis*(z*.52f),p-axis*(z*.06f)+perp*(z*.44f),p-axis*(z*.06f)-perp*(z*.44f)},C(tint));
+      }else text(FN_CAPS,face?z*1.14f:z*.88f,mid,y,C(face?0x051322:tint),l,0);
+    }else{
+      float r=l=="LT"||l=="RT"?h*.38f:h*.22f;
+      box(x,y-h*.38f,w,h*.93f,r,C(0x020510,.83f));
+      box(x,y-h*.47f,w,h*.94f,r,C(0x11283a),C(0x071626),z*.085f,C(tint));
+      text(FN_CAPS,z,mid,y,C(tint),l,0);
+    }
+    return w;
+  }
+
+
   float key(float x, float y, const std::string &k, float s = 13, unsigned face = PAPER) {
+    if(Gamepad::connected)return padKey(x,y,k,s);
     float w = keyW(k, s), h = s * 1.62f;
     box(x, y - h * .5f + s * .16f, w, h, s * .34f, C(0x6e6757));
     box(x, y - h * .5f, w, h, s * .34f, C(face), {0, 0, 0, -1}, s * .07f, C(0xffffff));
@@ -224985,7 +225037,7 @@ struct Ink {
   float keysW(const std::string &l, float s) const {
     float w = 0;
     std::string k;
-    for (char c : l + " ") {
+    for (char c : (Gamepad::connected?Gamepad::group(l):l) + " ") {
       if (c == ' ') {
         if (!k.empty()) w += keyW(k, s) + s * .22f;
         k.clear();
@@ -224997,7 +225049,7 @@ struct Ink {
   float keys(float x, float y, const std::string &l, float s = 13, unsigned face = PAPER) {
     float x0 = x;
     std::string k;
-    for (char c : l + " ") {
+    for (char c : (Gamepad::connected?Gamepad::group(l):l) + " ") {
       if (c == ' ') {
         if (!k.empty()) x += key(x, y, k, s, face) + s * .22f;
         k.clear();
@@ -225038,7 +225090,39 @@ struct KeySheet {
   std::vector<KeyRow> brief;
   std::vector<KeyGroup> all;
 };  // brief: the strip at the foot of the screen, most important first
+static const KeySheet &padSheet(int g){
+  static const KeyGroup shared={"CITY",{{"@UP","IFONE"},{"@VIEW","Map, tap"},{"@MENU","Pause"},{"@DOWN","Controls / retry"},{"@VIEW+X","Music"},{"@VIEW+B","Replay"}}};
+  static const KeyGroup tricks={"TRICKS",{{"@B","Kickflip / heel clicker"},{"@LB","Heelflip / nac-nac"},{"@RB","Shove-it / whip"},{"@VIEW+A","Tre / superman"},{"@VIEW+LB","Hardflip / can-can"},{"@VIEW+LT","Impossible / no-hander"},{"@VIEW+RT","Indy / cliffhanger"},{"@VIEW+RB","Method / lazyboy"}}};
+  static const KeyGroup drive={"DRIVE",{{"@RT","Throttle"},{"@LT","Brake / reverse"},{"@LS","Steer"},{"@RS","Look / click for camera"},{"@A","Handbrake"},{"@B","Look back"},{"@LS","Click for horn or siren"},{"@Y","Get out"}}};
+  static const KeyGroup two={"RIDE",{{"@RT @LT","Power / brake"},{"@LS","Steer / click for horn"},{"@RS","Look / click for camera"},{"@LEFT","Lean / wheelie"},{"@A","Jump / brake"},{"@X","Interact"},{"@Y","Get off"}}};
+  static const std::vector<KeyRow> bike={{"@RT","Gas"},{"@LT","Brake"},{"@LS","Steer"},{"@A","Jump"},{"@LEFT","Lean"},{"@Y","Get off"},{"@RS","Camera"}};
+  static const KeySheet pads[GU_N]={
+    {"ON FOOT",IC_WALK,
+      {{"@LS","Move"},{"@RS","Look"},{"@A","Jump"},{"@X","Use"},{"@Y","Ride"},{"@LEFT","Board"},{"@RT","Punch"},{"@LB @RB","Weapons"},{"@UP","IFONE"},{"@VIEW","Map"}},
+      {{"MOVE",{{"@LS","Move / click to sprint"},{"@RS",false?"Look / click for first person":"Look / click for camera"},{"@A","Jump, vault, climb"},{"@B","Crouch"},{"@X","Use, enter, talk"},{"@Y","Enter vehicle"},{"@LEFT","Skateboard"}}},
+       {"FIGHT",{{"@LT","Aim"},{"@RT","Fire / melee"},{"@LB @RB","Previous / next weapon"},{"@VIEW+LT","Lock on"},{"@VIEW+RT","Kick"},{"@VIEW+LS","Look back"}}},shared}},
+    {"SKATEBOARD",IC_BOARD,{{"@LS","Steer"},{"@RT","Push"},{"@LT","Brake"},{"@A","Ollie"},{"@B","Flip"},{"@LS","Click for manual"},{"@LEFT","Step off"}},
+      {{"BOARD",{{"@LS","Push / steer / balance"},{"@RT @LT","Push / slow"},{"@A","Hold, release to ollie"},{"@LS","Click and hold for manual"},{"@X","Grab bumper"},{"@LEFT","Dismount"},{"@VIEW+Y","Reset"}}},tricks,shared}},
+    {"BICYCLE",IC_BMX,bike,{two,tricks,shared}},
+    {"MOTORCYCLE",IC_MOTO,bike,{two,tricks,shared}},
+    {"CAR",IC_CAR,{{"@RT","Gas"},{"@LT","Brake"},{"@LS","Steer"},{"@A","Handbrake"},{"@Y","Get out"},{"@RB","Radio"},{"@LS","Horn"},{"@VIEW","Map"}},
+      {drive,{"VEHICLE",{{"@X","Work / trade"},{"@RB","Radio station"},{"@VIEW+Y","Right vehicle"},{"@VIEW+RS","Photo mode"},{"@UP","IFONE"},{"@VIEW","Map"}}},
+       shared}},
+    {"IN THE WATER",IC_SWIM,{{"@LS","Swim"},{"@A","Climb out"},{"@VIEW","Map"}},{{"SWIM",{{"@LS","Swim / click for speed"},{"@RS","Look"},{"@A","Climb out at the bank"}}},shared}},
+    {"REPLAY",IC_TAPE,{{"@Y","New angles"},{"@B","Back"}},{{"REPLAY",{{"@Y","New camera angles"},{"@A @B","Back to the game"},{"@X","Music"}}}}},
+    {"BELOW THE STREETS",IC_SKULL,{{"@LS","Move"},{"@RT","Fire"},{"@Y","Reload"},{"@X","Use"}},
+      {{"MOVE",{{"@LS","Move / click to run"},{"@RS","Aim / click for light"},{"@B","Crouch / slide"},{"@A","Jump / climb"}}},
+       {"TOOLS",{{"@LT","Aim"},{"@RT","Fire / melee"},{"@Y","Reload"},{"@LB @RB","Previous / next tool"}}},
+       {"NIGHT SHIFT",{{"@X","Interact / stairs"},{"@DOWN","Open supply"},{"@A","Buy"},{"@Y","Refill"},{"@B","Close supply"},{"@MENU","Pause"}}}}},
+    {"THE HUSTLE",IC_CASH,{{"@LB @RB","Tabs"},{"@A","Select"},{"@B","Back"}},
+      {{"HUSTLE",{{"@MENU","Pause and open Hustle"},{"@LB @RB","Change tab"},{"@D-PAD","Select / amount"},{"@A","Confirm"},{"@B","Back"}}},
+       {"STREET",{{"@X","Trade or collect"},{"@VIEW","Open map"}}}}}
+  };
+  return pads[g];
+}
+
 static const KeySheet &keySheet(int g) {
+  if(Gamepad::connected)return padSheet(g);
 #ifdef __APPLE__
   static const char *const fullKey = "CMD-F";  // one cap: the menu goes by the letter and not by the place
 #else
@@ -226021,6 +226105,11 @@ struct Hud {
       before = k;
       w.clear();
     };
+    if(Gamepad::connected){
+      if(s.find("Hold Q to aim, press J")==0)return set(z,"[LT] Aim   [RT] Fire   [LB] [RB] Weapons",room);
+      if(s.find("Hold Q or the right mouse")==0)return set(z,"[LT] Aim   [RT] Fire. Most walls give way, and the low houses fall",room);
+      if(s.find("Show Mina a kickflip")==0)return set(z,"Show Mina a kickflip: [@A] to jump, then [@B]",room);
+    }
     for (size_t i = 0; i < s.size(); i++) {
       const char c = i == 3 && s[1] == ':' ? (char)toupper(s[3]) : s[i];
       if (c == ' ')
@@ -226050,7 +226139,7 @@ struct Hud {
   float strip(float cx, float y, float room, const std::vector<KeyRow> &row, float z = 12.5f) {
     const float gap = 15;
     auto wide = [&](const KeyRow &r) { return ink.keysW(r.k, z) + 6 + ink.width(FN_BODY, z * 1.2f, r.d) + gap; };
-    const KeyRow last{"TAB", "All keys"};
+    const KeyRow last{"TAB",Gamepad::connected?"Controls":"All keys"};
     float w = wide(last) - gap;
     std::vector<KeyRow> show;
     for (auto &r : row) {
@@ -228915,7 +229004,7 @@ static void transitHUD(bool play) {
     ink.plate(x-w*.5f,y-35,w,70,.93f,6);
     ink.fit(FN_CAPS,18,x,y-12,Ink::C(transitHome ? 0x65efda : Ink::CAB),transitLabel(),w-28,0);
     ink.fit(FN_BODY,16,x,y+13,Ink::C(Ink::PAPER),
-            lock ? lock : "[E] Board the line. Vehicles stay in this city.",w-24,0);
+            lock ? lock : Gamepad::connected?"[X] Board the line. Vehicles stay in this city.":"[E] Board the line. Vehicles stay in this city.",w-24,0);
   }
 }
 static Saves saves;
@@ -229245,6 +229334,7 @@ struct Front {
     if(id==8)return under::walkOffNote();
     if(id==11)return "Return to the contact to try again.";
     if(id!=12&&id!=5)return "";
+    if(saves.lost&&id==12&&Gamepad::connected)return "Save failed. Check free space and retry, or press B to stay.";
     if(saves.lost)return id==12?"Save failed. Check free space and retry, or press Esc to stay.":"Save failed. Quitting may lose unsaved progress.";
     if(false)return "Leave this job and keep the last free roam save.";
     if(under::run.on()){
@@ -229682,7 +229772,7 @@ struct Front {
         return fmt("%s - stock %d - $%d each. Buyer pins pay better than walk-ups.", DRUG_PROD_NAME[r], drugs.st.stock[r], drugs.sellPrice(r));
       }
       case HT_RAID:
-        return "Scout a rival stash, drive to the pin, press E, clear the guards and grab the stash.";
+        return (Gamepad::connected?"Scout a rival stash, drive to the pin, press X, clear the guards and grab the stash.":"Scout a rival stash, drive to the pin, press E, clear the guards and grab the stash.");
       case HT_MARKET:
         return std::string(DRUG_MARKET_ADDR) + "  -  " + drugs.marketWhen();
       case HT_GUIDE:
@@ -229888,7 +229978,7 @@ struct Front {
       ink.text(FN_CAPS, 11.5f, x + 28, y + 130, C(Ink::PAPER, .60f), "STASH RAID");
       if (!drugs.st.raidOn) {
         ink.text(FN_STEN, 28, x + 28, y + 170, C(Ink::PAPER), "NO STASH ON THE BOARD");
-        auto dl = ink.wrap(FN_BODY, 16, "Scout a rival corner, drive to the pin and press E. Clear the guards, then grab the stash. Cash, product and precursors are inside.", w - 80);
+        auto dl = ink.wrap(FN_BODY, 16, (Gamepad::connected?"Scout a rival corner, drive to the pin and press X. Clear the guards, then grab the stash. Cash, product and precursors are inside.":"Scout a rival corner, drive to the pin and press E. Clear the guards, then grab the stash. Cash, product and precursors are inside."), w - 80);
         for (size_t i = 0; i < dl.size(); i++) ink.fit(FN_BODY, 16, x + 28, y + 200 + i * 20, C(Ink::PAPER, .84f), dl[i], w - 80);
         ink.fit(FN_TAPE, 13, x + 28, y + 286, C(Ink::PAPER, .66f), fmt("NEXT AUTO-SCOUT  %d:%02d   -   NERVE COST %d", (int)drugs.st.raidT / 60, (int)drugs.st.raidT % 60, DRUG_RAID_NERVE), w - 80);
       } else {
@@ -229915,7 +230005,7 @@ struct Front {
       ink.fit(FN_TAPE, 13, x + 28, y + 228, C(Ink::PAPER, .72f), DRUG_MARKET_ADDR, w - 80);
       auto dl = ink.wrap(FN_BODY, 16,
                          op ? (here ? "You are at the market. Components are 25% off and product sells for 35% over street right now. Use SUPPLY and SELL."
-                                    : "The market is open in Times Square. Follow the map pin to the Broadway plaza and press E to trade.")
+                                    : (Gamepad::connected?"The market is open in Times Square. Follow the map pin to the Broadway plaza and press X to trade.":"The market is open in Times Square. Follow the map pin to the Broadway plaza and press E to trade."))
                             : "Every third night, when the city stops watching, the Times Square plaza opens for business: raw chemistry at a quarter off, and buyers who pay over the odds.",
                          w - 80);
       for (size_t i = 0; i < dl.size() && i < 4; i++) ink.fit(FN_BODY, 16, x + 28, y + 266 + i * 20, C(Ink::PAPER, .84f), dl[i], w - 80);
@@ -229940,7 +230030,7 @@ struct Front {
       if (hustleGuidePage == 0) {
         float ly = y + 158;
         sect(lx, ly, "SUPPLY", "Buy ION $12, FLUX $6, TAR $14, LUX $10 and GEL $5 from the burner on the SUPPLY tab. Beeper delivery to your stash; at the Night Market in Times Square everything is 25% off.");
-        sect(lx, ly, "STASH RAIDS", "On the RAID tab, scout a rival corner. Drive to the red pin, press E, clear the guards and press E again to grab the stash: cash, product and free mats.");
+        sect(lx, ly, "STASH RAIDS", (Gamepad::connected?"On the RAID tab, scout a rival corner. Drive to the red pin, press X, clear the guards and press X again to grab the stash: cash, product and free mats.":"On the RAID tab, scout a rival corner. Drive to the red pin, press E, clear the guards and press E again to grab the stash: cash, product and free mats."));
         sect(lx, ly, "SELL", "Walk-ups and green buyer pins turn product into cash for more mats. Buyer pins pay more than walk-ups.");
         ink.text(FN_CAPS, 11.5f, rx, y + 132, C(Ink::CAB), "THE MENU");
         float ry = y + 160;
@@ -229959,12 +230049,12 @@ struct Front {
       } else {
         float ly = y + 158;
         sect(lx, ly, "LAB", "Pick a recipe, set the amount, COOK. Mats and nerve are spent up front. Only one batch runs at a time; it keeps cooking while you are out. Up to 10 units.");
-        sect(lx, ly, "SELL", "Walk-ups pay base plus rank. Green buyer pins pay better: drive to the pin and press E. Night Market buyers pay 35% over street.");
+        sect(lx, ly, "SELL", (Gamepad::connected?"Walk-ups pay base plus rank. Green buyer pins pay better: drive to the pin and press X. Night Market buyers pay 35% over street.":"Walk-ups pay base plus rank. Green buyer pins pay better: drive to the pin and press E. Night Market buyers pay 35% over street."));
         sect(lx, ly, "RANK", "XP comes from cooking, walk-ups, delivered pins and raids. Rank 1 opens HALO and VEIL; rank 2 opens PRISM, the Night Market and better rates.");
         float ry = y + 158;
-        sect(rx, ry, "STASH RAID", "Scout on RAID, drive to the red pin and press E. Clear the guards, then press E to grab the stash. Leave and the raid is blown. Nerve cost 8.");
-        sect(rx, ry, "NIGHT MARKET", "Every third night, 20:00-04:00, in Times Square at the Broadway plaza. Rank 2 needed. Follow the yellow pin; press E to open the board. SUPPLY and SELL use night rates. The MARKET tab has the clock and a wait button.");
-        sect(rx, ry, "PINS & KEYS", "Green cash = buyer, red = stash, yellow = Night Market. The footer shows your tab, choose and amount keys; ENTER acts, ESC backs out. In the street, E works the pins.");
+        sect(rx, ry, "STASH RAID", (Gamepad::connected?"Scout on RAID, drive to the red pin and press X. Clear the guards, then press X to grab the stash. Leave and the raid is blown. Nerve cost 8.":"Scout on RAID, drive to the red pin and press E. Clear the guards, then press E to grab the stash. Leave and the raid is blown. Nerve cost 8."));
+        sect(rx, ry, "NIGHT MARKET", (Gamepad::connected?"Every third night, 20:00-04:00, in Times Square at the Broadway plaza. Rank 2 needed. Follow the yellow pin; press X to open the board. SUPPLY and SELL use night rates. The MARKET tab has the clock and a wait button.":"Every third night, 20:00-04:00, in Times Square at the Broadway plaza. Rank 2 needed. Follow the yellow pin; press E to open the board. SUPPLY and SELL use night rates. The MARKET tab has the clock and a wait button."));
+        sect(rx, ry, "PINS & KEYS", (Gamepad::connected?"Green marks a buyer, red a stash and yellow the Night Market. LB and RB change tabs. Use the D-pad to select and adjust amounts. A confirms, B goes back and X works the pins.":"Green cash = buyer, red = stash, yellow = Night Market. The footer shows your tab, choose and amount keys; ENTER acts, ESC backs out. In the street, E works the pins."));
       }
     }
 
@@ -230060,7 +230150,9 @@ struct Front {
       column(74, 201, 1);
     }
     if (page == HOME) {
-      foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", asked ? "Cancel" : under::run.on() ? "Back to work" : "Back to the street"}});
+      if(Gamepad::connected&&title&&!asked)foot({{"@LS","Navigate"},{"@D-PAD","Choose"},{"@A","Select"}});
+      else if(Gamepad::connected)foot({{"@D-PAD","Choose"},{"@A","Select"},{"@B",asked?"Cancel":"Resume"}});
+      else foot({{"W S", "Choose"}, {"ENTER", "Select"}, title ? KeyRow{"MOUSE", "Works too"} : KeyRow{"ESC", asked ? "Cancel" : under::run.on() ? "Back to work" : "Back to the street"}});
       if (W_ < 660) return;
       if (under::run.on())
         under::breakCard(W_ - 340, 200, 296);
@@ -230077,7 +230169,7 @@ struct Front {
     if (page == KEYS) keys(bx, by, bw, bh);
     if (page == OPTIONS) options(bx, by, bw);
 #ifdef _WIN32
-    if (page == OPTIONS && opt == O_MOUSE) {  // here the counts are the mouse's own, so it can be said in centimetres
+    if (page == OPTIONS && opt == O_MOUSE && !Gamepad::connected) {  // here the counts are the mouse's own, so it can be said in centimetres
       const float inch = 2.54f * 360 / (.022f * speed);
       ink.fit(FN_BODY, 16, bx + 28, by + bh + 20, C(Ink::PAPER, .9f),
               fmt("A full turn takes %.1f cm of desk at 800 DPI, %.1f cm at 1600 DPI.", inch / 800, inch / 1600), bw - 56, -1, Hud::ol(1.6f));
@@ -230091,9 +230183,9 @@ struct Front {
     ink.key(ex, by + 24, "ESC", 11.5f);
     spots.push_back({ex - 8, by + 6, 84, 36, 99});
     if (page == KEYS)
-      foot({{"A D", "Other vehicles"}, {"ESC", "Back"}});
+      foot({{Gamepad::connected?"@LB @RB":"A D", "Other vehicles"}, {"ESC", "Back"}});
     else if (page == OPTIONS)
-      foot(slides(opt) ? std::vector<KeyRow>{{"W S", "Choose"}, {"A D", "Change"}, {"MOUSE", "Drag, or turn the wheel"}, {"ESC", "Back"}}
+      foot(slides(opt)&&!Gamepad::connected ? std::vector<KeyRow>{{"W S", "Choose"}, {"A D", "Change"}, {"MOUSE", "Drag, or turn the wheel"}, {"ESC", "Back"}}
                        : std::vector<KeyRow>{{"W S", "Choose"}, {"A D", "Change"}, {"ESC", "Back"}});
     else if (page == GANG)
       foot({{"W S", "Choose"}, {"ENTER", "Join / leave"}, {"ESC", "Back"}});
@@ -230116,7 +230208,7 @@ struct Front {
       spots.push_back({q, y + 10, 50, 44, 100 + i});
       q += 52;
     }
-    ink.fit(FN_STEN, 25, q + 14, y + 33, C(Ink::PAPER), k.name, x + w - 122 - q);
+    ink.fit(FN_STEN, 25, q + 14, y + 33, C(Ink::PAPER), Gamepad::connected?std::string("XBOX   /   ")+k.name:k.name, x + w - 122 - q);
     ink.checkRow(x + 22, y + 62, w - 44, 3.6f, .85f);
     float z = 16.5f;
     while (z > 11 && Hud::list(tab, 0, 0, w - 50, h - 92, z, false) > h - 92) z -= .5f;
@@ -230136,7 +230228,7 @@ struct Front {
       bool on = i == opt;
       if (on) ink.box(x + 18, yy - OPT_H * .5f + .5f, w - 36, OPT_H - 1, 8, C(0x34313b));
       ink.icon(I[i], x + 46, yy, 23, C(on ? Ink::CAB : Ink::PAPER));
-      ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), N[i]);
+      ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), (Gamepad::connected&&i==O_MOUSE)?"Look speed":N[i]);
       ink.box(vx, yy - 14, vw, 28, 6, C(on ? Ink::CAB : 0x24222a));
       if (slides(i)) {
         const float at = trackW * share(i), k = drag == i ? 1.15f : 1;
@@ -278003,8 +278095,8 @@ static void walkMe(const Input &in, float dt) {
   vec3 w;
   float ahead = 0;
   if (can) {
-    ahead = (float)(in.down[K_UP] - in.down[K_DOWN]);
-    w = f * ahead + r * (float)(in.down[K_RIGHT] - in.down[K_LEFT]);
+    ahead = in.axis(K_UP,K_DOWN);
+    w = f * ahead + r * in.axis(K_RIGHT,K_LEFT);
     if (const float l = len(w); l > .01f) w = w / l;
   }
   const bool moves = len(w) > .1f;
@@ -278034,7 +278126,7 @@ static void walkMe(const Input &in, float dt) {
   const bool low = (can && in.down[K_X]) || legs.slideT >= 0;
   if (low != me.crouch && space.stature(me.body, low ? SMALL : TALL)) me.crouch = low;
   // friction and thrust, as in the old arena shooters: quick on the ground, a little say in the air
-  const float top = (me.crouch ? 2.1f : me.sprint ? 6.7f : 4.3f) * st.speed * (ahead < 0 ? .82f : 1.f) * lerpM(1, .68f, sat(held.aim)) * (legs.pain < .4f ? .8f : 1.f) * (1 - .85f * sat(me.grab));
+  const float top = ((in.padX || in.padY) ? std::min(1.f,hypotf(in.axis(K_UP,K_DOWN),in.axis(K_RIGHT,K_LEFT))) : 1.f) * (me.crouch ? 2.1f : me.sprint ? 6.7f : 4.3f) * st.speed * (ahead < 0 ? .82f : 1.f) * lerpM(1, .68f, sat(held.aim)) * (legs.pain < .4f ? .8f : 1.f) * (1 - .85f * sat(me.grab));
   if (me.ground) {
     const float fr = legs.slideT >= 0 ? .35f + 1.3f * legs.slideT : 9.5f, s = len(h);
     if (s > 0) h = h * std::max(0.f, 1 - std::max(s, legs.slideT >= 0 ? 0.f : 1.5f) * fr * dt / std::max(s, 1e-4f));
@@ -294024,6 +294116,10 @@ struct Glass {
     if (tip < 0) return;
     const float a = sat(tipT * 5) * (1 - sat(tipOut));
     std::string s = tipText(tip);
+    if(Gamepad::connected){
+      if(s.find("[W] [A]")==0)s="[@LS] Move    [@LS] Click to run    [@A] Jump";
+      if(s.find("[1] to")==0)s="[@LB] [@RB] Change tools. Bats never run dry";
+    }
     // keycaps want one word
     std::vector<std::pair<std::string, bool>> part;
     std::string w_;
@@ -295700,8 +295796,8 @@ struct JetPilot {
       jetAway=-1;player.toFoot(hero.p,hero.yaw);return false;
     }
     const bool up=k.down[K_UP],down=k.down[K_DOWN];
-    const float steer=float(k.down[K_RIGHT])-float(k.down[K_LEFT]);
-    const float elevator=float(k.down[K_OLLIE])-float(k.down[K_MANUAL]);
+    const float steer=k.axis(K_RIGHT,K_LEFT);
+    const float elevator=k.padPitch!=0?k.padPitch:float(k.down[K_OLLIE])-float(k.down[K_MANUAL]);
     const vec3 old=hero.p;
     time+=DT;cut=std::max(0.f,cut-DT);warn=std::max(0.f,warn-DT);
     if(state==RECOVER){
@@ -295730,7 +295826,7 @@ struct JetPilot {
       // Release the throttle to cruise. Assisted altitude and bank recovery
       // let the pilot look around without immediately diving into the ground.
       float maxV=jetBerth(jetAway).kind?89.f:103.f;
-      speed=clampf(speed+DT*(up*17.f-down*24.f),34.f,maxV);
+      speed=clampf(speed+DT*(k.padY!=0?k.padY*(k.padY>0?17.f:24.f):up*17.f-down*24.f),34.f,maxV);
       bool corridor=hero.p.x>-588&&hero.p.x<-373&&fabsf(hero.p.z-runway)<10 &&
         fabsf(wrapPi(hero.yaw-PI))<.32f && hero.p.y>=17 && hero.p.y<63 && speed<=63 && elevator<=0;
       if(corridor) entryGlide();
@@ -295913,7 +296009,7 @@ static void dashboard(){
   const char *bark=nullptr;
   if(flash>0)bark=cache?"Cache secured    /    +3 TAR":"House tape recovered";
   else if(run.phase==READY && !arrived)
-    bark="LMB  Fire     RMB  Aim     R  Reload     Wheel  Switch weapon";
+    bark=Gamepad::connected?"RT  Fire     LT  Aim     Y  Reload     LB / RB  Switch weapon":"LMB  Fire     RMB  Aim     R  Reload     Wheel  Switch weapon";
   if(bark){
     float w=ink.width(FN_BODY,16,bark)+36,y=ink.H-135;
     ink.box(cx-w*.5f,y-18,w,36,4,tint(dark,.94f));
@@ -296207,6 +296303,7 @@ void JetPilot::panel(const Snap &s,const View &v,float dt,GLuint fb,int pw,int p
     if(stopped)row={{"W","Launch"},{"C","View"},{"F","Leave jet"}};
     else if(state==RETURN)row={{"R","Cancel return"},{"C","View"}};
     else if(state==FINAL||state==ROLL||state==LAUNCH)row={{"C","View"}};
+    else if(Gamepad::connected)row={{"@RT @LT","Throttle / brake"},{"@LS","Bank / climb / dive"},{"@X","Land"},{"@RS","View"}};
     else row={{"W S","Throttle"},{"A D","Bank"},{"SPACE","Climb"},{"SHIFT","Dive"},{"R","Land"},{"C","View"}};
     float total=0;
     for(auto b:row)total+=ink.keysW(b.k,12)+ink.width(FN_BODY,14,b.a)+22;
@@ -296299,7 +296396,15 @@ struct RoomArt {
        type==DINER?S(0xa6b8b0,M_TILE,.55f):type==GALLERY?S(0xe4ddca,M_PAINT,.6f):
        type==GREENHOUSE?S(0x415553,M_TILE,.36f):type==ARCADE?alloy(0x232441):
        type==EXCHANGE?alloy(0x4b4d55):S(0x635f62,M_BRICK,.8f);
-    Finish rail=luxe?brass:dark;
+    if(type==ARCADE)floor=alloy(0x28213f,.239f);
+    if(type==EXCHANGE)floor=S(0x292a37,M_STONE,.205f,0,.68f);
+    if(type==VELVET)floor=alloy(0x452a36,.241f);
+    if(type==DINER&&waterfront){floor=plank(0x834f2a);wall=alloy(0x163c47,.478f);}
+    if(type==DINER&&!waterfront)floor=S(0xc9bb9a,M_TILE,.42f,0,.53f);
+    if(type==PULSE&&waterfront){floor=alloy(0x133846,.174f);wall=alloy(0x083b49,.293f);}
+    if(type==GALLERY){floor=alloy(0x242b3a,.166f);wall=alloy(0x242134,.261f);}
+    if(type==GREENHOUSE)floor=S(0x284339,M_STONE,.28f);
+    Finish rail=luxe?brass:type==LOUNGE?plank(0x583625):dark;
     box({0,-.16f,0},{11,.16f,14},floor);
     box({0,7.99f,0},{11,.19f,14},black);
     for(float s:{-1.f,1.f}){
@@ -296307,28 +296412,28 @@ struct RoomArt {
       box({0,3.9f,14.14f*s},{11,3.9f,.14f},wall);
       box({s*10.91f,.22f,0},{.08f,.22f,14},rail);
       box({s*10.81f,.36f,0},{.023f,.015f,14},emit(key,.31f));
-      for(float y:{3.36f,6.91f}){
+      if(type!=LOUNGE&&type!=DINER&&type!=VELVET)for(float y:{3.36f,6.91f}){
         box({10.89f*s,y,0},{.108f,.13f,14},rail);
         box({10.77f*s,y-.12f,0},{.012f,.022f,14},emit(accent,.24f));
       }
-      for(int i=-3;i<=3;i++){
+      if(type!=LOUNGE&&type!=DINER&&type!=VELVET&&type!=GALLERY&&type!=GREENHOUSE)for(int i=-3;i<=3;i++){
         float z=i*4.f;
         box({10.79f*s,3.87f,z},{.17f,3.85f,.146f},rail,.04f);
         box({10.585f*s,4.52f,z},{.025f,1.96f,.03f},emit(key,.23f));
         rod({s*10.65f,5.63f,z},{s*9,7.51f,z},.106f,rail);
       }
       // Shoulder guide lines lead back towards the foyer.
-      box({s*1.65f,.007f,10.48f},{.033f,.006f,3.44f},emit(key,.24f));
+      if(type!=VELVET&&type!=GREENHOUSE)box({s*1.65f,.007f,10.48f},{.033f,.006f,3.44f},emit(key,.24f));
       for(int i=0;i<6;i++)box({s*1.8f,.008f,8.f+i*.86f},{.088f,.006f,.009f},chrome);
     }
     for(int j=-3;j<=3;j++){
       box({0,7.44f,4.f*j},{11,.175f,.127f},rail);
-      if(!club)for(float x:{-6.7f,0.f,6.7f}){
+      if(type==WORKSHOP||type==GYM)for(float x:{-6.7f,0.f,6.7f}){
         box({x,7.18f,j*4.f},{1.45f,.12f,.29f},dark,.042f);
         box({x,7.04f,j*4.f},{1.34f,.023f,.202f},emit(type==GREENHOUSE?0xd4ffe5:0xffefd7,.45f));
       }
     }
-    for(float x:{-8.f,-5.f,-2.f,2.f,5.f,8.f})rod({x,7.22f,-13.99f},{x,7.22f,13.99f},.098f,rail);
+    if(type==GYM||type==WORKSHOP||type==ARCADE)for(float x:{-8.f,-5.f,-2.f,2.f,5.f,8.f})rod({x,7.22f,-13.99f},{x,7.22f,13.99f},.098f,rail);
     if(type==VELVET){
       for(int i=0;i<216;i++){
         float z=-13.92f+i*.129f;
@@ -296340,12 +296445,14 @@ struct RoomArt {
     // and close-up materials. A tube keeps the source out of faces at eye level.
     for(int j=-2;j<=2;j++){
       float z=5.56f*j;
-      light({0,5.55f,z},club?(type==PULSE?0x879aff:0xff9a77):type==GREENHOUSE?0xc1ffe6:0xffedcf,
-            club?4.7f:9.f,9,{2,0,0},.10f);
+      const unsigned fills[]={0xb9c7ff,0xffb67d,0xffdb94,0xffc28e,0x9481ff,0xffd5a5,0xffdabf,0x9fe5ff,0xe5f2fb,0xc1ffe6};
+      float power[]={4.73f,4.29f,7.45f,5.46f,3.99f,6.94f,6.4f,5.42f,7.82f,5.58f};
+      light({0,5.05f,z},waterfront?0x8cfff6:fills[type],power[type],9,{2,0,0},.14f);
       for(float s:{-1.f,1.f}){
         unsigned c=club?(s<0?key:accent):type==ARCADE?(j%2?key:accent):type==GREENHOUSE?0x9fe5c1:
                     type==LOUNGE||luxe?0xffba70:type==WORKSHOP||type==GALLERY?0xd7e9ff:0xffdfc4;
-        light({s*7.9f,4.27f,z},c,club?4.1f:7.25f,8,{0,0,1.48f},.19f);
+        if(type==DINER||type==WORKSHOP||type==GALLERY||type==GYM)c=s<0?key:accent;
+        light({s*7.9f,4.04f,z},c,club?4.1f:type==ARCADE?4.6f:5.72f,8,{0,0,1.48f},.19f);
       }
     }
   }
@@ -296420,6 +296527,7 @@ struct RoomArt {
     box({x,.104f,z},{.343f,.099f,.57f},black,.03f);
     box({x,.347f,z},{.219f,.236f,.42f},brass,.025f);
     box({x,.597f,z},{.56f,.041f,.81f},plank(0x8e5842),.04f);
+    if(type==LOUNGE&&x<0&&fabsf(z-2.33f)<.1f)return;
     bottle({x+.1f,.639f,z-.15f},0x388053,1.3f);cup({x-.12f,.639f,z+.36f});
     cup({x-.19f,.639f,z-.25f});
   }
@@ -296475,10 +296583,7 @@ struct RoomArt {
       }
     }
     // Backlit identity, stepped proscenium and bands of curved control lights.
-    box({0,3.84f,-13.32f},{4.25f,1.016f,.209f},red?brass:alloy(),.126f);
-    box({0,3.84f,-13.079f},{4.12f,.915f,.059f},black);
-    label({0,3.84f,-13.002f},8.05f);
-    light({0,3.64f,-12.49f},key,5,6.6f,{3.4f,0,0});
+    marquee();
     for(float s:{-1.f,1.f}){
       light({s*3.1f,2,-8.25f},accent,3.2f,5.1f);
       for(int j=0;j<7;j++){
@@ -296496,7 +296601,7 @@ struct RoomArt {
         float a=(i+1)*PI/38;
         rod({3.31f*cosf(a),3.29f+1.66f*sinf(a),-13.68f},{8.9f*cosf(a),3.29f+4.13f*sinf(a),-13.68f},.028f,brass);
       }
-    }else{
+    }else if(!waterfront){
       for(int j=0;j<4;j++)for(float s:{-1.f,1.f}){
         rod({s*(6.61f+j*.65f),1.1f,-12.94f},{s*(1.9f+j*.65f),5.87f+j*.35f,-12.94f},.051f,emit(j%2?key:accent,.37f));
         rod({s*(1.9f+j*.65f),5.87f+j*.35f,-12.94f},{0,5.87f+j*.35f,-12.94f},.051f,emit(j%2?key:accent,.37f));
@@ -296562,7 +296667,7 @@ struct RoomArt {
       }
       for(float r:{5.36f,5.54f,5.91f})arc({0,.01f,-.5f},{r,0,0},{0,0,r},.013f,emit(r>5.7f?key:accent,.28f),TAU,88);
     }else{
-      for(float z:{-5.93f,0.f,5.93f})rig(z);
+      if(!waterfront)for(float z:{-5.93f,0.f,5.93f})rig(z);
       for(float s:{-1.f,1.f}){
         for(int i=0;i<5;i++){
           float xx=6.18f-i*.40f;
@@ -296596,17 +296701,18 @@ struct RoomArt {
       float h=.091f+.208f*(.5f+.5f*sinf(t*5+p))+.292f*smooth(.06f,.89f,cosf(t*3.38f-p*.33f));
       box({(i-23.5f)*.109f,.196f+h*.5f,-8.93f},{.037f,h*.5f,.023f},emit(i%4?key:accent,.34f));
     }
-    float tempo=red?.46f:.94f;
+    float tempo=red?.46f:waterfront?.342f:.94f;
     for(float s:{-1.f,1.f})for(int i=0;i<3;i++){
       float z=red?(i-1)*5.64f:(i-1)*5.93f;
       vec3 p{s*(red?7.88f:3.66f),red?5.39f:5.86f,z};
+      if(waterfront)rod(p,{p.x,7.46f,z},.046f,dark);
       vec3 at{4.48f*sinf(t*tempo+i*2.09f)*s,.067f,z*.59f+3.06f*cosf(t*tempo+i)};
       vec3 d=norm(at-p);
       unsigned c=(s<0)==(i==1)?key:accent;
       rod(p-d*.11f,p+d*.29f,.205f,black,14);
       rod(p+d*.29f,p+d*.319f,.151f,emit(c,.91f),16);
       Light l=fixture(p+d*.39f,c,red?17.f:21.f,15,{},2.1f);l.d=d;l.cone=red?.971f:.986f;R.lights.push_back(l);
-      if(!red)for(float t:{-1.f,1.f}){
+      if(!red&&!waterfront)for(float t:{-1.f,1.f}){
         vec3 a{7.5f*s,5.89f,z},b{at.x*.7f,.111f,at.z+1.13f*t};
         rod(a,b,.0067f,emit(c,.27f),5);
       }
@@ -296657,10 +296763,7 @@ struct RoomArt {
     if(type==DINER){for(int i=0;i<5;i++)cup({-2.52f+i*.21f,1.105f,-9.5f});}
     else if(type==GREENHOUSE||type==LOUNGE)plant({-2.31f,1.108f,-9.456f},.39f,0x6bb562);
     else console({-1.82f,1.105f,-9.65f},.25f,accent,.82f);
-    box({0,4.79f,-13.379f},{4.435f,1.05f,.221f},face,.12f);
-    box({0,4.79f,-13.114f},{4.34f,.967f,.058f},black,.041f);
-    label({0,4.79f,-13.048f},8.42f);
-    light({0,4.25f,-12.27f},key,4,6.36f,{2.99f,0,0});
+    marquee();
     for(float side:{-1.f,1.f}){
       pendant({side*2.15f,3.28f,-9.5f});
       for(float z:{-10.87f,10.87f}){
@@ -296884,7 +296987,7 @@ struct RoomArt {
       bottle({x,.89f,z},0xd32627);bottle({x,.89f,z+.18f},0xf7b02c,.82f);
       pendant({x,2.554f,z});
     }
-    for(int i=0;i<17;i++)for(int j=0;j<17;j++)if((i+j)%2)
+    if(!waterfront)for(int i=0;i<17;i++)for(int j=0;j<17;j++)if((i+j)%2)
       box({-3.53f+i*.437f,.004f,-5.84f+j*.837f},{.218f,.003f,.418f},alloy(0x33404a));
     for(float s:{-1.f,1.f}){
       rod({s*4.01f,4.55f,-11.03f},{s*4.01f,4.55f,12.41f},.056f,emit(key,.56f));
@@ -297436,6 +297539,685 @@ struct RoomArt {
       }
     }
   }
+  // Channel letters built from individual bent tubes. A dim metal return
+  // behind each stroke keeps the word readable in the middle of a light sweep.
+  void tubes(const char *text,vec3 p,float height,unsigned color,float skew=0){
+    static const char *path[]={
+      "000516364540 0242", // A
+      "00063645443303 3342413000", // B
+      "4536160501103041", // C
+      "00063645413000", // D
+      "46060040 0333", // E
+      "460600 0333", // F
+      "45361605011030414323", // G
+      "0006 4046 0343", // H
+      "062646 2620 0040", // I
+      "0040314606", // J
+      "0006 460240", // K
+      "060040", // L
+      "0006234640", // M
+      "00064046", // N
+      "163645413010010516", // O
+      "00063645443303", // P
+      "163645413010010516 2240", // Q
+      "00063645443303 1340", // R
+      "453616050413334241301001", // S
+      "0646 2620", // T
+      "060110304146", // U
+      "062046", // V
+      "0600214046", // W
+      "0640 0046", // X
+      "062346 2320", // Y
+      "06460040" // Z
+    };
+    float u=height/6.f;
+    float start=(float(strlen(text))*6.22f-2.22f)*.5f;
+    for(int i=0;text[i];i++){
+      if(text[i]<'A'||text[i]>'Z')continue;
+      auto pts=path[text[i]-'A'];vec3 last;bool pen=false;
+      while(*pts){
+        if(*pts==' '){pen=false;pts++;continue;}
+        float x=pts[0]-'0',y=pts[1]-'0';pts+=2;
+        vec3 q=p+vec3{u*(6.22f*i+x-start+skew*(y-3.f)),u*(y-3.f),0};
+        if(pen&&len2(last-q)>.000001f){
+          vec3 back{0,0,.62f*u};
+          rod(last-back,q-back,.487f*u,alloy(0x302a31),8);
+          rod(last,q,.242f*u,emit(color,.47f),8);
+        }
+        oval(q,vec3{.247f,.247f,.247f}*u,emit(color,.48f),7);
+        last=q;pen=true;
+      }
+    }
+  }
+  void marquee(){
+    const float h=club?3.85f:4.71f;
+    const bool warm=type==EXCHANGE||type==VELVET||type==DINER;
+    if(!club){
+      Finish bg=type==LOUNGE?plank(0x341e17):type==GREENHOUSE?alloy(0x073933):black;
+      box({0,h,-13.72f},{5.f,1.12f,.18f},bg,.094f);
+      if(type==DINER||type==WORKSHOP||type==ARCADE){
+        for(float sign:{-1.f,1.f})
+          box({0,h+sign*1.04f,-13.48f},{4.94f,.023f,.017f},emit(accent,.31f));
+      }
+    }else{
+      box({0,h,-13.38f},{4.19f,1.02f,.14f},warm?brass:dark,.109f);
+      box({0,h,-13.19f},{4.095f,.938f,.06f},black,.058f);
+    }
+    const float z=club?-12.96f:-13.34f;
+    const float size=std::min(1.37f,8.52f/float(strlen(vName[type])));
+    tubes(vName[type],{0,h+(waterfront?.187f:0),z},waterfront?size*.73f:size,
+      type==VELVET?0xffb779:key,(type==WORKSHOP||type==PULSE||type==DINER)?.22f:0.f);
+    if(waterfront){
+      tubes(club?"TIDE":"DOCK",{0,h-.628f,z},.342f,accent);
+      for(float s:{-1.f,1.f})for(float y:{-.66f,-.58f})
+         rod({s*1.09f,h+y,z},{s*2.961f,h+y,z},.014f,emit(accent,.34f),6);
+    }
+    light({0,h-.15f,z+.56f},key,2.4f,5.5f,{3.4f,0,0});
+  }
+  // An inset skyline seen through a row of dark mullions. Windows are built
+  // on two planes, with tiny rooftop strobes and an elevated rail in front.
+  void panorama(float x,float y,float z,float hw,float hh,bool cold){
+    auto sky=emit(cold?0x2a4664:0x542a45,.125f);
+    box({x,y,z},{hw+.06f,hh+.06f,.058f},black);
+    box({x,y,z+.065f},{hw,hh,.013f},sky);
+    int towers=int(hw*4.f);
+    float w=hw*2.f/towers;
+    for(int i=0;i<towers;i++){
+      float tx=x-hw+(i+.5f)*w,top=y+hh*rng.r(-.57f,.826f);
+      float depth=z+.13f+(i%3)*.033f;
+      box({tx,(top+y-hh)*.5f,depth},{w*.46f,(top-y+hh)*.5f,.037f},alloy(i%3?0x07121f:0x162134));
+      if(i%4==0){
+        rod({tx,top,depth},{tx,top+.203f,depth},.014f,black,6);
+        box({tx,top+.215f,depth},{.018f,.019f,.017f},emit(0xff2034,.35f));
+      }
+      for(float fy=y-hh+.15f;fy<top-.06f;fy+=.166f){
+        if(rng.i(3)>0)box({tx,fy,depth+.045f},{w*.348f,.017f,.008f},
+          emit(rng.i(6)==0?0xffad4d:cold?0x7bcfff:0xff9c9b,rng.r(.038f,.239f)));
+      }
+    }
+    for(float side:{-1.f,1.f})for(int i=0;i<5;i++)
+      box({x+hw*side*(.111f+i*.219f),y,z+.302f},{.042f,hh,.043f},black);
+    for(float side:{-1.f,1.f})
+      box({x,y+side*hh,z+.24f},{hw+.08f,.063f,.197f},chrome);
+    box({x,y-.62f*hh,z+.38f},{hw,.033f,.02f},brass);
+  }
+  // Pressed ceiling shells with a coffered lip. Cladding defines a separate
+  // silhouette above every threshold without encroaching on the walk mesh.
+  void soffit(float x,float z,float hw,float hd,float y,Finish face,unsigned tint){
+    box({x,y+.194f,z},{hw,.19f,hd},face,.068f);
+    for(float s:{-1.f,1.f}){
+      box({x+s*(hw-.135f),y-.012f,z},{.024f,.02f,hd-.1f},emit(tint,.22f));
+      box({x,y-.012f,z+s*(hd-.114f)},{hw-.12f,.02f,.024f},emit(tint,.22f));
+    }
+  }
+  void crown(float x,float z,float r,float y,unsigned c,Finish trim){
+    vec3 hub{x,y,z};
+    arc(hub,{r,0,0},{0,0,r},.091f,trim,TAU,48);
+    arc(hub-vec3{0,.073f,0},{r,0,0},{0,0,r},.038f,emit(c,.366f),TAU,48);
+    for(int j=0;j<4;j++){
+      vec3 p=hub+yawDir(j*PI*.5f+.7854f)*r;
+      rod(p,{p.x,7.53f,p.z},.017f,trim,7);
+    }
+  }
+
+  void velvetHall(){
+    // Two galleries frame a deep scalloped proscenium. Sew the folds from
+    // continuous panels so the lower gold piping follows the cloth exactly.
+    auto hem=[](float x,int layer){
+      float a=PI*x/8.35f;
+      float y=6.03f+.85f*cosf(a*2)-.24f*layer;
+      return vec3{x,y,-8.325f+.131f*sinf(9*x+layer)+.153f*layer};
+    };
+    for(int layer=0;layer<=1;layer++){
+      for(int j=0;j<152;j++){
+        vec3 a=hem(j*.11f-8.36f,layer),b=hem((j+1)*.11f-8.36f,layer);
+        m.st=soft(layer?0x8e1238:0x5e0a2b);
+        vec3 u{b.x,7.44f,b.z},v0{a.x,7.44f,a.z};
+        m.quad(a,b,u,v0);m.quad(b,a,v0,u);
+        rod(a,b,.027f,brass,7);
+        if(layer&&j%3==0)
+          rod(a,a-vec3{0,.146f,0},.016f,emit(0xffbe71,.18f),7);
+      }
+    }
+    for(float side:{-1.f,1.f}){
+      for(int j=0;j<18;j++){
+        float f=j/17.f;
+        vec3 gather{side*(6.23f+f*.42f),2.33f,-8.05f-.096f*cosf(j*2.6f)};
+        Finish silk=soft(j%2?0x98152c:0x701125);
+        m.st=silk;
+        m.cyl(gather,{side*(5.2f+f*3.35f),7.58f,-8.23f+.093f*sinf(j*2.6f)},.055f,.159f,9);
+        m.cyl({side*(6.14f+f*.58f),.055f,-8.05f-.06f*cosf(j*2.6f)},gather,.096f,.041f,9);
+      }
+      round({side*6.43f,2.29f,-8.05f},.093f,.344f,brass);
+      for(float z:{-5.64f,0.f,5.64f}){
+        vec3 center{side*8.3f,4.24f,z};
+        for(int i=-3;i<=3;i++){
+          vec3 q=center+vec3{0,1.52f,.54f*i};
+          rod(center,q,.021f,brass);
+          oval(q,{.046f,.162f,.046f},emit(0xffb662,.32f),8);
+        }
+        light(center+vec3{-.55f*side,.59f,0},0xff6953,1.82f,4.65f,{0,0,1.5f});
+      }
+    }
+    for(float side:{-1.f,1.f}){
+      box({side*4.08f,6.994f,0},{.041f,.058f,13.93f},brass);
+      for(int j=-7;j<=7;j++)
+        box({side*4.08f,7.05f,j*1.79f},{4.088f,.063f,.047f},plank(0x9b692a));
+    }
+    box({0,.007f,10.22f},{1.59f,.007f,3.54f},soft(0x64112b));
+    for(float side:{-1.f,1.f})
+      box({side*1.52f,.017f,10.22f},{.025f,.004f,3.54f},brass);
+    // Inlaid brass sunburst, quartered like a ballroom parquet medallion.
+    for(int i=0;i<32;i++){
+      float a=i*TAU/32;vec3 p{0,.014f,-.5f};
+      for(float s:{-1.f,1.f})
+        rod(p+yawDir(a)*4.98f,p+yawDir(a+s*.097f)*(i%4?4.11f:2.73f),.012f,brass,6);
+    }
+    light({0,4.26f,-.5f},0xffcf81,4.36f,6.43f);
+  }
+  void fuseHall(){
+    // A chain of receding chamfered portals anchors the rig to both side bays.
+    for(int i=0;i<6;i++){
+      float z=8.24f-i*3.34f;
+      for(float side:{-1.f,1.f}){
+        vec3 a{side*8.19f,3.32f,z},b{side*5.56f,5.91f,z},d{side*2.69f,5.91f,z};
+        rod(a,b,.144f,dark);rod(b,d,.144f,dark);rod(d,{d.x,7.68f,z},.06f,chrome);
+        vec3 dz{0,0,.135f};
+        for(int j=0;j<5;j++){
+          vec3 delta=(b-a)/5.f;
+          rod(a+dz+delta*(j+.045f),a+dz+delta*(j+.92f),.047f,emit((i+j)%3?key:accent,.42f));
+        }
+        rod(b+dz,d+dz,.04f,emit(i%3?accent:key,.33f));
+      }
+    }
+    for(float side:{-1.f,1.f}){
+      for(int i=0;i<14;i++){
+        float z=i-7.f;
+        box({side*5.967f,.012f,z},{.17f,.011f,.25f},black);
+        box({side*5.967f,.025f,z},{.13f,.006f,.065f},emit(i%2?key:accent,.31f));
+      }
+    }
+    // Cables to the overhead pulse scanner.
+    for(float x:{-2.52f,2.52f})for(float z:{-2.26f,2.26f})
+      rod({x,5.59f,z},{x,7.41f,z},.026f,chrome);
+    for(float s:{-1.f,1.f}){
+      box({0,5.56f,s*2.26f},{2.59f,.093f,.091f},black);
+      box({s*2.52f,5.56f,0},{.077f,.093f,2.26f},black);
+    }
+  }
+  void tideHall(){
+    // A diving bell with slatted turquoise observation windows.
+    for(float side:{-1.f,1.f}){
+      for(float z:{-8.f,-2.61f,2.61f,8.f}){
+        if(side>0&&fabsf(z)<4.f)continue;
+        vec3 p{side*10.47f,4.74f,z};
+        rod(p,p+vec3{-.081f*side,0,0},1.461f,emit(0x053b4b,.158f),44);
+        p.x-=side*.09f;
+        arc(p,{0,0,1.58f},{0,1.58f,0},.152f,alloy(0x28657d),TAU,48);
+        arc(p,{0,0,1.423f},{0,1.423f,0},.03f,emit(accent,.24f),TAU,40);
+        for(int j=-4;j<=4;j++){
+          float a=j*.311f,r=sqrtf(2.025f-a*a);
+          rod(p+vec3{-.04f*side,a,-r},p+vec3{-.04f*side,a,r},.026f,alloy(),8);
+        }
+      }
+      for(int i=0;i<22;i++){
+        float z=-11.61f+i*1.08f,y=5.81f+.38f*cosf(i*.48f);
+        vec3 a{side*10.62f,y-2.13f,z},b{side*7.61f,y,z},d{side*4.04f,y+.94f,z};
+        auto f=i%5?alloy(0x1d4855):emit(0x56efcd,.3f);
+        rod(a,b,.074f,f);rod(b,d,.074f,f);
+      }
+    }
+    for(int j=0;j<15;j++){
+      float a=j/14.f;
+      vec3 p{0,3.05f,-13.496f+j*.013f};
+      float r=2.63f+a*6.92f;
+      arc(p,{r,0,0},{0,2.32f+1.79f*sinf(PI*a),0},.034f,emit(j%5?0x106d97:accent,.29f),PI,38);
+    }
+  }
+  void oceanRay(float t){
+    // Swimming hologram, paired deforming wing skins and a streaming tail.
+    mat4 was=m.X;
+    m.X=mAt({1.66f*sinf(t*.28f),3.51f+.153f*sinf(t*1.55f),.13f+3.46f*cosf(t*.353f)},.47f*sinf(.68f*t));
+    auto wing=[&](float f,int s,float v){
+      float thick=(1.f-f)*(1.f-f)*1.31f+.077f;
+      float z=-.62f+1.63f*f+v*thick;
+      return vec3{s*2.78f*f,.6f*f*f*sinf(1.97f*t-2.61f*f+.36f*v)+.166f*(1.f-f)*cosf(1.57f*v),z};
+    };
+    for(int s:{-1,1}){
+      for(int i=0;i<15;i++){
+        float a=i/15.f,b=(i+1)/15.f;
+        for(int j=-4;j<4;j++){
+          float f=j/4.f,g=f+.25f;
+          vec3 A=wing(a,s,f),B=wing(b,s,f),C=wing(b,s,g),D=wing(a,s,g);
+          m.st=emit((j+i)%2?0x036b96:0x147dae,.19f);m.quad(A,B,C,D);m.quad(D,C,B,A);
+          if(i%3==0)rod(A,D,.012f,emit(0x5fbfe8,.37f),5);
+          if(j==-4||j==3)rod(j<0?A:D,j<0?B:C,.022f,emit(accent,.62f),6);
+        }
+      }
+      vec3 chin{s*.22f,.076f,.57f};
+      rod(chin,chin+vec3{s*.19f,.11f,.39f},.076f,emit(accent,.29f));
+      oval({s*.28f,-.024f,.21f},{.068f,.093f,.139f},emit(0xffe491,.59f));
+    }
+    vec3 last{0,0,-1.86f};
+    for(int i=1;i<=16;i++){
+      float k=i*.0625f;
+      vec3 next{.55f*k*sinf(t*2.13f-k*5),.227f*k*sinf(t*1.97f-k*4),-1.86f-k*2.72f};
+      rod(last,next,.05f-k*.035f,emit(accent,.36f),6);last=next;
+    }
+    R.lights.push_back(fixture(xform(m.X,{}),0x38fbe4,3.1f,5.37f,{1.44f,0,0},.33f));m.X=was;
+  }
+  void pulseScanner(float t){
+    for(int i=0;i<=30;i++){
+      float x=(i-15)*.162f,q=t*3.04f+i*.41f;
+      float y=4.744f+.279f*sinf(q)+.275f*cosf(.4f*q-t*1.08f);
+      rod({x,5.546f,-2.21f},{x,y,-2.21f},.012f,black,6);
+      rod({x,y,-2.21f},{x,y,2.21f},.042f,emit(i%4?key:accent,.358f+.165f*sinf(q)),9);
+      rod({x,y,2.21f},{x,5.546f,2.21f},.012f,black,6);
+    }
+    for(float s:{-1.f,1.f})
+      R.lights.push_back(fixture({1.2f*s,4.348f+.198f*sinf(t*3.f),0},s<0?key:accent,2.5f,6,{0,0,1.86f},.33f));
+  }
+
+  void investmentHall(){
+    // Black granite and brass inlay, tall mullioned frosted windows, three
+    // different settlement clocks facing the trading desks.
+    for(float side:{-1.f,1.f}){
+      panorama(side*7.79f,3.54f,-13.805f,2.38f,2.98f,true);
+      for(int j=0;j<20;j++){
+        float z=j*1.35f-12.65f;
+        box({side*1.272f,.008f,z},{.024f,.005f,.49f},brass);
+        box({side*1.26f,.008f,z+.569f},{.104f,.006f,.021f},brass);
+      }
+      soffit(side*7.63f,0,3.35f,13.95f,6.775f,alloy(0x261d1e),0xffbd66);
+      for(int i=0;i<5;i++){
+        float z=i*4.83f-8.47f;
+        box({side*5.61f,6.58f,z},{2.916f,.135f,.16f},brass,.045f);
+        box({side*5.61f,6.427f,z},{2.719f,.018f,.095f},emit(0xffdf9a,.303f));
+      }
+    }
+    for(int i=-1;i<=1;i++){
+      vec3 p{i*2.53f,3.73f,2.93f};
+      for(float q:{-1.f,1.f})rod(p+vec3{q*.62f,.35f,0},p+vec3{q*.62f,3.64f,0},.027f,brass);
+      rod(p,p+vec3{0,0,.142f},.84f,alloy(0x0d1723),46);
+      arc(p+vec3{0,0,.12f},{.876f,0,0},{0,.876f,0},.056f,brass,TAU,52);
+      for(int j=0;j<24;j++){
+        vec3 h{cosf(j*TAU/24),sinf(j*TAU/24),0};
+        rod(p+h*.792f+vec3{0,0,.164f},p+h*(j%2?.743f:.642f)+vec3{0,0,.164f},.02f,j%2?brass:emit(key,.36f),6);
+      }
+      light(p+vec3{0,.4f,.62f},0xffbd66,1.52f,3.47f);
+    }
+    for(int i=0;i<4;i++)crown(0,-8+i*.4f,1.265f+i*.53f,4.52f+i*.526f,0xffd497,brass);
+    for(float x:{-2.f,2.f}){
+      box({x,.67f,-8.934f},{.22f,.272f,.037f},black,.026f);
+      callSeal({x,.66f,-8.879f},{.104f,0,0},{0,.17f,0},.017f,.32f);
+    }
+  }
+  void tradingClocks(float t){
+    for(int i=-1;i<=1;i++){
+      vec3 p{i*2.53f,3.73f,3.115f};
+      auto hand=[&](float a,float length,float w,Finish f){
+        vec3 dir{sinf(a),cosf(a),0};
+        rod(p-dir*.11f,p+dir*length,w,f);p.z+=.021f;
+      };
+      hand(1.f+2.55f*i+t*.00014544f,.414f,.046f,emit(0xffde9d,.41f));
+      hand(.87f+t*.0017453f,.629f,.03f,emit(0xffe6c1,.42f));
+      hand(.10472f*floorf(t),.714f,.013f,emit(accent,.434f));
+      oval(p,{.082f,.082f,.034f},brass);
+    }
+  }
+  void readingRoom(){
+    // Offset timber trays and amber paper lanterns replace the warehouse
+    // trusses. The matching game lives on the nearest library table.
+    for(float side:{-1.f,1.f}){
+      auto cedar=plank(0x874631);
+      soffit(side*7.362f,0,3.59f,13.94f,4.88f,cedar,0xf5bd70);
+      for(int j=0;j<32;j++)
+        box({side*7.33f,4.756f,j*.849f-13.2f},{3.56f,.17f,.067f},plank(0x673b2b));
+      for(float z:{-4.58f,2.33f,9.12f}){
+        box({side*6.38f,3.945f,z},{2.578f,.276f,2.377f},cedar,.076f);
+        box({side*6.28f,3.61f,z},{2.241f,.036f,1.974f},soft(0xae7045));
+        for(int i=-5;i<=5;i++){
+          float q=i*.401f;
+          rod({side*4.24f,3.566f,z+q},{side*8.46f,3.566f,z+q},.032f,brass);
+        }
+        light({side*6.35f,3.49f,z},0xffbd76,3.16f,5.08f,{0,0,1.47f});
+      }
+    }
+    for(int i=0;i<18;i++){
+      float x=(i%2?.83f:-1.f)*(1.57f+.74f*cosf(i*3.47f)),y=4.23f+.58f*sinf(i*2.78f);
+      vec3 p{x,y,i*1.316f-10.69f};
+      float r=.269f+i%3*.065f;
+      rod(p,p+vec3{0,7.53f-y,0},.016f,black,7);
+      oval(p,{r,.43f,r},emit(i%3?0xffcd86:0xff7a37,.236f),16);
+      for(int k=-3;k<=3;k++){
+        float q=k*.107f,h=r*sqrtf(1.f-q*q/(.43f*.43f));
+        arc(p+vec3{0,q,0},{h,0,0},{0,0,h},.011f,cedarBand(),TAU,18);
+      }
+      round({x,y-.392f,p.z},.031f,.173f,brass);
+      rod({x,y-.391f,p.z},{x,y-.682f,p.z},.019f,soft(0xbe442e));
+    }
+    for(int i=0;i<6;i++)for(int j=0;j<4;j++){
+      vec3 p{-5.943f+(j-1.5f)*.146f,.662f,2.33f+(i-2.5f)*.158f};
+      box(p,{.061f,.023f,.069f},plank(0x49191a),.01f);
+      box(p+vec3{0,.026f,0},{.046f,.005f,.051f},emit((i+j)%3?key:accent,.114f));
+    }
+  }
+  static Finish cedarBand(){return plank(0x803618);}
+  void gameHall(){
+    // A neon racing stripe underfoot doubles as a vanishing-point game grid.
+    for(int i=-13;i<=13;i++)box({0,.006f,float(i)},{10.81f,.005f,.009f},emit(0x7450ca,.162f));
+    for(int i=-10;i<=10;i++)box({float(i),.008f,0},{.009f,.006f,13.732f},emit(i%3?0x7450ca:key,.128f));
+    for(float side:{-1.f,1.f}){
+      vec3 center{side*5.7f,3.592f,6.53f};
+      box(center,{2.22f,.526f,.097f},black,.055f);
+      tubes(side<0?"BLAST":"EXTRA",center+vec3{0,0,.179f},.684f,side<0?accent:key,.16f);
+      for(float s:{-1.f,1.f}){
+        float x=center.x+s*1.79f;
+        rod({x,3.99f,center.z},{x,7.35f,center.z},.023f,alloy());
+      }
+      for(int j=0;j<6;j++){
+        float z=10.f-3.98f*j;
+        vec3 a{side*3.61f,4.62f,z},d{side*2.54f,5.698f,z};
+        rod(a,d,.08f,black);rod({d.x,d.y,z},{0,d.y,z},.08f,black);
+        rod(a+vec3{0,0,.08f},d+vec3{0,0,.08f},.039f,emit(j%2?accent:key,.46f));
+        rod(d+vec3{0,0,.08f},{0,d.y,z+.08f},.039f,emit(j%2?accent:key,.46f));
+        rod(d,{d.x,7.39f,z},.021f,chrome);
+      }
+    }
+    // A pair of original space racers, inverted thruster bells and wing pods.
+    for(float s:{-1.f,1.f}){
+      vec3 ship{5.57f*s,4.136f,-.41f};
+      m.st=alloy(0x7642a8,.182f);m.cyl(ship-vec3{0,0,1.48f},ship+vec3{0,0,1.923f},.418f,.061f,18);
+      oval(ship+vec3{0,.229f,.08f},{.356f,.324f,.732f},alloy(0x1d3a55,.104f));
+      for(float d:{-1.f,1.f}){
+        vec3 end=ship+vec3{d*1.598f,.126f,-1.05f};
+        rod(ship+vec3{0,0,.451f},end,.183f,chrome);
+        rod(ship-vec3{0,0,.993f},end,.131f,dark);
+        rod(end-vec3{0,0,.6f},end+vec3{0,0,.812f},.182f,alloy(0xb2c5d6));
+        rod(end+vec3{0,0,.82f},end+vec3{0,0,.873f},.159f,emit(d<0?key:accent,.63f));
+        rod(end,{end.x,7.58f,end.z},.016f,black,7);
+      }
+      light(ship-vec3{0,.69f,0},s<0?key:accent,4.1f,5.9f,{1.27f,0,0});
+    }
+  }
+  void neonComets(float t){
+    for(int i=0;i<8;i++){
+      float s=i%2?-1.f:1.f,x=s*(.76f+.177f*i),z=12.f-fmodf(i*4.27f+t*(4.97f+i*.34f),24.f);
+      box({x,.018f,z},{.031f,.004f,.466f},emit(i%3?accent:key,.34f));
+      box({x,.018f,z-.55f},{.064f,.004f,.063f},emit(0xd0ffff,.52f));
+    }
+  }
+  void canteen(){
+    // Two independent fit-outs. The inland counter has a red enamel lightbox,
+    // a city view and open pass. The dock has a lacquered hull and fish tanks.
+    const auto enamel=alloy(waterfront?0x0d5256:0xaa282b,.224f);
+    if(waterfront){
+      for(int i=-2;i<=2;i++){
+        float z=i*4.6f+1;
+        rod({-10.885f,2.4f,z},{-10.651f,2.4f,z},1.614f,emit(0x08628b,.165f),38);
+        light({-9.76f,2.58f,z},0x52fce6,1.76f,3.8f);
+      }
+      for(int j=0;j<13;j++){
+        float z=j*2.15f-12.77f;
+        arc({0,3.51f,z},{10.24f,0,0},{0,2.74f,0},.133f,plank(0x664029),PI,38);
+        if(j%2==0)arc({0,3.51f,z},{10.18f,0,0},{0,2.61f,0},.034f,emit(accent,.24f),PI,38);
+      }
+      for(int i=0;i<18;i++)
+        box({0,.007f,i*1.472f-12.67f},{3.92f,.005f,.017f},brass);
+      for(float x:{-6.97f,6.97f}){
+        vec3 p{x,2.88f,-13.751f};
+        for(int i=0;i<8;i++){
+          vec3 a{cosf(i*PI*.25f),sinf(i*PI*.25f),0};
+          rod(p,p+a*2.193f,.048f,brass);
+          rod(p+a*1.896f,p+a*2.19f,.077f,plank(0x6a2f14));
+        }
+        rod(p-vec3{0,0,.141f},p+vec3{0,0,.227f},.41f,brass,24);
+        arc(p,{1.71f,0,0},{0,1.71f,0},.147f,plank(0x6b391d),TAU,52);
+        arc(p,{1.54f,0,0},{0,1.54f,0},.031f,emit(key,.32f),TAU,52);
+      }
+    }else{
+      mat4 old=m.X;m.X=mYaw(-PI*.5f);
+      panorama(0,3.15f,-10.891f,10.8f,1.74f,false);
+      m.X=old;
+      for(float side:{-1.f,1.f}){
+        soffit(side*7.61f,0,3.29f,13.951f,5.04f,enamel,0xffac55);
+        for(float x:{4.526f,7.63f,10.386f})box({side*x,4.946f,0},{.072f,.071f,13.59f},chrome);
+      }
+      for(int i=0;i<6;i++){
+        float z=i*4.31f-10.84f;
+        box({0,5.31f,z},{3.54f,.189f,.514f},enamel,.142f);
+        box({0,5.11f,z},{3.4f,.022f,.381f},emit(0xffe6b2,.26f),.021f);
+        for(float s:{-1.f,1.f})rod({s*3,5.421f,z},{s*3,7.548f,z},.041f,chrome);
+      }
+    }
+    // A staffed kitchen at the rear with heat hoods, plate stacks and order slips.
+    box({0,1.859f,-13.79f},{4.57f,1.639f,.16f},alloy(0x345054));
+    box({0,1.155f,-13.448f},{4.46f,.072f,.315f},chrome,.038f);
+    for(int j=-4;j<=4;j++){
+      float x=j*.963f;
+      if(j%2)for(int i=0;i<7;i++)
+        round({x,1.245f+i*.042f,-13.45f},.017f,.239f,S(0xfae8c1,M_PAINT),16);
+      else{
+        round({x,1.449f,-13.474f},.179f,.28f,alloy());
+        round({x,1.649f,-13.474f},.026f,.29f,chrome);
+        round({x,1.697f,-13.474f},.044f,.054f,black);
+      }
+      box({x,2.713f,-13.45f},{.461f,.305f,.41f},enamel,.041f);
+      box({x,2.399f,-13.43f},{.415f,.014f,.22f},emit(0xffbb60,.39f));
+    }
+    for(float side:{-1.f,1.f}){
+      light({side*2.56f,2.19f,-12.978f},0xffb866,1.67f,3.89f,{1.56f,0,0});
+      vec3 p{side*2.411f,3.317f,-9.41f};
+      for(float s:{-1.f,1.f}){
+        float x=p.x+s*1.822f;
+        rod({x,3.293f,p.z},{x,6.14f,p.z},.031f,chrome);
+      }
+      box(p,{1.989f,.49f,.107f},black,.079f);
+      tubes(side<0?(waterfront?"FRESH":"OPEN"):(waterfront?"CATCH":"HOT"),p+vec3{0,0,.238f},.545f,side>0?key:accent,.18f);
+    }
+    // Tray and colour-coded plates on the working side of the counter.
+    vec3 tray=waterfront?vec3{7.811f,1.161f,.12f}:vec3{-.82f,1.136f,-9.32f};
+    box(tray,{.282f,.022f,.41f},chrome,.018f);
+    for(float s:{-1.f,1.f}){
+      vec3 p=tray+vec3{0,.052f,.192f*s};
+      round(p,.022f,.164f,S(0xfaf2d6,M_PAINT),24);
+      oval(p+vec3{0,.055f,0},{.109f,.052f,.116f},S(s>0?0xc47837:0x7d9845,M_PLAIN));
+    }
+  }
+  void shoal(float t){
+    for(int j=-2;j<=2;j++)for(int i=0;i<5;i++){
+      float q=t*(.61f+.052f*i)+j*.953f+i*3.13f;
+      float z=1+j*4.6f+1.079f*cosf(q),y=2.41f+.447f*sinf(2*q)+i*.173f-.44f;
+      vec3 p{-10.596f,y,z};
+      auto scales=emit(i%3?0xffba70:0x44fff8,.293f);
+      oval(p,{.042f,.093f,.229f},scales,10);
+      float dir=.31f*sinf(q);
+      for(float side:{-1.f,1.f})
+        rod(p+vec3{0,0,dir*.44f},p+vec3{0,side*.102f,dir},.029f,scales,6);
+      oval(p+vec3{.031f,.03f,-dir*.47f},{.017f,.016f,.016f},black,6);
+    }
+  }
+  void ringSide(){
+    for(float s:{-1.f,1.f}){
+      for(int i=0;i<5;i++){
+        vec3 p{s*10.517f,4.622f,i*4.36f-8.74f};
+        box(p,{.058f,1.174f,1.23f},soft(i%2?0x324062:0x741d24));
+        for(int j=-2;j<=2;j++)
+          rod(p+vec3{-.092f*s,-.909f,.338f*j-.328f},p+vec3{-.092f*s,.909f,.338f*j+.388f},.059f,j%2?chrome:emit(i%2?accent:key,.27f));
+      }
+      for(float z:{-6.619f,6.793f}){
+        box({s*5.61f,6.19f,z},{5.223f,.089f,.38f},alloy(0x22272d));
+        for(float d:{-1.f,1.f})
+          box({s*5.61f,6.06f,z+.244f*d},{5.077f,.033f,.054f},emit(s<0?key:accent,.42f));
+      }
+    }
+    vec3 p{-5.97f,4.47f,-1.24f};
+    for(float s:{-1.f,1.f}){
+      box(p+vec3{0,s*.667f,0},{2.334f,.081f,1.154f},chrome,.049f);
+      rod(p+vec3{s*1.63f,.741f,0},p+vec3{s*1.63f,2.947f,0},.052f,dark);
+    }
+    box(p,{2.236f,.632f,1.067f},black,.041f);
+    tubes("FIGHT",p+vec3{0,0,1.224f},.681f,key,.22f);
+    mat4 was=m.X;m.X=mAt(p,-PI*.5f);tubes("VS",{0,0,2.39f},.74f,accent,.19f);m.X=was;
+    lamps.push_back({p-vec3{0,.768f,0},rgb(0xffddaa)*17.f,6,{0,-1,0},.752f});
+    for(int i=0;i<12;i++){
+      float z=i*1.574f-8.31f;
+      for(float s:{-1.f,1.f})
+        box({s*1.91f,.007f,z},{.051f,.006f,.619f},S(s>0?0xacc6dd:0xcf422f,M_PAINT));
+    }
+  }
+  void garageBays(){
+    for(float s:{-1.f,1.f}){
+      // Colour keyed overhead gantries and air reels.
+      for(float z:{-5.22f,4.62f}){
+        box({s*5.694f,5.789f,z},{4.61f,.225f,.227f},alloy(0xbd4e17));
+        for(float y:{5.532f,6.044f})box({s*5.694f,y,z},{4.732f,.038f,.385f},dark);
+        vec3 reel{s*7.243f,4.85f,z};
+        rod(reel-vec3{0,0,.163f},reel+vec3{0,0,.163f},.477f,alloy(0xdb6333),24);
+        for(float d:{-1.f,1.f}){
+          vec3 end=reel+vec3{0,0,.183f*d};
+          rod(end,end+vec3{0,0,.046f*d},.539f,dark,28);
+          arc(end+vec3{0,0,.059f*d},{.356f,0,0},{0,.356f,0},.042f,brass,TAU,20);
+          rod(reel,reel+vec3{d*.231f,.744f,0},.077f,chrome);
+        }
+        vec3 last=reel-vec3{.409f,.179f,0};
+        for(int i=1;i<=80;i++){
+          float a=i*.6283f;
+          vec3 next=reel+vec3{-.495f+.078f*cosf(a),-.19f-.023f*i,.078f*sinf(a)};
+          rod(last,next,.018f,alloy(0xfb6622),6);last=next;
+        }
+      }
+      for(int i=-9;i<=9;i++){
+        float z=.994f*i;
+        vec3 a{s*2.35f,.012f,z};
+        rod(a,a+vec3{.377f*s,0,.321f},.047f,S(0xe4ac42,M_PAINT,.48f),8);
+        box({s*2.282f,.009f,z},{.029f,.008f,.499f},S(0xe6edf2,M_PAINT));
+      }
+      for(float z:{-5.f,4.5f}){
+        vec3 p{s*5.711f,3.71f,z};
+        box(p,{1.537f,.493f,.063f},black,.039f);
+        for(float d:{-1.f,1.f})rod(p+vec3{d*1.229f,0,0},p+vec3{d*1.229f,1.858f,0},.025f,chrome);
+        tubes(s<0?"DYNO":"TUNE",p+vec3{0,0,.173f},.557f,s<0?accent:key,.21f);
+      }
+      light({s*5.67f,2.84f,4.32f},s<0?0x66bfff:0xff6935,4.18f,6.29f,{1.81f,0,0});
+    }
+    // Test harness on the inboard lift post with a screen and three sockets.
+    box({4.04f,1.374f,-.45f},{.099f,.416f,.317f},dark,.044f);
+    box({3.938f,1.483f,-.45f},{.012f,.211f,.259f},emit(0x16465b,.16f));
+    for(int i=0;i<3;i++){
+      float z=-.63f+.181f*i;
+      rod({3.94f,1.112f,z},{3.883f,1.112f,z},.064f,emit(i?accent:key,.43f));
+      rod({3.884f,1.112f,z},{3.875f,1.112f,z},.042f,black);
+    }
+  }
+  void prismHouse(){
+    // A folded optical vault over polished obsidian.
+    for(int i=0;i<10;i++){
+      float z=12.f-2.59f*i;
+      for(float side:{-1.f,1.f}){
+        vec3 a{side*10.61f,3.98f,z},b{side*6.37f,6.724f,z},c{side*2.88f,5.47f,z};
+        rod(a,b,.136f,alloy(0xa6bfd6));rod(b,c,.136f,alloy(0xb9c7d7));
+        rod(c,{0,7.166f,z},.107f,chrome);
+        vec3 offset{0,-.08f,.095f};
+        rod(b+offset,c+offset,.039f,emit(i%2?key:accent,.35f));
+        for(vec3 p:{a,b,c})oval(p,{.18f,.18f,.18f},chrome,10);
+      }
+    }
+    for(int i=0;i<3;i++){
+      float z=i*6.72f-6.349f;
+      crown(0,z,2.24f,5.71f,0x88ccff,chrome);
+    }
+    // A pivoting optical mirror built into the island's aisle-facing side.
+    vec3 hub{4.612f,1.311f,4.406f};
+    rod(hub-vec3{0,.496f,0},hub,.029f,chrome);
+    rod(hub,hub-vec3{.064f,0,0},.238f,alloy(0xc8dfff,.088f),24);
+    arc(hub-vec3{.061f,0,0},{0,.234f,0},{0,0,.234f},.018f,emit(key,.322f),TAU,32);
+  }
+  void spectrum(float t){
+    for(int j=0;j<3;j++){
+      vec3 p{0,4.35f+.264f*cosf(.87f*t+j),j*6.72f-6.349f};
+      for(int i=0;i<6;i++){
+        float q=.453f*t+j;
+        vec3 a=p+yawDir(q+i*TAU/6)*.68f,b=p+yawDir(q+(i+1)*TAU/6)*.68f;
+        for(float s:{-1.f,1.f}){
+          vec3 end=p+vec3{0,1.153f*s,0};
+          rod(end,a,.024f,(i+j)%3?chrome:emit(accent,.519f));
+          rod(a,b,.024f,emit(key,.34f));
+        }
+      }
+      oval(p,{.175f,.175f,.175f},emit(0xe4fdff,.482f));
+      for(int i=-2;i<=2;i++){
+        float u=j+1.068f+t*.212f+i*.119f;
+        vec3 end=p+vec3{4.21f*cosf(u),.44f*i,4.21f*sinf(u)};
+        rod(p,end,.009f,emit(i<0?key:i>0?accent:0xe9fbff,.44f),5);
+      }
+    }
+  }
+  void arbor(){
+    // Hanging vines and pendant orchid clusters hang on either side of the
+    // watering rails. The center vault and both specimen aisles remain open.
+    for(float side:{-1.f,1.f}){
+      for(int i=0;i<8;i++){
+        float z=i*2.931f-9.136f;
+        vec3 p{side*3.646f,5.46f,z};
+        rod(p,{p.x,7.667f,p.z},.017f,brass);
+        rod(p,{side*8.46f,5.46f,z},.087f,alloy(0x157352));
+        for(int j=0;j<4;j++){
+          vec3 top=p+vec3{side*1.286f*j,0,0},last=top;
+          float d=rng.r(.112f,.244f);
+          for(int k=1;k<=8;k++){
+            vec3 q=top+vec3{.137f*sinf(i+j+k*.548f),-k*d,.18f*cosf(i+k*.688f)};
+            rod(last,q,.018f,plank(0x406721),6);
+            vec3 offset{(k%2?1.f:-1.f)*.132f,.031f,0};
+            oval(q+offset,{.176f,.055f,.092f},S(k%3?0x479142:0x74ba57,M_PLAIN,.48f),7);
+            last=q;
+          }
+          if(j%2==0){
+            for(int n=0;n<5;n++)oval(last+yawDir(n*1.257f)*.119f,{.108f,.068f,.118f},emit(i%2?0xff6467:0xffae65,.161f),8);
+            oval(last-vec3{0,.035f,0},{.097f,.083f,.097f},emit(0xffbf4f,.31f));
+          }
+        }
+      }
+      box({side*1.618f,.007f,0},{.051f,.006f,13.89f},plank(0x733c14));
+      box({side*1.774f,.007f,0},{.023f,.006f,13.89f},emit(0xffbd70,.21f));
+      for(int i=0;i<53;i++)box({side*.773f,.005f,-13.21f+i*.516f},{.771f,.004f,.236f},plank(i%3?0x846548:0x916849));
+    }
+  }
+  void pollinators(float t){
+    for(int j=0;j<28;j++){
+      float u=t*(.42f+.019f*j)+j*.687f;
+      vec3 p{(j%2?1.f:-1.f)*(2.178f+.962f*cosf(u)),2.68f+.522f*sinf(1.71f*u),-7.25f+(j/2)*1.265f+.671f*sinf(u*.83f)};
+      float lift=.071f*sinf(t*13+j);
+      for(float s:{-1.f,1.f}){
+        vec3 end=p+vec3{s*.081f,lift,.003f};
+        rod(p,end,.019f,emit(j%2?0xffbc47:0x75edfc,.429f),6);
+      }
+      oval(p,{.024f,.039f,.034f},emit(0xffe6b2,.321f),6);
+    }
+  }
+  void install(){
+    switch(type){
+      case VELVET:velvetHall();break;
+      case PULSE:if(waterfront)tideHall();else fuseHall();break;
+      case EXCHANGE:investmentHall();break;
+      case LOUNGE:readingRoom();break;
+      case ARCADE:gameHall();break;
+      case DINER:canteen();break;
+      case GYM:ringSide();break;
+      case GALLERY:prismHouse();break;
+      case WORKSHOP:garageBays();break;
+      case GREENHOUSE:arbor();break;
+    }
+  }
+  void actuate(float t){
+    if(type==PULSE){if(waterfront)oceanRay(t);else pulseScanner(t);}
+    if(type==EXCHANGE)tradingClocks(t);
+    if(type==ARCADE)neonComets(t);
+    if(type==DINER&&waterfront)shoal(t);
+    if(type==GALLERY)spectrum(t);
+    if(type==GREENHOUSE)pollinators(t);
+  }
+
   void build(int k,bool port){
     if(k<0||k>=COUNT)return;
     if(type==k&&waterfront==port&&model.n)return;
@@ -297457,6 +298239,7 @@ struct RoomArt {
       if(k==WORKSHOP)workshop();
       if(k==GREENHOUSE)greenhouse();
     }
+    install();
     m.out=nullptr;
     if(model.n)model.free();
     model.upload(mesh);
@@ -297471,12 +298254,1223 @@ struct RoomArt {
     if(type==ARCADE)arcade(t,true);
     if(type==GALLERY)gallery(t,true);
     if(type==WORKSHOP)displays();
+    actuate(t);
     m.out=nullptr;
   }
 };
 static RoomArt roomArt;
 // Public spaces use their own local floor, much like the subway. The
 // street snapshot, vehicle and original doorway stay put during the visit.
+struct ClubPlay {
+ int id=0,points=0,screen=0;
+ bool story=false,done=false,won=false;
+ bool hit[4]={},held[4]={},press=false,fire=false,alt=false;
+ float t=0,age=0;
+ unsigned rngState=1;
+ int pick(int n){rngState=rngState*1664525u+1013904223u;return int((rngState>>8)%n);}
+ std::string paid;
+ bool record=false;
+ bool live()const{return screen!=0;}
+ const ClubGame &spec()const{return clubList[id];}
+ static constexpr unsigned paper=0xeef7ff,slate=0x9eb7cd,night=0x07121e,green=0x7dffb1,red=0xff606d,gold=0xffd26d;
+ static void box(float x,float y,float w,float h,unsigned rgb,float radius=0,float alpha=1){
+   if(w>0&&h>0)ink.box(x,y,w,h,radius,Ink::C(rgb,alpha));
+ }
+ static void line(float x1,float y1,float x2,float y2,float thickness,unsigned rgb){ink.line({x1,y1},{x2,y2},thickness,Ink::C(rgb));}
+ static void label(float x,float y,float size,unsigned rgb,const std::string &text,int align=0){ink.text(FN_CAPS,size,x,y,Ink::C(rgb),text,align);}
+ static void dot(float x,float y,float r,unsigned rgb){if(r>0)ink.disc(x,y,r,Ink::C(rgb));}
+ static void body(float x,float y,float size,unsigned rgb,const std::string &text,float room,int align=0){ink.fit(FN_BODY,size,x,y,Ink::C(rgb),text,room,align);}
+ static void title(float x,float y,float size,unsigned rgb,const std::string &text,float room,int align=0){ink.fit(FN_STEN,size,x,y,Ink::C(rgb),text,room,align);}
+ static void click(bool good){snd.play(SX_CLICK,good?.35f:.23f,0,good?1.12f:.77f);}
+ void finish(bool win){if(!done){done=true;won=win;}}
+ int dx()const{return int(hit[2])-int(hit[0]);}
+ int dy()const{return int(hit[3])-int(hit[1]);}
+ void grid(int &at,int w,int h){
+   int x=at%w,y=at/w;
+   at=(y+h+dy())%h*w+(x+w+dx())%w;
+ }
+ void meterBar(float x,float y,float w,float ratio,unsigned color){
+   box(x,y,w,7,0x26374d,3);
+   box(x,y,w*sat(ratio),7,color,3);
+ }
+ void mark(int i,float x,float y,float r,unsigned c){
+   if(i==0){dot(x,y,r,c);dot(x,y,r*.54f,night);return;}
+   if(i==1){for(int s:{-1,1})line(x-r,y+s*r,x+r,y-s*r,r*.43f,c);return;}
+   if(i==2){for(int s:{-1,1})line(x-r,y+s*r*.5f,x+r,y+s*r*.5f,r*.42f,c);return;}
+   int n=i==3?3:i==4?4:6;
+   for(int j=0;j<n;j++){
+     float a=TAU*j/n-PI*.5f,b=a+TAU/n;
+     line(x+r*cosf(a),y+r*sinf(a),x+r*cosf(b),y+r*sinf(b),r*.28f,c);
+   }
+   if(n==6)dot(x,y,.23f*r,c);
+ }
+
+
+ // Aurum uses a simulated ticker. Its future quotes are visible to the player.
+ int quote[17]={},bar=0,basis=-1,profit=0;
+ void brokerStart(){
+   int base=54+pick(10);
+   for(int j=0;j<=16;j++)quote[j]=base+int(21*sinf((j-1)*1.12f))+pick(13)-6;
+ }
+ void brokerTick(){
+   if(!press&&!dx()&&!dy())return;
+   if(press){
+     if(basis<0)basis=quote[bar];
+     else {profit+=quote[bar]-basis;basis=-1;}
+     click(true);
+   }
+   if(++bar>=16&&basis>=0){profit+=quote[16]-basis;basis=-1;}
+   points=std::max(0,profit)*10;
+   if(profit>=36||bar==16){points+=profit>=36?(16-bar)*15:0;finish(profit>=36);}
+ }
+ void brokerDraw(){
+   label(31,35,17,slate,"AUR   /   PROJECTED TRADES", -1);
+   for(int j=1;j<=4;j++){line(32,50+65*j,597,50+65*j,1,0x243849);label(598,38+65*j,12,slate,fmt("%d",110-j*20),1);}
+   for(int j=0;j<=16;j++){
+     float x=48+32*j,y=310-(quote[j]-30)*3.25f;
+     unsigned c=j==bar?gold:j<bar?0x4a6276:quote[j]>quote[std::max(j-1,0)]?green:red;
+     if(j==bar){box(x-15,62,30,272,gold,3,.12f);label(x,347,12,gold,"NOW");}
+     if(j)line(x-32,310-(quote[j-1]-30)*3.25f,x,y,2,c);
+     dot(x,y,j==bar?7:4,c);label(x,y-20,13,c,fmt("%d",quote[j]));
+   }
+   label(29,374,14,slate,"ANY DIRECTION    /    WAIT ONE TICK   +   FINAL SALE IS AUTOMATIC",-1);
+   box(627,22,233,355,0x162437,9);
+   label(651,55,14,slate,fmt("TICK    %02d   /   16",bar+1),-1);
+   title(651,111,53,paper,fmt("%+d",profit),186,-1);
+   label(651,153,15,gold,"TARGET    +36",-1);meterBar(651,176,184,profit/36.f,gold);
+   label(651,224,16,slate,basis<0?"NO POSITION":fmt("BOUGHT AT   %d",basis),-1);
+   label(651,259,16,paper,fmt("PRICE    %d",quote[bar]),-1);
+   box(646,300,196,53,gold,4);label(744,326,23,night,basis<0?"BUY":"SELL");
+ }
+ // Nest. Six pairs are shuffled independently on each visit.
+ int cards[12]={},sel=0,one=-1,two=-1,solved=0,moves=0;
+ float hide=0;
+ void memoryStart(){
+   for(int i=0;i<12;i++){int j=pick(i+1);cards[i]=cards[j];cards[j]=i/2;}
+ }
+ void memoryTick(){
+   if(t<2.8f)return;
+   if(hide>0){if(t>=hide){one=two=-1;hide=0;if(moves>=15)finish(false);}return;}
+   grid(sel,4,3);
+   if(!press||one==sel||(solved&(1<<sel)))return;
+   if(one<0){one=sel;click(true);return;}
+   moves++;two=sel;
+   if(cards[one]==cards[two]){
+     solved|=(1<<one)|(1<<two);one=two=-1;points+=100;click(true);
+     if(solved==4095){points+=(15-moves)*35;finish(true);}
+     else if(moves>=15)finish(false);
+   }else{hide=t+.8f;click(false);}
+ }
+ void memoryDraw(){
+   unsigned c[]={0xff9092,0xffd974,0x91f5ca,0x84b9ff,0xfb96ee,0xddf990};
+   for(int i=0;i<12;i++){
+     float x=57+(i%4)*128,y=31+i/4*117;
+     bool locked=(solved&(1<<i)),peek=t<2.8f||i==one||i==two||locked;
+     unsigned k=c[cards[i]];
+     box(x-3,y-3,119,108,sel==i?paper:locked?green:0x394659,10);
+     box(x,y,113,102,peek?0x12182b:0x30293c,8);
+     if(peek){mark(cards[i],x+56,y+50,24,k);if(locked)box(x+35,y+91,43,3,green);}
+     else{for(int j=0;j<4;j++)box(x+18+j*22,y+17,10,12+j*4,0x5e4463,3);title(x+56,y+66,25,0xbb98aa,fmt("%02d",i+1),86);}
+   }
+   title(615,86,40,spec().accent,t<2.8f?"PEEK":"MATCH",214,-1);
+   body(615,134,19,paper,t<2.8f?"Remember these pairs":hide>0?"Different tenants":one<0?"Pick the first tile":"Find its twin",230,-1);
+   if(t<2.8f)meterBar(615,164,203,1-t/2.8f,spec().accent);
+   label(615,232,18,paper,fmt("PAIRS   %d / 6",points/100),-1);
+   label(615,277,18,slate,fmt("TURNS   %d / 15",moves),-1);
+   meterBar(615,325,203,1-moves/15.f,spec().accent);
+ }
+ // Prism. Trace a signed axis ray from the left. Two different optical paths.
+ int mirrors[8]={},level=0,turns=0;
+ static int mx(int i){static int x[]={1,1,3,3,5,5,2,1};return x[i];}
+ static int my(int i){static int y[]={2,0,0,3,3,1,1,3};return y[i];}
+ bool trace(bool paint){
+   int x=-1,y=2,h=1,v=0;
+   for(int j=0;j<48;j++){
+     int px=x,py=y;x+=h;y+=v;
+     if(paint&&y>=0&&y<4){
+       for(float k:{8.f,3.f})line(107+72*px,58+88*py,107+72*x,58+88*y,k,k==8?0x473d91:0x90f4ff);
+     }
+     if(x==7)return y==(level?0:1);
+     if(y<0||y>=4||x<0)return false;
+     for(int i=0;i<8;i++)if(mx(i)==x&&my(i)==y){
+       int d=mirrors[i]?1:-1;std::swap(h,v);h*=d;v*=d;break;
+     }
+   }
+   return false;
+ }
+ void beamStart(){
+   for(auto &m:mirrors)m=pick(2);
+   if(trace(false))mirrors[0]^=1;
+   sel=0;
+ }
+ void beamTick(){
+   if(dx()||dy()){
+     int best=-1;float rank=1e6f;
+     for(int i=0;i<8;i++){
+       int u=mx(i)-mx(sel),v=my(i)-my(sel),advance=dx()*u+dy()*v;
+       if(advance<=0)continue;
+       float r=advance+10*std::abs(dx()*v-dy()*u);
+       if(r<rank){rank=r;best=i;}
+     }
+     if(best>=0)sel=best;
+   }
+   if(!press)return;
+   turns++;mirrors[sel]^=1;click(true);
+   if(trace(false)){
+     points+=250;
+     if(++level==2){points+=30*(16-turns);finish(true);return;}
+     beamStart();
+   }
+   if(turns>=16)finish(false);
+ }
+ void beamDraw(){
+   for(int x=0;x<7;x++)for(int y=0;y<4;y++)dot(107+72*x,58+88*y,2,0x537895);
+   box(19,215,22,38,0x90f4ff,5);
+   float goal=58+(level?0:88);
+   box(592,goal-25,30,50,green,5);box(592,goal-14,22,28,night,4);
+   trace(true);
+   for(int i=0;i<8;i++){
+     int x=107+72*mx(i),y=58+88*my(i),d=mirrors[i]?18:-18;
+     if(i==sel){dot(x,y,31,gold);dot(x,y,28,night);}
+     else dot(x,y,26,0x172b46);
+     line(x-18,y-d,x+18,y+d,6,i==sel?gold:paper);
+   }
+   title(659,77,34,spec().accent,"RECEIVER",195,-1);
+   label(659,130,17,paper,fmt("ARRAY    %02d / 02",level+1),-1);
+   label(659,181,16,green,"GREEN   /   EXIT",-1);
+   label(659,227,16,gold,"GOLD   /   TURN",-1);
+   label(659,297,18,paper,fmt("%d FLIPS LEFT",16-turns),-1);
+   meterBar(659,334,176,1-turns/16.f,spec().accent);
+ }
+ // Redline uses only boards produced by legal moves from the fully lit state.
+ int panel=511;
+ static int crossMask(int i){
+   int mask=1<<i;
+   if(i%3)mask|=1<<(i-1);
+   if(i%3<2)mask|=1<<(i+1);
+   if(i>=3)mask|=1<<(i-3);
+   if(i<6)mask|=1<<(i+3);
+   return mask;
+ }
+ void relayStart(){
+   int flips=0;
+   for(int i=0;i<3;i++){int n=pick(9);while(flips&(1<<n))n=(n+1)%9;flips|=1<<n;panel^=crossMask(n);}
+   sel=4;
+ }
+ void relayTick(){
+   grid(sel,3,3);
+   if(!press)return;
+   panel^=crossMask(sel);turns++;click(true);
+   if(panel==511){points=240+55*(10-turns);finish(true);}
+   else if(turns>=10)finish(false);
+ }
+ void relayDraw(){
+   for(int i=0;i<9;i++){
+     float x=188+(i%3)*131,y=80+(i/3)*119;
+     if(i%3<2)line(x,y,x+129,y,7,0x33404b);
+     if(i<6)line(x,y,x,y+119,7,0x33404b);
+   }
+   int count=0;
+   for(int i=0;i<9;i++){
+     float x=188+(i%3)*131,y=80+(i/3)*119;
+     bool hot=(panel&(1<<i));
+     unsigned color=hot?spec().accent:0x42506a;
+     count+=hot;
+     box(x-53,y-49,106,98,sel==i?paper:(crossMask(sel)&(1<<i))?0x70b0c6:0x2a3749,7);
+     box(x-50,y-46,100,92,0x111d2b,5);
+     dot(x,y,32,color);dot(x,y,23,0x0c1826);
+     for(int s:{-1,1})line(x+s*7,y-10,x+s*7,y+10,5,color);
+     for(int s:{-1,1})for(int v:{-1,1})dot(x+s*40,y+v*36,3,0x56748c);
+   }
+   label(571,65,16,slate,"CHARGE   /   BATTERY 09",-1);
+   title(571,137,72,paper,fmt("%d / 9",count),250,-1);
+   for(int j=0;j<9;j++)box(573+j*27,200,21,34,count>j?spec().accent:0x354151,3);
+   label(571,280,18,paper,fmt("REPAIRS LEFT    %d",10-turns),-1);
+   label(571,332,14,0x70b0c6,"BLUE RIMS FLIP TOGETHER",-1);
+ }
+
+ // Kitchen tickets use a six-item station. Each round adds another ingredient.
+ int recipe[6]={},plate=0,orders=0;
+ float lost=0,flash=0;
+ static const char *food(int n){
+   static const char *names[]={"RAMEN","STEAK","EGG","GREENS","HOT SAUCE","TEA"};return names[n];
+ }
+ void orderStart(){
+   plate=0;
+   for(int i=0;i<6;i++)recipe[i]=i;
+   for(int i=5;i>0;i--)std::swap(recipe[i],recipe[pick(i+1)]);
+ }
+ void orderTick(){
+   if(t+lost>=49){finish(false);return;}
+   grid(sel,3,2);
+   if(!press)return;
+   if(sel!=recipe[plate]){lost+=2;flash=t+.32f;click(false);return;}
+   points+=25;click(true);
+   if(++plate==orders+3){
+     if(++orders>=4){points+=int(49-t-lost)*12;finish(true);}
+     else orderStart();
+   }
+ }
+ void item(int i,float x,float y,float k){
+   unsigned c[]={0xffbd63,0xe37556,0xffd24b,0x68dd86,0xf14c50,0x76ceb3};
+   dot(x,y,30*k,0x050e18);
+   switch(i){
+    case 0:
+     for(int j=0;j<3;j++)line(x+(j-1)*11*k,y-12*k,x+(j-1)*11*k+5*k,y-24*k,3*k,slate);
+     for(int j=0;j<5;j++)box(x+(j*3-26)*k,y+(j*5-6)*k,(52-j*6)*k,5*k,0xff9949);
+     box(x-28*k,y-9*k,56*k,5*k,paper,2);break;
+    case 1:
+     for(int j=0;j<3;j++){dot(x+(j-1)*10*k,y+(j-1)*5*k,14*k,c[i]);line(x+(j-1)*10*k,y-9*k,x+(j-1)*10*k-5*k,y+6*k,3*k,0x6a2a12);}break;
+    case 2:dot(x,y,21*k,paper);dot(x+4*k,y,11*k,c[i]);break;
+    case 3:for(int j=0;j<4;j++)dot(x+cosf(j*1.6f)*11*k,y+sinf(j*1.6f)*11*k,11*k,j%2?0xa9d847:0x50c780);break;
+    case 4:box(x-10*k,y-10*k,20*k,30*k,c[i],4);box(x-5*k,y-22*k,10*k,13*k,c[i],2);dot(x,y+5*k,6*k,gold);break;
+    case 5:dot(x+14*k,y,11*k,paper);dot(x+14*k,y,8*k,night);box(x-18*k,y-11*k,34*k,30*k,c[i],5);box(x-18*k,y-13*k,34*k,6*k,paper,2);break;
+   }
+ }
+ void orderDraw(){
+   label(22,28,17,slate,fmt("TICKET    %02d / 04",orders+1),-1);
+   meterBar(222,25,544,1-(t+lost)/49.f,spec().accent);label(805,28,18,flash>t?red:paper,fmt("%02d S",int(49-t-lost)));
+   for(int i=0;i<orders+3;i++){
+     float x=26+139*i;
+     box(x,59,132,100,i<plate?0x125441:i==plate?0x754028:0x17253b,6);
+     item(recipe[i],x+66,95,.87f);
+     label(x+66,138,14,paper,i<plate?"SERVED":food(recipe[i]));
+   }
+   for(int i=0;i<6;i++){
+     float x=26+i%3*278,y=195+i/3*95;
+     box(x,y,268,83,i==sel?(t<flash?red:spec().accent):0x1b2b40,7);
+     item(i,x+48,y+42,1);label(x+96,y+42,19,i==sel?night:paper,food(i),-1);
+   }
+ }
+ // Grow lights alternate between three beds. Water evaporation is different in each one.
+ float reservoir[3]={45,61,73},growth[3]={};
+ void plantsTick(float dt){
+   sel=(sel+dx()+dy()+3)%3;
+   int count=0;
+   for(int j=0;j<3;j++){
+     if(growth[j]<1){
+       reservoir[j]=clampf(reservoir[j]+dt*((j==sel&&fire?54.f:0)-5.f-j),0,100);
+       bool ok=reservoir[j]>=34&&reservoir[j]<=79;
+       if(ok){growth[j]=sat(growth[j]+dt*.088f);if(growth[j]>=1)click(true);}
+     }
+     count+=growth[j]>=1;
+   }
+   points=int((growth[0]+growth[1]+growth[2])*120);
+   if(count==3){points+=int(28-t)*20;finish(true);}
+   else if(t>=28)finish(false);
+ }
+ void plantsDraw(){
+   label(37,34,16,slate,"WATER    /    KEEP INSIDE 34 - 79%",-1);
+   meterBar(470,29,270,1-t/28.f,green);label(820,34,18,paper,fmt("%02d S",int(28-t)),1);
+   for(int j=0;j<3;j++){
+     unsigned c=j==0?0x83dcff:j==1?0xff98ce:0xffe083;
+     float x=146+294*j;
+     box(x-124,64,248,316,j==sel?spec().accent:0x29414a,12);
+     box(x-121,67,242,310,0x0e2430,10);
+     float y=274-124*growth[j];
+     line(x+22,287,x+22,y,6,0x83d988);
+     for(int i=0;i<4;i++){
+       float yy=285+(y-285)*(i+1)/5,side=i%2?-1:1;
+       line(x+22,yy,x+22+side*35,yy-16,9,0x59dd8d);
+       dot(x+22+side*38,yy-17,9,0x82e065);
+     }
+     for(int i=0;i<6;i++){
+       float a=i*TAU/6+t*.36f,r=6+growth[j]*16;
+       dot(x+22+r*cosf(a),y+r*sinf(a),r*.64f,c);
+     }
+     dot(x+22,y,11,gold);box(x-27,281,99,23,0x417064,6);
+     box(x-83,100,16,200,0x30374c,6);box(x-92,142,34,90,green,5,.3f);
+     box(x-81,300-2*reservoir[j],12,2*reservoir[j],0x57cafe,5);
+     line(x-95,300-2*reservoir[j],x-54,300-2*reservoir[j],3,paper);
+     if(sel==j&&fire)for(int n=0;n<6;n++)dot(x-22+n*18,91+fmodf(120*t+n*17,54.f),3,0x6ddaff);
+     meterBar(x-91,324,182,growth[j],c);
+     label(x,353,16,paper,growth[j]>=1?"BLOOM":fmt("GROWTH   %02d%%",int(growth[j]*100)));
+   }
+ }
+ // The dock bar. Catch a moving line of fruit while keeping the glassware off the tray.
+ struct Drop{float x,y,v;bool bad;};
+ std::vector<Drop> drops;
+ float tray=440,nextDrop=0;
+ int spills=0,spawned=0;
+ void catchTick(float dt){
+   tray=clampf(tray+(int(held[2])-int(held[0]))*dt*540,86,794);
+   if(t>=nextDrop){
+     bool bad=spawned%3==2;
+     float x=145+pick(590);
+     if(!drops.empty()){
+       float other=drops.back().x;
+       x=clampf(x,other-270,other+270);
+       if((bad||drops.back().bad)&&fabsf(x-other)<180)x=other+(other>440?-205:205);
+     }
+     drops.push_back({x,75,180+float(spawned)*3,bad});spawned++;nextDrop=t+.92f;
+   }
+   for(auto &d:drops){
+     d.y+=d.v*dt;
+     if(d.y>=327){
+       bool caught=fabsf(d.x-tray)<83;
+       if(caught==d.bad){spills++;flash=t+.28f;click(false);}
+       else if(caught){orders++;points+=60;click(true);}
+       d.y=600;
+     }
+   }
+   drops.erase(std::remove_if(drops.begin(),drops.end(),[](Drop d){return d.y>410;}),drops.end());
+   if(orders>=8){points+=70*(3-spills);finish(true);}
+   else if(spills==3)finish(false);
+ }
+ void catchDraw(){
+   for(int j=0;j<17;j++){
+     float x=52*j,h=36+(j*37)%140;
+     box(x,352-h,47,h,0x0f2436);
+     for(int i=0;i<3;i++)box(x+7+i*13,364-h,7,5,0x63442d);
+   }
+   label(20,29,18,gold,fmt("CITRUS   %02d / 08",orders),-1);
+   label(860,29,18,paper,fmt("SPILLS    %d / 3",spills),1);
+   line(20,54,860,54,2,0x315462);
+   for(auto &d:drops){
+     if(d.bad){box(d.x-10,d.y-13,20,34,red,4);box(d.x-5,d.y-23,10,14,red,2);mark(1,d.x,d.y+4,6,paper);}
+     else{dot(d.x,d.y,18,gold);dot(d.x,d.y,14,0xff972d);for(int j=0;j<3;j++)line(d.x-cosf(j)*14,d.y-sinf(j)*14,d.x+cosf(j)*14,d.y+sinf(j)*14,2,paper);line(d.x,d.y-17,d.x+12,d.y-26,5,green);}
+   }
+   box(tray-83,346,166,10,t<flash?red:paper,4);box(tray-64,356,128,19,0x208190,5);
+   for(int i=0;i<orders;i++)dot(tray-49+i*14,365,5,gold);
+ }
+ // Pulse Tide. A pressure-controlled foil, an endless horizon and eight moving gates.
+ float foil=206,speed=0,gate[8]={};
+ int passed=0;
+ void surfStart(){for(int j=0;j<8;j++)gate[j]=128+pick(162);}
+ float gateX(int j)const{return 805+355*j-t*207;}
+ void surfTick(float dt){
+   speed=damp(speed,fire?-182.f:151.f,8.f,dt);
+   foil=clampf(foil+speed*dt,76,363);
+   if(gateX(passed)<=152){
+     bool hitGate=fabsf(foil-gate[passed])>61;
+     if(hitGate){spills++;flash=t+.37f;}else {points+=100;click(true);}
+     if(hitGate)click(false);
+     if(spills>=3){finish(false);return;}
+     if(++passed>=8){finish(true);return;}
+   }
+ }
+ void surfDraw(){
+   dot(645,222,106,0x402c72);
+   for(int j=0;j<6;j++)box(530,236+15*j,230,j+3,night);
+   for(int j=0;j<3;j++){
+     float y0=0;
+     for(int i=0;i<=87;i++){
+       float x=5+i*10,y=310+j*24+18*sinf((x+120*t)*.023f+3*j);
+       if(i)line(x-10,y0,x,y,2,0x256282+j*0x080705);y0=y;
+     }
+   }
+   for(int j=passed;j<8;j++){
+     float x=gateX(j),q=gate[j];if(x>858)break;
+     for(int z:{-1,1}){
+       float edge=q+z*61;
+       box(x-11,z==-1?54:edge,22,z==-1?edge-54:386-edge,0x223966,4);
+       box(x-19,edge-4,38,8,spec().accent,3);
+     }
+     label(x,q,17,0x9ff2ff,fmt("%02d",j+1));
+   }
+   for(int i=0;i<18;i++)dot(148-8*i,foil+5+8*sinf(31*t-1.6f*i),5-.25f*i,0x48bfdf);
+   line(124,foil+7,176,foil+7,6,flash>t?red:spec().accent);line(176,foil+7,186,foil-2,5,paper);
+   line(153,foil+4,145,foil-8,5,paper);line(145,foil-8,158,foil-17,7,0xdd70ff);dot(162,foil-24,6,paper);
+   label(22,29,17,paper,fmt("GATES    %02d / 08",passed),-1);
+   label(858,29,17,spills==2?red:paper,fmt("HULL    %d / 3",3-spills),1);
+ }
+
+
+  // Local cabinet state. No world actors or campaign flags inside the games.
+  struct Booth {
+    unsigned seed=0;
+    unsigned next(){seed=1664525u*seed+1013904223u;return seed;}
+    int pick(int n){return int((next()>>8)%unsigned(n));}
+    int round=0,streak=0,flash=0;
+    float feedback=0,age=0;
+    // Pulse
+    int ch=0,level[4]={},need[4]={},moves=0;
+    float knob=0;
+    // Velvet
+    int steps[5]={},index=0,good=0,last=0;
+    float period=0,freeze=0;
+    // Ironworks
+    int ours=100,theirs=100,swing=0,side=1,punch=1,slips=0;
+    float energy=100,clock=0,lead=0,jab=0,impact=0,lean=0,guard=0;
+    bool struck=false,opening=false;
+    // Extra Life
+    struct Target {float x,y,rail,speed,phase,timer;int type,hp;};
+    struct Shot {float x,y,vx,vy;bool hostile;};
+    struct Spark {float x,y,vx,vy,life;unsigned rgb;};
+    std::vector<Target> fleet;
+    std::vector<Shot> shots;
+    std::vector<Spark> bits;
+    float shipX=124,shipY=206,fireDelay=0,invuln=0,spawn=.15f;
+    int health=4,kills=0,spawned=0;
+  } sp;
+  static void spArrow(float x,float y,int dir,float size,unsigned color){
+    const float a=dir==0?-size:dir==2?size:0.f,b=dir==1?-size:dir==3?size:0.f;
+    float w=.38f*size;
+    line(x-a*.81f,y-b*.81f,x+a*.75f,y+b*.75f,w,color);
+    line(x+a*.89f,y+b*.89f,x+a*.09f-b*.79f,y+b*.09f+a*.79f,w,color);
+    line(x+a*.89f,y+b*.89f,x+a*.09f+b*.79f,y+b*.09f-a*.79f,w,color);
+  }
+  static void spRing(float x,float y,float r,float w,unsigned rgb,int n=40){
+    float px=x+r,py=y;
+    for(int i=1;i<=n;++i){
+      float a=6.2831853f*i/n,u=x+cosf(a)*r,v=y+sinf(a)*r;
+      line(px,py,u,v,w,rgb);px=u;py=v;
+    }
+  }
+  void spMix(){
+    sp.ch=sp.moves=0;sp.knob=0;
+    for(int i=0;i<4;i++){
+      sp.need[i]=1+sp.pick(7);
+      sp.level[i]=(sp.need[i]+1+sp.pick(8))%9;
+    }
+  }
+  bool spLink(int i)const{return i<3&&(sp.round==2||(sp.round==1&&!(i%2)));}
+  void spDanceSet(){
+    sp.index=sp.good=0;sp.age=0;sp.freeze=0;
+    sp.period=(story?1.08f:.94f)-sp.round*.095f;
+    for(int j=0;j<5;++j){
+      int a=sp.pick(4);
+      sp.steps[j]=j>0&&sp.steps[j-1]==a?(a+1+sp.pick(3))%4:a;
+    }
+  }
+  float spBeat(int i)const{return 2.f+i*sp.period;}
+  void spSwing(){
+    sp.clock=0;sp.struck=sp.opening=false;
+    sp.side=sp.pick(2)?1:-1;
+    sp.lead=(story?1.58f:1.28f)-std::min(.28f,.032f*sp.swing)+sp.pick(3)*.07f;
+    ++sp.swing;
+  }
+  void specialStart(){
+    static unsigned play=437u;
+    sp=Booth{};sp.seed=(++play)*2654435761u+id*197u;
+    if(id==0)spMix();
+    if(id==1)spDanceSet();
+    if(id==6)spSwing();
+    if(id==4)sp.health=story?6:4;
+  }
+  void spMixTick(float dt){
+    if(sp.feedback>0&&sp.flash==1)return;
+    if(sp.flash==1){
+      sp.flash=0;if(++sp.round==3){finish(true);return;}spMix();
+    }
+    if(hit[0]||hit[2]){sp.ch=(sp.ch+(hit[2]?1:3))%4;sp.knob=0;}
+    int delta=(int(held[1]||hit[1])-int(held[3]||hit[3]));
+    if(!delta)sp.knob=0;
+    else if((sp.knob-=dt)<=0||hit[1]||hit[3]){
+      sp.knob=(hit[1]||hit[3])?.36f:.129f;
+      ++sp.moves;
+      sp.level[sp.ch]=(sp.level[sp.ch]+9+delta)%9;
+      if(spLink(sp.ch))sp.level[sp.ch+1]=(sp.level[sp.ch+1]+9+delta)%9;
+      click(true);
+    }
+    if(press){
+      bool ok=true;
+      for(int i=0;i<4;i++)ok&=sp.level[i]==sp.need[i];
+      if(ok)points+=100+std::max(0,20-sp.moves)*5;
+      click(ok);sp.flash=ok?1:-1;sp.feedback=ok?.62f:.64f;
+    }
+  }
+  void spDanceTick(float dt){
+    if(sp.freeze>0){
+      sp.freeze-=dt;
+      if(sp.freeze<=0){
+        if(sp.good<2){finish(false);return;}
+        if(++sp.round==3){finish(true);return;}
+        spDanceSet();
+      }
+      return;
+    }
+    float d=sp.age-spBeat(sp.index),wide=story?.37f:.285f;
+    const int want=sp.steps[sp.index];
+    int key=-1;
+    for(int j=0;j<4;j++)if(hit[j])key=key<0?j:4;
+    if(d>wide||(d>=-wide&&key>=0)){
+      bool ok=key==want&&d<=wide;
+      if(ok){
+        ++sp.good;++sp.streak;
+        sp.flash=fabsf(d)<=.122f?2:1;
+        points+=sp.flash==2?65:50;
+      }else{sp.streak=0;sp.flash=-1;}
+      sp.feedback=.43f;sp.last=want;click(ok);
+      if(++sp.index==5)sp.freeze=.96f;
+    }
+  }
+  void spFightTick(float dt){
+    auto &p=sp;
+    p.clock+=dt;p.jab=std::max(0.f,p.jab-dt);p.impact=std::max(0.f,p.impact-dt);
+    float h=static_cast<float>(held[2])-static_cast<float>(held[0]);
+    bool blocking=held[3]&&p.energy>=15;
+    p.lean+=(h-p.lean)*std::min(1.f,dt*17.f);
+    p.guard+=((blocking?1.f:0.f)-p.guard)*std::min(1.f,dt*19.f);
+    p.energy=std::min(100.f,p.energy+dt*(p.jab>0?0.f:blocking?8.f:25.f));
+    if(!p.struck&&p.clock>=p.lead){
+      p.struck=true;
+      if(h*p.side>.5f){
+        p.opening=true;p.flash=1;++p.slips;points+=10;click(true);
+      }else if(blocking){
+        p.energy-=15;p.flash=2;click(true);
+      }else{
+        p.ours-=story?13:19;p.flash=-1;click(false);
+      }
+      p.feedback=.47f;
+      if(p.ours<=0){p.ours=0;finish(false);return;}
+    }
+    if(press&&p.jab<=0&&!blocking&&p.energy>=18){
+      p.punch*=-1;p.jab=.31f;p.energy-=18;
+      if(p.struck&&p.clock-p.lead<(story?1.13f:.93f)){
+        const bool heavy=p.opening;
+        p.theirs-=heavy?26:10;p.opening=false;
+        p.flash=heavy?4:3;p.impact=.33f;p.feedback=.39f;points+=heavy?60:25;click(true);
+        if(p.theirs<=0){p.theirs=0;finish(true);return;}
+      }else{p.flash=-2;p.feedback=.26f;click(false);}
+    }
+    if(p.clock>p.lead+(story?1.26f:1.06f))spSwing();
+  }
+  void spBurst(float x,float y,unsigned rgb,int n){
+    for(int i=0;i<n;++i){
+      float a=.1f*sp.pick(63),v=45.f+sp.pick(154);
+      sp.bits.push_back({x,y,v*cosf(a),v*sinf(a),.18f+.024f*sp.pick(10),i%4?rgb:0xfff3cc});
+    }
+  }
+  void spShooterTick(float dt){
+    auto &p=sp;
+    p.spawn-=dt;p.invuln-=dt;p.fireDelay-=dt;
+    float dx=float(held[2])-float(held[0]),dy=float(held[3])-float(held[1]);
+    float v=(dx*dy!=0?197.f:278.f)*dt;
+    p.shipX=std::clamp(p.shipX+dx*v,61.f,505.f);
+    p.shipY=std::clamp(p.shipY+dy*v,71.f,334.f);
+    if((fire||press)&&p.fireDelay<=0){
+      p.shots.push_back({p.shipX+23,p.shipY,642,0,false});p.fireDelay=.126f;
+    }
+    if(p.spawn<=0&&p.fleet.size()<7){
+      int rank=p.spawned/5,u=p.spawned%5;
+      float y=97.f+u*52.f;
+      int kind=u==4?2:(rank+u)%2;
+      p.fleet.push_back({840.f,y,y,(story?91.f:115.f)+sp.pick(42),sp.pick(20)*.3f,.62f+.14f*sp.pick(7),kind,kind==2?3:1});
+      ++p.spawned;p.spawn=(story?.91f:.81f)-std::min(.21f,.06f*rank);
+    }
+    auto hitShip=[&](){
+      if(p.invuln>0)return;
+      p.invuln=1.47f;p.streak=0;--p.health;p.feedback=.24f;spBurst(p.shipX,p.shipY,0xff427e,18);click(false);
+    };
+    for(auto &e:p.fleet){
+      e.x-=e.speed*dt;e.phase+=dt*(e.type==1?3.4f:2.f);
+      e.y=e.rail+(e.type==1?31.f:19.f)*sinf(e.phase);
+      e.timer-=dt;
+      if(e.timer<=0&&e.x>p.shipX+82){
+        e.timer=(story?3.65f:2.55f)+.115f*sp.pick(5);
+        float ax=p.shipX-e.x,ay=p.shipY-e.y,r=(story?141.f:191.f)/sqrtf(ax*ax+ay*ay);
+        p.shots.push_back({e.x-16,e.y,ax*r,ay*r,true});
+      }
+      if(fabsf(e.x-p.shipX)<29&&fabsf(e.y-p.shipY)<19){e.hp=0;hitShip();}
+    }
+    for(auto &b:p.shots){
+      b.x+=b.vx*dt;b.y+=b.vy*dt;
+      if(b.hostile){
+        if(fabsf(p.shipX-b.x)<17&&fabsf(p.shipY-b.y)<10){hitShip();b.x=-99;}
+      }else{
+        for(auto &e:p.fleet)if(e.hp>0&&fabsf(e.x-b.x)<24&&fabsf(e.y-b.y)<16){
+          b.x=-99;
+          if(--e.hp<=0){
+            ++p.kills;++p.streak;points+=25+(e.type==2?25:0)+std::min(p.streak,8)*5;
+            spBurst(e.x,e.y,e.type==2?0xffba3c:0xff58a4,18);click(true);
+          }else spBurst(e.x-16,e.y,0xffac36,6);
+          break;
+        }
+      }
+    }
+    for(auto &b:p.bits){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;}
+    p.shots.erase(std::remove_if(p.shots.begin(),p.shots.end(),[](auto &s){return s.x<17||s.x>851||s.y<63||s.y>350;}),p.shots.end());
+    p.fleet.erase(std::remove_if(p.fleet.begin(),p.fleet.end(),[](auto &e){return e.hp<=0||e.x<31;}),p.fleet.end());
+    p.bits.erase(std::remove_if(p.bits.begin(),p.bits.end(),[](auto &s){return s.life<=0||s.x<10||s.x>870||s.y<56||s.y>353;}),p.bits.end());
+    if(p.kills>=12){finish(true);return;}
+    if(p.health<=0||(!story&&p.age>=45)){finish(false);return;}
+  }
+  void specialTick(float dt){
+    sp.age+=dt;sp.feedback-=dt;
+    if(id==0)spMixTick(dt);
+    if(id==1)spDanceTick(dt);
+    if(id==6)spFightTick(dt);
+    if(id==4)spShooterTick(dt);
+  }
+  void spMixDraw(){
+    const unsigned white=0xe6fcff, mint=0x63ffe1, ice=0x56b6ff, pink=0xf4529f, gold=0xffcb53;
+    const unsigned strip[]={mint,ice,pink,gold};
+    const char* names[]={"SUB","KICK","LEAD","AIR"};
+    int matched=0;
+    for(int i=0;i<4;i++)matched+=sp.level[i]==sp.need[i];
+    box(0,0,880,400,0x0b1621,12);
+    for(int d=0;d<2;++d){
+      float x=136+608.f*d,y=184;
+      unsigned c=d?pink:mint;
+      box(x-123,12,246,376,0x1b2b39,14);
+      box(x-120,15,240,370,0x111f2a,12);
+      label(x-98,37,17,c,d?"BUS  B":"BUS  A",-1);
+      label(x+98,37,15,white,d?"CUE":"MASTER",1);
+      box(x-108,57,216,2,c);
+      dot(x,y,111,0x314955);dot(x,y,106,0x040b15);
+      // The platter spindle, printed label and stylus all move independently.
+      for(int i=0;i<72;++i){
+        float a=i*.08726646f+t*(d?1.8f:-1.8f);
+        dot(x+108*cosf(a),y+108*sinf(a),i%4?1.05f:1.75f,i%4?0x728a94:c);
+      }
+      for(int i=0;i<8;i++){
+        float r=44.f+7*i;
+        spRing(x,y,r,.95f,i%3?0x162938:0x273b4a);
+        for(int j=0;j<2;j++){
+          float a=(j?3.14f:0.f)+.18f*sinf(t*1.7f)+.011f*i;
+          line(x+r*cosf(a),y+r*sinf(a),x+r*cosf(a+.24f),y+r*sinf(a+.24f),2,0x4d7186);
+        }
+      }
+      dot(x,y,41,c);dot(x,y,35,0x152939);
+      float ang=t*(d?-2.4f:2.4f);
+      line(x+24*cosf(ang),y+24*sinf(ang),x+38*cosf(ang),y+38*sinf(ang),5,white);
+      dot(x,y,10,0x020708);dot(x,y,5,white);
+      float f=d?1.f:-1.f;
+      dot(x+f*95,y-95,15,0x07121a);dot(x+f*95,y-95,10,0x8ba9be);
+      line(x+f*95,y-95,x+f*74,y+8,6,0x8ca4ae);
+      line(x+f*74,y+8,x+f*52,y+29,6,0x8ca4ae);
+      line(x+f*57,y+23,x+f*50,y+30,10,0xe0edf3);
+      box(x-102,306,204,62,0x020c12,6);
+      for(int j=0;j<49;j++){
+        float bar=0;
+        for(int k=0;k<4;k++){
+          float a=(j*.11f+t*1.73f)*(k+1);
+          bar+=sinf(a)*(d?sp.level[k]:sp.need[k]);
+        }
+        float h=std::min(25.f,3.8f+fabsf(bar)*.94f);
+        box(x-97+4*j,337-h,2,h*2,c,1,.6f+.38f*fabsf(sinf(.25f*j+t)));
+      }
+    }
+    label(440,29,18,white,fmt("MIX  %02d   /   03       LOCKED   %d  /  4",sp.round+1,matched));
+    for(int i=0;i<4;i++){
+      float x=305+90.f*i;
+      bool sel=sp.ch==i,good=sp.level[i]==sp.need[i];
+      unsigned c=strip[i];
+      box(x-38,53,76,254,sel?c:0x2a4353,7);
+      box(x-36,55,72,250,sel?0x1c3344:0x111f2a,6);
+      label(x,76,17,c,names[i]);
+      box(x-4,105,8,157,0x02080d,3);
+      for(int k=0;k<9;k++){
+        float y=257-18.5f*k;
+        bool marker=k==sp.need[i];
+        for(int side:{-1,1}){
+          line(x+side*13,y,x+side*27,y,marker?4:1,marker?gold:0x506270);
+          if(marker)dot(x+side*30,y,2.7f,gold);
+        }
+      }
+      float yy=257-18.5f*sp.level[i];
+      box(x-22,yy-9,44,21,0x050d14,3);
+      box(x-21,yy-10,42,18,good?mint:sel?white:0x8aaabb,4);
+      box(x-16,yy-2,32,2,0x0a1620);
+      label(x,286,16,good?mint:white,good?"SYNC":fmt("%d / %d",sp.level[i],sp.need[i]));
+      if(spLink(i)){
+        box(x+33,153,25,24,0x0b1722,4);
+        spArrow(x+46,165,2,8,gold);
+      }
+    }
+    const char *info=sp.feedback>0?(sp.flash>0?"SIGNAL LOCKED":"CHECK THE GOLD MARKS"):matched==4?"LOCK THE MIX":
+      sp.round==0?"Match the gold marks.":sp.round==1?"Pairs move together.":"Linked. Go left to right.";
+    label(440,333,18,sp.feedback>0&&sp.flash<0?pink:matched==4?mint:white,info);
+    label(440,366,15,gold,fmt("TRIMS  %02d    /    BONUS  +%d",sp.moves,std::max(0,20-sp.moves)*5));
+  }
+
+  void spDanceDraw(){
+    const unsigned gold=0xffd484,blue=0x47dafa,rose=0xff59a5,white=0xffeceb;
+    unsigned color[]={blue,rose,0xcda6ff,0xa7ffc3};
+    auto &p=sp;
+    float pulse=.5f+.5f*cosf((p.age-2.f)*6.2831853f/p.period);
+    box(0,0,880,400,0x160d22,10);
+    for(int side:{-1,1}){
+      float x=440.f+side*321;
+      box(x-111,9,222,381,0x250f26,11);
+      for(int i=0;i<=6;++i){
+        float r=97.f-13*i;
+        dot(x,164,r,i%2?0x160d22:0x3c1535);
+        box(x-r,162,r*2,139,i%2?0x160d22:0x3c1535);
+      }
+      box(x-106,300,212,83,0x230f23,6);
+      spRing(x,164,92,2,side>0?blue:rose);
+      for(int i=0;i<5;i++){
+        float q=191.f-i*23.f;
+        line(x-q*.5f,303+i*4,x+q*.5f,303+i*4,2,0x662442);
+      }
+      float tempo=t*6.2831853f/p.period;
+      for(int j=-8;j<=8;j++){
+        float h=7+(11+10*pulse)*(.5f+.5f*sinf(tempo+j*.71f));
+        box(x+j*11-3,371-h,6,h,side>0?blue:rose,2,.25f+.7f*pulse);
+      }
+      label(x,37,18,gold,side<0?fmt("SET  %d  /  3",p.round+1):fmt("CHAIN  %02d",p.streak));
+      const int pose=p.feedback>0&&p.flash>0?p.last:p.steps[std::min(4,p.index)];
+      const float s=float(side), sway=10*sinf(tempo*.5f)+8*(pose==0?-1.f:pose==2?1.f:0.f);
+      float hipX=x+sway,hipY=218+4*pulse+(pose==3?15:0),hx=x-sway*.32f,hy=hipY-65;
+      unsigned edge=side>0?blue:rose;
+      // Neon-edged dancers on the two mirrored stages.
+      auto limb=[&](float a,float b,float c,float d,float thick){
+        line(a,b,c,d,thick+3,edge);line(a,b,c,d,thick,0x17091e);
+        dot(c,d,thick*.48f,0x17091e);
+      };
+      for(int j:{-1,1}){
+        float knee=hipX+j*32+s*13*cosf(tempo*.5f),foot=x+j*43;
+        limb(hipX+j*9,hipY,knee,hipY+29,16);
+        limb(knee,hipY+29,foot,292,11);
+        line(foot,294,foot+j*12,295,8,gold);
+      }
+      limb(hx,hy+20,hipX,hipY,32);
+      dot(hx,hy-8,20,edge);dot(hx,hy-8,17,0x17091e);
+      line(hx-14,hy-10,hx+14,hy-11,6,gold);
+      for(int j:{-1,1}){
+        bool high=(pose==1||((pose==0?1:pose==2?-1:0)==j*side));
+        float elbowX=hx+j*48,elbowY=hy+(high?3:40);
+        float handX=hx+j*(pose==3?27:69),handY=hy+(high?-31:16)+5*sinf(tempo);
+        limb(hx+j*9,hy+17,elbowX,elbowY,12);
+        limb(elbowX,elbowY,handX,handY,9);
+        dot(handX,handY,6.6f,gold);
+      }
+      line(hipX-13,hipY-8,hipX+14,hipY-8,5,edge);
+    }
+    for(int j=0;j<4;j++){
+      float x=302.f+j*92;
+      box(x-43,12,86,328,0x21122a,7);
+      box(x-43,16,86,317,color[j],5,held[j]?.22f:.047f);
+      box(x-42,61,2,254,color[j],0,.3f);
+      spArrow(x,35,j,15,color[j]);
+      box(x-35,260,70,62,0x372033,9);
+      if(p.feedback>0&&p.last==j)box(x-35,260,70,62,p.flash>0?gold:rose,9,.55f*p.feedback/.43f);
+    }
+    box(246,286,388,10,gold,3,.18f+pulse*.11f);
+    box(246,290,388,2,gold);
+    for(int j=p.index;j<5;j++){
+      float y=291-(spBeat(j)-p.age)*105.f;
+      if(y<68||y>337)continue;
+      int d=p.steps[j];float x=302.f+92*d;
+      box(x-29,y-27,58,56,0x070916,9);
+      box(x-26,y-25,52,49,color[d],8);
+      spArrow(x,y,d,17,0x160e25);
+    }
+    for(int j=0;j<5;++j)dot(264+16*j,365,5.5f,j<p.good?gold:0x644661);
+    const char *lineText=p.freeze>0?(p.good>=2?"SET WON":"SET LOST"):p.feedback>0?(p.flash==2?"PERFECT":p.flash==1?"ON BEAT":"MISSED"):p.age<1.f?"GET READY":"ON THE LINE";
+    label(440,365,21,p.feedback>0&&p.flash<0?rose:gold,lineText);
+    label(624,365,16,white,fmt("HITS  %d / 2",p.good),1);
+  }
+  void spFightDraw(){
+    auto &p=sp;
+    const unsigned blaze=0xff6042,orange=0xffb042,white=0xffecda,mint=0x6cf3d9,navy=0x102336;
+    box(0,0,880,400,0x151220,9);
+    // Industrial backdrop. Silhouettes at the ropes and under the roof truss.
+    for(int j=0;j<20;j++){
+      int x=22+44*j;
+      box(x-20,54,41,112,0x30202a,1);
+      for(int k=0;k<4;k++)box(x-17,58+26*k,34,21,(j+k*9)%7==1?0x70412f:0x43252c);
+      line(x-22,53,x+22,167,4,0x1e1a25);
+    }
+    for(int s:{-1,1})for(int j=0;j<4;j++){
+      float x=440+s*(37.f+60*j);box(x-23,56,46,9,orange,3,.14f);
+      box(x-20,57,40,4,white,2);
+    }
+    for(int j=0;j<35;j++){
+      float x=15+j*25.f,y=204-sinf(j*31.7f)*15+6*sinf(t*4+j*.7f);
+      dot(x,y,10,0x12141f);
+      box(x-13,y+9,26,57,0x12141f,9);
+      if(j%5==1)line(x-6,y+21,x-13,y-17,5,0x12141f);
+    }
+    box(0,254,880,137,0x282432);
+    for(int k=-5;k<=5;k++)line(440+k*34,254,440+k*83,392,1.5f,0x413243);
+    for(int k=0;k<3;k++){
+      box(0,195+36*k,880,8,0x140e1b);
+      box(0,194+36*k,880,6,k==1?0xb3a38e:0xae3333);
+    }
+    for(int s:{-1,1}){
+      float x=440+s*318.f;
+      box(x-14,171,28,139,0x160d17,7);
+      box(x-9,173,19,130,0x61232e,6);
+      for(int i=0;i<3;i++)box(x-15,184+i*36,30,22,blaze,7);
+    }
+
+    auto glove=[&](float x,float y,float r,int side,bool enemy){
+      unsigned edge=enemy?0x852030:0x18435e,c=enemy?0xed4739:0x168291,lit=enemy?0xffac78:0x8febf3;
+      float hand=side*r;
+      box(x-r*.79f,y+r*.24f,r*1.58f,r*1.40f,0x0c1220,r*.17f);
+      box(x-r*.65f,y+r*.41f,r*1.3f,r*.96f,c,r*.18f);
+      box(x-r*.67f,y+r*.79f,r*1.34f,r*.3f,0x161b2b,2);
+      line(x-r*.41f,y+r*.91f,x+r*.38f,y+r*.91f,r*.094f,lit);
+      dot(x,y,r*1.06f,0x0b121c);dot(x,y,r,edge);
+      box(x-r*.92f,y-r*.94f,r*1.85f,r*1.56f,r>53?c:edge,r*.51f);
+      dot(x+hand*.09f,y-r*.18f,r*.76f,c);
+      line(x-r*.46f,y-r*.58f,x+r*.41f,y-r*.58f,r*.12f,lit);
+      line(x-r*.47f,y-r*.29f,x+r*.38f,y-r*.29f,r*.06f,edge);
+      dot(x-hand*.75f,y+r*.28f,r*.46f,0x101324);dot(x-hand*.72f,y+r*.26f,r*.42f,edge);
+      line(x-hand*.79f,y+r*.08f,x-hand*.63f,y-r*.067f,.11f*r,c);
+    };
+    float swing=std::max(0.f,1.f-fabsf(p.clock-p.lead)/.25f);
+    float recoil=p.impact/.33f;
+    float x=440+9*sinf(4.7f*t)-p.lean*42-p.punch*recoil*25;
+    float y=135+4*sinf(t*7.f)-recoil*9;
+    // Hammer's torso and cybernetic shoulders.
+    const unsigned skin=0xad503e,shadow=0x6f3030;
+    box(x-62,y+47,124,179,shadow,28);
+    box(x-94,y+46,188,77,skin,27);
+    box(x-32,y+3,64,69,shadow,18);
+    for(int s:{-1,1}){
+      float a=x+86*s;
+      dot(a,y+76,37,0x24212c);dot(a,y+76,33,0x635059);dot(a,y+76,26,navy);
+      spRing(a,y+76,16,5,orange,19);
+      line(a,y+84,a+13*s,y+151,39,0x1c1b27);
+      line(a+13*s,y+151,a+11*s,y+130,39,skin);
+      line(x+8*s,y+83,x+s*47,y+58,6,0xdc7950);
+      line(x+5*s,y+116,x+53*s,y+105,6,0x6f3030);
+      for(int i=0;i<3;i++)box(x-16+s*20,y+130+i*19,32,14,skin,5);
+    }
+    box(x-66,y+188,132,48,navy,8);
+    box(x-60,y+191,120,11,orange,3);
+    // Asymmetric cheek plate, cropped hair, gumshield and a lit optical implant.
+    float hx=x+recoil*p.punch*25;
+    box(hx-42,y-43,84,93,0x160f1c,32);
+    box(hx-37,y-40,74,85,skin,29);
+    for(int s:{-1,1}){dot(hx+s*36,y+2,9,0xdc805a);dot(hx+s*37,y+2,5,0x302537);}
+    box(hx-30,y+14,60,35,0x3e242d,14);
+    box(hx-18,y+20,36,13,0x1e1520,4);
+    box(hx-14,y+22,28,5,white,2);
+    box(hx-35,y-42,70,25,0x321f2a,12);
+    for(int j=-3;j<=3;j++)line(hx+j*9,y-27,hx+j*9+4,y-42,4,0x5c3533);
+    box(hx-35,y-15,28,31,navy,7);
+    dot(hx-21,y-1,8,0x0b1c28);dot(hx-21,y-1,6,blaze);dot(hx-21,y-1,3,white);
+    line(hx+8,y-7,hx+31,y-13,6,0x190f1f);
+    line(hx+11,y-1,hx+25,y-3,4,white);
+    dot(hx+18,y-2,2,0x190f1f);
+    line(hx,y-8,hx-2,y+7,6,0xe89a65);
+    if(recoil>.25f)for(int j=-3;j<=3;++j)line(hx+j*10,y-45,hx+j*16,y-46-recoil*15,2,white);
+    for(int s:{-1,1}){
+      float reach=s==-p.side?swing:0;
+      float gx=x+s*(83+reach*37),gy=y+38+8*sinf(s+t*5)+reach*50;
+      glove(gx,gy,31+reach*25,s,true);
+    }
+    for(int s:{-1,1}){
+      float push=(s==p.punch&&p.jab>0)?sinf(3.14159265f*p.jab/.31f):0.f;
+      float hand=440+s*(236-139*p.guard-179*push)+p.lean*21;
+      float high=315-95*p.guard-137*push+3*sinf(t*7+s);
+      line(440+s*245,366,hand,high+21,67,0x112230);
+      glove(hand,high,47-9*push,s,false);
+    }
+    if(p.feedback>0&&p.flash==-1)box(0,55,880,334,0xf6382c,5,.25f*p.feedback/.47f);
+    // Timer, dodge instruction and counter opening occupy separate areas.
+    box(0,0,880,51,0x0b1019,5);
+    label(20,17,16,mint,fmt("DEX     %03d",p.ours),-1);
+    label(860,17,16,blaze,fmt("%03d     HAMMER",p.theirs),1);
+    box(20,31,337,10,0x324352,3);box(523,31,337,10,0x4e2c36,3);
+    box(20,31,3.37f*p.ours,10,mint,3);
+    box(860-3.37f*p.theirs,31,3.37f*p.theirs,10,blaze,3);
+    label(440,26,17,white,fmt("PUNCH  %02d",p.swing));
+    if(!p.struck){
+      float tx=440+p.side*282;
+      box(tx-115,78,230,87,0x091520,9,.96f);
+      spArrow(tx+p.side*83,116,p.side<0?0:2,18,orange);
+      label(tx-p.side*18,116,22,white,p.side<0?"SLIP LEFT":"SLIP RIGHT");
+      box(tx-92,144,184,6,0x41404a,2);
+      box(tx-92,144,184*(p.clock/p.lead),6,orange,2);
+    }else if(p.clock-p.lead<(story?1.13f:.93f)){
+      box(340,59,200,30,0x07121a,8,.95f);
+      label(440,74,19,p.opening?orange:mint,p.opening?"COUNTER NOW":"JAB NOW");
+    }
+    box(293,303,294,89,0x0a1220,8,.98f);
+    const char *report=p.flash==-2?"GLOVES UP":p.flash==-1?"HIT":p.flash==1?"SLIPPED":p.flash==2?"BLOCK":p.flash==3?"JAB  +25":"COUNTER  +60";
+    label(440,323,19,p.feedback>0?(p.flash>0?mint:blaze):white,p.feedback>0?report:p.energy<18?"CATCH YOUR BREATH":p.struck?"PUNCH":"READ THE GLOVE");
+    box(316,345,248,8,0x273940,2);box(316,345,2.48f*p.energy,8,p.energy<18?blaze:orange,2);
+    label(440,374,14,white,fmt("STAMINA   %02d     /     SLIPS   %02d",int(p.energy),p.slips));
+  }
+  void spShip(float x,float y,int type,int hp,bool flame){
+    // Each hex-cell sprite is packed into runs so the cabinet remains cheap at high resolutions.
+    static const char *sprites[][11]={
+      {"....22............","....4222..........",".....44322........","..1122223333......","5524443333666111..","556633222222222221","5524443333366111..","..1122223333......",".....44322........","....4222..........","....22............"},
+      {"...111...111...","...2122.2212...","....2333332....","..22344444322..",".1234222224321.","123422666224321",".1234222224321.","..22344444322..","....2333332....","...2122.2212...","...111...111..."},
+      {".21.........12.","..2311...1132..","...2331.1332...","....2344432....","..22342224322..","111342666243111","..22342224322..","....2344432....","...2331.1332...","..2311...1132..",".21.........12."},
+      {".1111111111111.",".2322222222232.",".2344444444432.","..34111111143..","..34222222243..","..14666666641..","..34222222243..","..34111111143..",".2344444444432.",".2322222222232.",".1111111111111."}
+    };
+    const unsigned pal[][6]={{0xdafbff,0x68f9ff,0x178ffc,0x062242,0xffbb39,0xffffff},
+                             {0xffcca4,0xff516c,0xbd336b,0x3e1a42,0xff8238,0xfff599},
+                             {0xf6e4ff,0xbe83ff,0x8e38ea,0x32134e,0xff8238,0x65fff4},
+                             {0xffedb5,0xffae29,0xf0731a,0x64202f,0xff5555,0xffffff}};
+    const float pixel=3.f;
+    float xx=x-(type?22.5f:27.f),yy=y-16.5f;
+    if(type==0){
+      box(xx-(flame?18:12),y-3,flame?21:15,6,0xff6633);
+      box(xx-(flame?12:6),y-1.5f,flame?16:10,3,0xffef76);
+    }else{
+      box(x+19,y-2,flame?13:8,4,0xe73968);
+      if(type==3)for(int j=0;j<hp;j++)box(x-12+9*j,y-23,6,3,0xf8d697);
+    }
+    auto &sprite=sprites[type];
+    for(int j=0;j<11;++j)for(int i=0;sprite[j][i];){
+      int a=i;char c=sprite[j][i];
+      while(sprite[j][i]==c)++i;
+      if(c!='.')box(xx+a*pixel,yy+j*pixel,(i-a)*pixel,pixel,pal[type][c-'1']);
+    }
+  }
+  void spShooterDraw(){
+    auto &p=sp;
+    const unsigned ice=0x75edff,white=0xf5ebff,pink=0xff4c8d,gold=0xffcf58;
+    box(0,0,880,400,0x0b0921,8);
+    box(0,49,880,310,0x170e35);
+    // Pixel sunset over the harbor. Each plane scrolls at a different speed.
+    for(int j=0;j<11;j++)box(0,73+j*26,880,26,0x170e35+j*0x050104);
+    for(int j=0;j<73;j++){
+      int x=865-int(fmodf(j*179.f+t*(16+5*(j%3)),859));
+      int y=64+j*117%259;
+      box(x,y,j%3?2:4,2,j%5?0x755793:0xdbc0e8);
+    }
+    for(int i=-18;i<19;++i){
+      float y=155+4*i;
+      float w=4*int(sqrtf(float(19*19-i*i)));
+      unsigned col=i<-6?0xffbe64:i<2?0xff956b:i<9?0xf95c86:0xe2418e;
+      if(i<0||i%3!=1)box(653-w,y,2*w,4,col);
+    }
+    for(int layer=0;layer<2;layer++){
+      unsigned color=layer?0x130c29:0x302050;
+      float shift=fmodf(t*(layer?45.f:19.f),1120.f);
+      for(int j=0;j<29;++j){
+        int n=(j+int(t*(layer?45.f:19.f)/1120.f)*28)%28;
+        int x=40*j-int(fmodf(shift,40.f));n=(n+int(shift/40.f)+layer*11)%28;
+        float y=float((layer?284:234)-(n*37+n/5*53)%85);
+        if(n%4==0)y-=41;
+        float lo=std::max(0,x),hi=std::min(880,x+38);
+        if(hi<=lo)continue;
+        box(lo,y,hi-lo,359-y,color);
+        if(x>0&&x+38<880){
+          if(n%4==0){box(x+8,y-18,21,18,color);box(x+14,y-40,3,25,color);box(x+13,y-43,5,4,0xfe6484);}
+          if(n%3==0)box(x+5,y+7,2,350-y,layer?0x314695:0x6a4891);
+          for(int q=0;q<7;q++){
+            float z=y+12+11*q;
+            if(z<350)box(x+10+7*((n+q)%3),z,9,3,(n+q)%4?0x4c376d:layer?0x097a9b:0xab4c89);
+          }
+        }
+      }
+    }
+    for(int i=0;i<48;i++)box(0,53+i*6,880,2,0x080820,0,.24f);
+    if(p.feedback>0)box(0,49,880,310,pink,0,p.feedback*.57f);
+    bool jet=bool(int(t*13)%2);
+    for(auto &e:p.fleet)spShip(e.x,e.y,e.type+1,e.hp,jet);
+    for(auto &b:p.shots)if(b.hostile){
+      box(b.x-6,b.y-5,12,10,0xc6204d,3);
+      box(b.x-4,b.y-3,8,6,0xff9242,2);
+      box(b.x-2,b.y-2,4,4,0xfffca8);
+    }else{
+      box(b.x-13,b.y-3,21,6,0x209dbc);
+      box(b.x-5,b.y-2,15,4,0xdbffff);
+    }
+    if(p.invuln>0){
+      spRing(p.shipX,p.shipY,25,2,jet?0x7dffff:0x4384cb,18);
+    }
+    spShip(p.shipX,p.shipY,0,1,jet);
+    for(auto &b:p.bits){
+      float a=std::min(6.f,b.life*36.f);
+      box(b.x-a*.5f,b.y-a*.5f,a,a,b.rgb);
+    }
+    box(0,43,880,3,0x74449a);
+    box(0,357,880,3,0x74449a);
+    label(18,23,17,ice,fmt("SCORE   %06d",points),-1);
+    label(438,23,19,gold,fmt("DRONES   %02d / 12",p.kills));
+    label(862,23,17,pink,fmt("BEST   %06d",std::max(points,int(venueScores.best[id]))),1);
+    label(18,380,15,white,"HULL",-1);
+    for(int i=0;i<(story?6:4);++i)box(77+i*26,374,21,11,i<p.health?ice:0x3c2b54);
+    label(440,380,16,p.streak>3?gold:white,fmt("CHAIN  x%02d",p.streak));
+    label(862,380,16,ice,story?"STORY RUN":fmt("TIME    %02d",std::max(0,45-int(p.age))),1);
+  }
+  void specialDraw(){
+    if(id==0)spMixDraw();
+    if(id==1)spDanceDraw();
+    if(id==4)spShooterDraw();
+    if(id==6)spFightDraw();
+  }
+
+ void setup(){
+   switch(id){
+     case 2:brokerStart();break;
+     case 3:memoryStart();break;
+     case 5:orderStart();break;
+     case 7:beamStart();break;
+     case 8:relayStart();break;
+     case 10:case 11:if(id==11)surfStart();break;
+     case 9:break;
+     default:specialStart();
+   }
+ }
+ void run(float dt){
+   t+=dt;
+   switch(id){
+     case 2:brokerTick();break;
+     case 3:memoryTick();break;
+     case 5:orderTick();break;
+     case 7:beamTick();break;
+     case 8:relayTick();break;
+     case 9:plantsTick(dt);break;
+     case 10:catchTick(dt);break;
+     case 11:surfTick(dt);break;
+     default:specialTick(dt);
+   }
+ }
+ void board(){
+   switch(id){
+     case 2:brokerDraw();break;
+     case 3:memoryDraw();break;
+     case 5:orderDraw();break;
+     case 7:beamDraw();break;
+     case 8:relayDraw();break;
+     case 9:plantsDraw();break;
+     case 10:catchDraw();break;
+     case 11:surfDraw();break;
+     default:specialDraw();
+   }
+ }
+ void open(int door,bool objective){
+   *this=ClubPlay{};
+   id=door;story=objective;screen=1;
+   static unsigned ticket=516731u;
+   rngState=(++ticket*2386871u)^(unsigned(door)*7727u);
+ }
+ int fee()const{return story?0:spec().cost;}
+ std::string price()const{return story?"STORY   /   FREE":fee()?fmt("ENTRY   $%d",fee()):"FREE ENTRY";}
+ std::string prize()const{
+   if(story)return id==4?"GHOST TOKEN DRAWER":id==1?"WEST VIP ACCESS":"VANDAL KEYS";
+   auto &a=spec();
+   std::string r=fmt("$%d",a.pay);
+   if(a.qty)r+=fmt("    +%d %s",a.qty,DRUG_COMP_NAME[a.mat]);
+   if(id==5||id==10)r+="    +HP";
+   if(id==3||id==9)r+="    +STAMINA";
+   return r;
+ }
+ void settle(){
+   if(screen!=2||!done)return;
+   screen=3;age=0;
+   int &best=venueScores.best[id];
+   points=std::clamp(points,0,999999);
+   record=points>best;
+   best=std::max(best,points);
+   if(won){
+     int &n=venueScores.wins[id];n=std::min(n+1,999999);
+     if(!story){
+       auto &a=spec();
+       long gain=std::min<long>(a.pay,std::max(0L,CASH_LIMIT-hero.cash));
+       hero.cash+=gain;
+       paid=fmt("+$%ld",gain);
+       if(a.qty){
+         int &v=drugs.st.comp[a.mat];
+         int added=std::clamp(99999-v,0,a.qty);
+         v+=added;
+         paid+=fmt("     +%d %s",added,DRUG_COMP_NAME[a.mat]);
+       }
+       if(id==5||id==10){hero.hp=std::min(1.f,hero.hp+.35f);paid+="    /    MEAL";}
+       if(id==3||id==9){hero.stamina=1;paid+="    /    RESTED";}
+     }else paid=prize();
+     snd.play(SX_CHEER,.38f);
+   }else click(false);
+   saves.due=.25f;
+ }
+ // Buttons are edges for navigation and continuous for movement and shooting.
+ // Never re-enter a paid game directly from the results overlay.
+ bool step(const Input &key,float dt){
+   age+=dt;
+   if(age>.12f&&(key.hit[K_ENTER]||key.hit[K_X]))return true;
+   bool accept=key.hit[K_OK]||key.hit[K_ACT]||key.hit[K_FIRE];
+   if(screen==3){
+     if(age>.42f&&accept){
+       if(won)return true;
+       open(id,story);
+     }
+     return false;
+   }
+   if(screen==1){
+     if(age>.16f&&accept){
+       if(hero.cash<fee()){click(false);return false;}
+       if(fee()){hero.cash-=fee();saves.due=.25f;snd.play(SX_CASH,.33f);}
+       screen=2;age=t=0;setup();
+     }
+     return false;
+   }
+   Key keyOf[]={K_LEFT,K_UP,K_RIGHT,K_DOWN};
+   for(int i=0;i<4;i++){hit[i]=key.hit[keyOf[i]];held[i]=key.down[keyOf[i]];}
+   press=accept;fire=key.down[K_OK]||key.down[K_ACT]||key.down[K_FIRE];
+   alt=key.hit[K_MANUAL];
+   // Substep for collisions on slower systems. Apply edge actions exactly once.
+   int n=std::clamp(int(ceilf(dt*90)),1,10);
+   for(int i=0;i<n&&!done;i++){
+     run(dt/n);
+     for(auto &h:hit)h=false;
+     press=alt=false;
+   }
+   settle();return false;
+ }
+ void keyText(float x,float y,const char *kb,const char *pad,const char *s,unsigned c,float room=172){
+   float w=ink.key(x,y,Gamepad::connected?pad:kb,13);
+   body(x+w+9,y,17,c,s,room,-1);
+ }
+ void draw(GLuint fb,int w,int h){
+   ink.begin(fb,w,h);
+   auto &a=spec();unsigned color=a.accent;
+   box(0,0,ink.W,ink.H,0x020714,0,.62f);
+   {
+     Ink::Turn trans(ink,0,0,0,std::min(1.f,(ink.W-42)/928));
+     ink.tf.x=ink.W*.5f-440*ink.tf.k;
+     ink.tf.y=ink.H*.5f-193*ink.tf.k;
+     ink.shade(-23,-102,926,584,16,24,Ink::C(0,.82f));
+     ink.box(-23,-102,926,584,13,Ink::C(0x122334,.99f),Ink::C(0x091326),1,Ink::C(color,.72f));
+     box(-4,-102,164,5,color,2);
+     label(0,-75,14,color,a.house,-1);
+     title(0,-37,37,paper,a.name,495,-1);
+     label(876,-75,14,slate,story?"LAST CALL    /    STORY":"AFTER HOURS    /    FREE ROAM",1);
+     label(876,-34,18,paper,fmt("BEST   %06d       WINS   %d",venueScores.best[id],venueScores.wins[id]),1);
+     box(0,0,880,400,0x060f1e,6);
+     if(screen==2){
+       board();
+       if(*a.action)keyText(15,442,"E","@A",a.action,paper,104);
+       std::string hint=id==2?"Any direction to wait":id==4?"Move in four directions. Hold fire to shoot.":id==1?"Tap the arrows on the gold stripe":id==0?"Left / right to select. Up / down to adjust.":id==6?"Left / right to slip. Down to guard.":id==11?"Hold to rise. Release to dive.":id==9?"Keep all three reservoirs in the green":id==10?"Steer left or right. Avoid the bottles.":id==8?"Light all nine cells":id==7?"Guide the light to the green exit":id==5?"Match the ticket from left to right":"Find six pairs";
+       body(438,442,18,slate,hint,505);
+       keyText(753,442,"F","@B","Forfeit",paper,90);
+     }else{
+       bool ready=screen==1,poor=ready&&hero.cash<fee();
+       // Pinstriped venue ticket with a luminous seal and slightly animated waveform.
+       for(int i=0;i<58;i++){
+         float y=34+19*cosf(i*.35f+age)+11*sinf(i*.57f-age);
+         box(26+i*14.5f,395-y,8,y,color,2,.07f);
+       }
+       for(int j=0;j<3;j++){
+         float radius=99+18*j+3*sinf(age*2+j);
+         for(int i=0;i<52;i++){
+           float u=i*TAU/52+age*(j==2?.27f:-.15f);
+           if((i+j)%13<2)continue;
+           float r=radius+(i%4==0?11:3);
+           line(704+cosf(u)*radius,190+sinf(u)*radius,704+cosf(u)*r,190+sinf(u)*r,j==1?4:2,j==1?color:0x30516b);
+         }
+       }
+       if(ready){
+         title(704,176,77,paper,fmt("%02d",id+1),148);
+         label(704,241,16,color,story?"MISSION":"VENUE");
+         label(42,59,15,color,a.station,-1);
+         auto wrap=[&](std::string txt,float y,float size,unsigned tint){
+           for(auto &v:ink.wrap(FN_BODY,size,txt,478)){body(42,y,size,tint,v,478,-1);y+=size*1.23f;}
+         };
+         wrap(a.goal,105,24,paper);wrap(a.guide,183,18,slate);
+         line(42,258,512,258,1,0x304661);
+         label(42,289,16,poor?red:paper,price(),-1);
+         label(510,289,16,poor?red:slate,"WALLET   $"+commas(hero.cash),1);
+         label(42,331,17,color,"WIN     /     "+prize(),-1);
+       }else{
+         title(704,181,38,paper,fmt("%06d",points),158);label(704,233,15,color,"SCORE");
+         label(42,76,15,color,record?"NEW PERSONAL BEST":"FINAL RESULT",-1);
+         title(42,155,64,won?green:red,won?"CLEARED":"TRY AGAIN",470,-1);
+         body(42,228,22,paper,won?paid:"No payout this round",490,-1);
+         body(42,291,18,slate,won?(story?"Return to the room for your next objective.":"Your reward has been added."):story?"Retry for free.":"Check the entry cost before trying again.",496,-1);
+       }
+       if(!poor)keyText(15,442,"E","@A",ready?"Start":won?"Continue":"Retry",paper);
+       else label(15,442,16,red,"MORE CASH NEEDED",-1);
+       if(ready)body(441,442,17,slate,Gamepad::connected?"Use the D-pad or left stick":"Use movement keys or arrows",375);
+       keyText(753,442,"F","@B","Back",paper);
+     }
+   }
+   ink.flush();
+ }
+};
+
+
 struct PublicVisit {
   int id=-1;
   struct Guest{vec3 pos;float heading,seed;int pose;Look look;};
@@ -297484,17 +299478,17 @@ struct PublicVisit {
   vec3 pos,v;
   float yaw=0,pitch=0,time=0,phase=0,tip=0,wait=0;
   bool first=true,dance=false,help=true;
-  int score=0,chain=0;std::string note;
+  std::string note;
   bool active()const{return id>=0;}
   int type()const{return venues[id].type;}
   bool club()const{return type()<2;}
   bool exitZone()const{return pos.z>10.9f&&fabsf(pos.x)<2.33f;}
   // Story state survives re-entry while the same objective is live. Ordinary
-  // visits use the original action, score and prompts, with no simulation cost.
+  // visits have their own activity state, cleared when the player leaves.
   struct CallRoom {
-    int epoch=-1,n=0,stage=0,points=0,streak=0,tries=0,rounds=0;
-    float pa=0,open=0,clock=0,flash=0,ready=0,celebration=0;
-    bool playing=false,success=false,oldFirst=true,started=false;
+    int epoch=-1,n=0,stage=0,points=0,streak=0;
+    float pa=0,open=0,ready=0,celebration=0;
+    bool playing=false,oldFirst=true,started=false;
     Look partner{},host{};
   } deal;
   int callId()const{
@@ -297610,8 +299604,6 @@ struct PublicVisit {
     if(id==2&&deal.n==21)deal.celebration=2.25f;
   }
   bool callMatch()const{return !deal.stage&&(callId()==4||callId()==9||callId()==10);}
-  float callWave()const{return sinf(deal.clock*(deal.n==10?3.29f:deal.n==9?3.4f:3.1f));}
-  int callGoal()const{return deal.n==10?225:deal.n==9?150:125;}
   void callStop(){
     deal.playing=false;first=deal.oldFirst;dance=false;wait=.34f;
   }
@@ -297621,15 +299613,15 @@ struct PublicVisit {
     if(!roomUse()){
       if(n==14&&deal.pa<11.5f)return;
       if(n==115&&callDistance()>5.f)return;
-      if(callLens()&&!first)tell("Y    /    FIRST PERSON    /    HOUSE LENS");
+      if(callLens()&&!first)tell(Gamepad::connected?"RS    /    FIRST PERSON    /    HOUSE LENS":"Y    /    FIRST PERSON    /    HOUSE LENS");
       else if(n==9&&pos.z<6.85f)tell("USE THE FRONT OF THE CABINET");
       else tell(callDistance()>2.33f?"GET CLOSER":"FACE THE HOUSE MARK");
       return;
     }
     deal.ready=.18f;
     if(callMatch()){
-      deal.playing=true;deal.points=deal.tries=deal.streak=deal.rounds=0;
-      deal.clock=-.49f;deal.flash=0;deal.oldFirst=first;dance=n==10;first=n!=10;
+      deal.playing=true;deal.points=deal.streak=0;deal.oldFirst=first;dance=n==10;first=n!=10;
+      activity.open(id,true);
       pos=n==4?vec3{-1.59f,0,-1.24f}:n==9?vec3{-3.25f,0,8.16f}:vec3{-.82f,0,1.16f};
       yaw=n==4?PI:n==9?-PI*.5f:-.65f;
       pitch=n==4?-.24f:n==9?.048f:.069f;
@@ -297680,32 +299672,7 @@ struct PublicVisit {
       if(a<11.5f&&deal.pa>=11.5f)snd.play(SX_DOOR,.82f,0,.68f);
     }
     if(deal.stage)deal.open=std::min(1.f,deal.open+dt*1.68f);
-    if(!deal.playing)return false;
-    // One timing language for all three venue games. The base room's
-    // score and streak are kept separate for players practising between tries.
-    if(key.hit[K_ENTER]){callStop();leave();return true;}
-    deal.clock+=dt;deal.flash-=dt;
-    if(deal.ready<=0&&(key.hit[K_ACT]||key.hit[K_OLLIE])){
-      bool hit=fabsf(callWave())<.4f;
-      ++deal.tries;
-      deal.streak=hit?deal.streak+1:0;
-      deal.points+=hit?(n==10?50:25*std::min(4,deal.streak)):0;
-      deal.rounds=n==10?deal.tries/3:0;
-      deal.flash=.32f;deal.success=hit;deal.ready=.36f;
-      snd.play(SX_CLICK,.54f,0,hit?1.52f:.67f);
-      bool win=deal.points>=callGoal()&&(n!=9||deal.streak>=3);
-      if(n==10&&deal.rounds<3)return true;
-      if(win||deal.tries>=(n==10?9:8)){
-        callStop();
-        if(!win){tell("CLOSE ONE    /    E TO TRY AGAIN");return true;}
-        if(n==4)callFinish("CHAMPION DOWN    /    VANDAL KEYS");
-        else {
-          deal.stage=1;deal.open=0;snd.play(SX_CHEER,.56f);
-          tell(n==10?"VIP OPEN    /    THE CROWD IS YOURS":"GHOST CABINET    /    DRAWER OPEN");
-        }
-      }
-    }
-    return true;
+    return false;
   }
   bool callCamera(View &cam)const{
     if(callCloseup()){
@@ -297845,22 +299812,6 @@ struct PublicVisit {
     float x=ink.W*.5f,H=ink.H;
     int n=callId();
     auto white=C(0xfaf9ee),ice=C(0x74e9ff),gold=C(0xffcf78),warn=C(0xff5d71),pad=C(0x080e1c,.91f);
-    if(deal.playing){
-      bool danceOff=n==10;float y=H-122;
-      auto color=deal.flash>0?(deal.success?ice:warn):gold;
-      ink.box(x-209,y,418,103,7,pad);
-      ink.box(x-209,y,4,103,2,color);
-      std::string gameText=n==4?"SPAR    /    HAMMER":n==9?"GHOST CABINET":fmt("CROWD    /    ROUND %d OF 3",1+deal.rounds);
-      ink.text(FN_CAPS,14,x-188,y+19,color,gameText);
-      ink.text(FN_CAPS,14,x+187,y+19,white,fmt("%03d   /   %03d",deal.points,callGoal()),1);
-      ink.box(x-165,y+43,330,3,1,white);ink.box(x-66,y+39,132,11,2,color);
-      ink.disc(x+callWave()*165,y+44,8,white,2,C(0x101626));
-      ink.key(x-188,y+77,"SPACE",12);
-      ink.text(FN_CAPS,14,x-115,y+77,white,deal.flash>0?(deal.success?"ON TARGET":"MISS"):"HIT CENTRE");
-      std::string detail=danceOff?fmt("STEP %d / 3",1+deal.tries%3):n==9?fmt("STREAK %d / 3   +   %d LEFT",std::min(3,deal.streak),8-deal.tries):fmt("%d LEFT",8-deal.tries);
-      ink.text(FN_CAPS,13,x+185,y+77,color,detail,1);
-      ink.flush();return;
-    }
     bool use=roomUse(),lens=callLens(),intro=n==14&&deal.pa<11.5f;
     if(help&&!callCloseup()){
       ink.box(22,22,341,66,6,pad);ink.box(22,22,4,66,2,n==14?warn:gold);
@@ -297875,12 +299826,6 @@ struct PublicVisit {
       ink.box(ink.W-198,22,176,43,6,pad);
       if(n==14)ink.text(FN_CAPS,14,ink.W-110,43,warn,intro?"GHOST FREQUENCY":"DOORS SEALED",0);
       else {ink.key(ink.W-183,43,"F",12);ink.text(FN_CAPS,14,ink.W-146,43,white,"BACK OUTSIDE");}
-      if((n==4||n==9)&&!deal.stage){
-        ink.box(x-135,22,270,57,6,pad);
-        ink.text(FN_CAPS,13,x,39,ice,fmt("PRACTICE   /   %04d   x%d",score,chain),0);
-        ink.box(x-116,59,232,3,1,white);ink.box(x-37,55,74,11,2,ice);
-        ink.disc(x+sinf(time*3.4f)*116,60,7,white,2,C(0x11151e));
-      }
     }
     if(n==21&&LC::mission==21&&roomUse()){
       ink.box(x-185,22,370,48,5,pad);
@@ -297902,10 +299847,11 @@ struct PublicVisit {
       float x0=start+16;x0+=ink.key(x0,H-50,key,13)+11;
       ink.fit(FN_CAPS,16,x0,H-50,use?gold:white,label,focused?340.f:301.f);
       if(!focused){
-        const char* job=n==16?"Meal $10":n==15?"Rest":n==4?"Train":n==9?"Play":n==7||n==21?"Account":n==5?"Inspect":dance?"Stop":"Dance";
-        float a=x+93;a+=ink.key(a,H-50,"SPACE",12)+7;
-        ink.text(FN_CAPS,13,a,H-50,white,job);
-        a=x+216;a+=ink.key(a,H-50,"Y",12)+5;
+        float a=x+216;a+=ink.key(a,H-50,"Y",12)+5;
+        if(n==16){
+          float z=x+86;z+=ink.key(z,H-50,Gamepad::connected?"@LB":"Q",12)+5;
+          ink.text(FN_CAPS,13,z,H-50,white,"Meal $10");
+        }
         ink.text(FN_CAPS,13,a,H-50,ice,"View");
       }
     }
@@ -297937,6 +299883,22 @@ struct PublicVisit {
       }else if(k==2)q.topT=4;
       if(k==6)q.topT=r.i(2)?0:6;
       q.bag=0;q.hold=0;q.age=.04f+r.f()*.45f;
+      // Venue-specific patrons. Leave the generator for street actors alone.
+      Rng dress(140241+id*197+int(guests.size())*79);
+      if(k==1){
+        const unsigned colors[]={0x242333,0x801d33,0xaf874c,0x242331,0xe8c294,0x8d1d46};
+        q.top=rgb(colors[dress.i(6)]);q.pants=rgb(0x191623);q.top2=rgb(0xf6bc7e);
+        q.topT=dress.i(4)==0?3:4;q.stripes=false;q.hatT=0;q.shoeT=1;q.glasses=dress.i(8)==0;
+      }else if(id==11){
+        const unsigned colors[]={0x028095,0x275972,0x561979,0x30b9aa,0x805fe8,0x173148};
+        q.top=rgb(colors[dress.i(6)]);q.top2=rgb(0x41fff1);q.topT=dress.i(2)?6:2;q.stripes=true;
+      }else if(k==2){
+        q.pants=rgb(0x242533);q.top=rgb(dress.i(2)?0x172b3b:0x44333b);q.top2=rgb(0xf2ddba);q.hatT=0;
+      }else if(k==8&&pose!=2){
+        q.topT=2;q.top=rgb(dress.i(2)?0x33394d:0x7d3224);q.top2=rgb(0xfab832);q.stripes=true;q.shoeT=2;
+      }else if(k==6&&pose!=2){q.hatT=0;q.topT=dress.i(2)?0:6;q.top2=rgb(0xf0f0eb);}
+      else if(k==7&&pose!=2){q.hatT=0;q.topT=3;q.top=rgb(dress.i(2)?0x283849:0xe9d5bd);}
+      if(club()&&pose==2){q.phones=true;q.glasses=true;}
       guests.push_back({p,a,r.f()*TAU,pose,q});
     };
     add({0,0,-10.7f},PI*.5f,2);
@@ -297945,6 +299907,13 @@ struct PublicVisit {
       vec3 p{r.r(-9.65f,9.65f),0,r.r(-7.35f,9.f)};
       if(club()&&n<115)p={r.r(-5,5),0,r.r(-6.3f,4.9f)};
       if(fabsf(p.x)<.97f||roomArt.blocked(p.x,p.z,.47f)|| (p.x>6&&fabsf(p.z)<5.4f))continue;
+      static const vec3 stations[]={{0,0,-7.95f},{0,0,1.9f},{0,0,-7.95f},{-4.65f,0,2.33f},{-3.25f,0,7.92f},{0,0,-7.95f},
+        {-1.6f,0,-1.24f},{3.4f,0,4.406f},{3,0,-.45f},{-2,0,4.69f},{5.55f,0,0},{0,0,-7.95f}};
+      if(id>=0&&id<12){
+        vec3 desk=stations[id];
+        vec3 approach{clampf(p.x,std::min(0.f,desk.x),std::max(0.f,desk.x)),0,desk.z};
+        if(len2(approach-p)<1.07f)continue;
+      }
       bool near=false;
       for(auto &g:guests)if(len2(p-g.pos)<(club()?1.85f:2.9f))near=true;
       if(near)continue;
@@ -297954,13 +299923,14 @@ struct PublicVisit {
   }
   void enter(int door){
     id=door;pos={0,0,11.38f};v={};yaw=-PI*.5f;pitch=.07f;time=phase=tip=wait=0;
-    score=chain=0;dance=false;first=true;help=true;
+    activity=ClubPlay{};dance=false;first=true;help=true;
     roomArt.build(type(),venues[id].z>550);populate();optics.live=false;player.aiming=false;
     callEnter();
     snd.play(SX_DOOR,.55f);
   }
   void leave(){
     if(id<0)return;
+    activity.screen=0;deal.playing=false;
     if(deal.n==14&&LC::mission==14)speechBus::clear();
     const auto &d=venues[id];
     player.toFoot(Player::freeNear(d.foot(),.8f),wrapPi(d.facing()+PI));
@@ -298013,27 +299983,109 @@ struct PublicVisit {
     return true;
   }
   void tell(const std::string &text){note=text;tip=2.8f;snd.play(SX_CLICK,.4f);}
-  void action(){
-    int k=type();
-    if(k==0||k==1){dance=!dance;if(dance)first=false;return;}
-    if(k==4||k==6){
-      float a=fabsf(sinf(time*3.4f));
-      bool hit=a<.32f;chain=hit?chain+1:0;score+=hit?25*std::min(chain,6):0;
-      wait=.34f;tip=.32f;note=hit?"ON TARGET":"MISS";
-      snd.play(SX_CLICK,.46f,0,hit?1.5f:.65f);return;
+  ClubPlay activity;
+  float stationDistance()const{return len(flat(clubSpot[id]-pos));}
+  bool atStation()const{return stationDistance()<2.12f;}
+  const char *serviceName()const{
+    switch(type()){
+      case 0:case 1:return dance?"Stop dancing":"Dance";
+      case 2:return "Balance";
+      case 3:case 9:return "Rest";
+      case 5:return "Meal $10";
+      default:return nullptr;
     }
-    switch(k){
-      case 2:tell("ACCOUNT   /   $"+commas(hero.cash)+"    +    "+fmt("%d",int(gangs.member<0?0:gangs.countOwned(gangs.member)))+" CORNERS");break;
-      case 3:case 9:hero.stamina=1;tell("RESTED    /    STAMINA FULL");break;
+  }
+  void service(){
+    switch(type()){
+      case 0:case 1:dance=!dance;if(dance)first=false;return;
+      case 2:tell("ACCOUNT   /   $"+commas(hero.cash)+"    +    "+fmt("%d",int(gangs.member<0?0:gangs.countOwned(gangs.member)))+" CORNERS");return;
+      case 3:case 9:hero.stamina=1;tell("RESTED    /    STAMINA FULL");return;
       case 5:if(hero.hp>=.999f)tell("HEALTH FULL");
              else if(hero.cash<10)tell("MEAL    /    $10 NEEDED");
              else {hero.cash-=10;hero.hp=std::min(1.f,hero.hp+.35f);saves.due=.25f;tell("HOT MEAL    /    HEALTH RESTORED");}
-             break;
-      case 7:case 8:first=!first;help=false;break;
     }
   }
+  void closeActivity(){
+    bool won=activity.won&&activity.done;
+    const bool match=activity.story;
+    int n=callId();
+    activity.screen=0;v={};wait=.26f;tip=0;
+    if(!match){dance=false;return;}
+    callStop();deal.ready=.25f;
+    if(!won||!callMatch())return;
+    if(n==4)callFinish("CHAMPION DOWN    /    VANDAL KEYS");
+    else{
+      deal.stage=1;deal.open=0;
+      tell(n==10?"VIP OPEN    /    THE CROWD IS YOURS":"GHOST CABINET    /    DRAWER OPEN");
+    }
+  }
+  void venueHud(GLuint fb,int w,int h){
+    if(LC::scene)return;
+    if(activity.live()){activity.draw(fb,w,h);return;}
+    if(callId()&&callId()!=115){callHud(fb,w,h);return;}
+    ink.begin(fb,w,h);
+    auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
+    const auto &a=clubList[id];
+    float x=ink.W*.5f,H=ink.H;
+    auto col=C(a.accent),white=C(0xf6fcff),pad=C(0x051428,.92f);
+    bool activeJob=LC::roomDone&&LC::mission;
+    bool use=atStation()&&!activeJob;
+    bool bloom=callId()==115&&len2(flat(callTarget()-pos))<15;
+    if(help){
+      ink.box(22,22,295,75,7,pad);
+      ink.box(22,22,4,75,2,col);
+      ink.fit(FN_STEN,24,39,47,white,a.house,263);
+      ink.fit(FN_CAPS,13,39,77,col,DS_NAME[districtAt(hero.p)],265);
+      ink.box(ink.W-195,22,173,43,6,pad);
+      ink.key(ink.W-182,43,"F",12);ink.text(FN_CAPS,14,ink.W-139,43,white,"BACK OUTSIDE");
+      float l=x-277;
+      ink.box(l-16,H-58,586,40,7,pad);
+      auto key=[&](const char *k,const char *label){
+        l+=ink.key(l,H-38,k,12)+6;
+        l+=ink.text(FN_CAPS,13,l,H-38,white,label)+20;
+      };
+      key("WASD","Move");key("C","View");key("M","Map");key("TAB","Hide");
+      if(serviceName()&&!activeJob)key(Gamepad::connected?"@LB":"Q",serviceName());
+    }
+    if(tip>0){
+      ink.box(x-237,H-152,474,43,6,pad);
+      ink.fit(FN_CAPS,16,x,H-130,white,note,447,0);
+    }else if(activeJob||use||bloom||help){
+      ink.box(x-223,H-159,446,74,7,pad);
+      ink.box(x-223,H-159,4,74,2,col);
+      bool can=use||(bloom&&roomUse());
+      float left=x-202;
+      if(can)left+=ink.key(left,H-122,"E",17)+14;
+      else if(activeJob)left+=ink.key(left,H-122,"F",17)+14;
+      else{
+        vec3 delta=clubSpot[id]-pos;
+        float heading=atan2f(delta.z,delta.x)-yaw;
+        if(bloom)heading=atan2f(callTarget().z-pos.z,callTarget().x-pos.x)-yaw;
+        vec2 d{sinf(heading),-cosf(heading)},across{-d.y,d.x},p{left+15,H-122};
+        ink.disc(p.x,p.y,18,C(a.accent,.1f),1,col);
+        ink.poly({p+d*12,p-d*9+across*8,p-d*4,p-d*9-across*8},col);
+        left+=50;
+      }
+      std::string target=activeJob?"LAST CALL":bloom?"EDEN POLLEN":a.name;
+      std::string detail=activeJob?"Exit to the street":bloom?(roomUse()?"Harvest the blue bed":first?"Face the mark on the blue bed":"Use first person near the blue bed"):
+         use?std::string("Play     /     ")+(a.cost?fmt("$%d entry",a.cost):"Free entry"):fmt("%s     /     %.1f M",a.station,stationDistance());
+      ink.fit(FN_CAPS,19,left,H-135,col,target,335);
+      ink.fit(FN_BODY,17,left,H-108,white,detail,335);
+    }
+    meter.paint();ink.flush();
+  }
+
+
   void tick(const Input &key,float turn,float tilt,float dt){
     time+=dt;tip-=dt;wait-=dt;
+    if(activity.live()){
+      v={};
+      if(activity.story&&!callMatch()){closeActivity();return;}
+      bool close=activity.step(key,dt);
+      if(activity.story){deal.points=activity.points;deal.streak=activity.sp.streak;}
+      if(close)closeActivity();
+      return;
+    }
     if(callTick(key,dt)){v={};return;}
     yaw=wrapPi(yaw+turn);pitch=clampf(pitch+tilt,-1.23f,1.22f);
     if(key.hit[K_CAM]||key.hit[K_EYES])first=!first;
@@ -298043,12 +300095,20 @@ struct PublicVisit {
       if(callId()==14)tell("SEALED    /    CUT POWER AT THE DJ BOOTH");
       else {leave();return;}
     }
-    else if(key.hit[K_ACT]&&callId()&&time>.25f)callUse();
-    if(key.hit[K_OLLIE]&&wait<=0)action();
+    else if((key.hit[K_ACT]||key.hit[K_OK])&&time>.25f&&wait<=0){
+      if(callId()&&callId()!=115){callUse();return;}
+      if(callId()==115&&!atStation()&&callDistance()<4.f){callUse();return;}
+      if(LC::roomDone&&LC::mission){tell("RETURN TO THE STREET");return;}
+      if(atStation()){
+        activity.open(id,false);v={};tip=0;dance=id==1;return;
+      }
+      tell(std::string("APPROACH THE ")+clubList[id].station);
+    }
+    if(key.hit[K_Q]&&(!LC::mission||callId()==16))service();
     vec3 f=yawDir(yaw),r=cross(f,vec3{0,1,0});
-    vec3 move=f*float(key.down[K_UP]-key.down[K_DOWN])+r*float(key.down[K_RIGHT]-key.down[K_LEFT]);
+    vec3 move=f*key.axis(K_UP,K_DOWN)+r*key.axis(K_RIGHT,K_LEFT);
     if(len2(move)>.1f)dance=false;
-    v=damp(v,len2(move)>.1f?norm(move)*(key.down[K_MANUAL]?5.f:2.88f):vec3{},13,dt);
+    v=damp(v,len2(move)>.001f?norm(move)*(std::min(1.f,len(move))*(key.down[K_MANUAL]?5.f:2.88f)):vec3{},13,dt);
     vec3 old=pos;
     for(int n=0;n<3;n++){
       vec3 q=pos+vec3{v.x*dt/3,0,0};if(free(q))pos=q;
@@ -298106,45 +300166,7 @@ struct PublicVisit {
     else if(LC::scene){o.boom*=.16f;o.crowd*=.45f;}
     snd.post.send();
   }
-  void overlay(GLuint fb,int w,int h){
-    if(LC::scene)return;
-    if(callId()&&callId()!=115){callHud(fb,w,h);return;}
-    ink.begin(fb,w,h);
-    auto C=[](unsigned c,float a=1){return Ink::C(c,a);};
-    float x=ink.W*.5f,H=ink.H;int k=type();
-    bool game=k==4||k==6;
-    if(callId()==115&&help&&tip<=0&&len2(flat(callTarget()-pos))<48){
-      ink.box(x-194,H-114,388,40,6,C(0x051428,.89f));
-      ink.fit(FN_CAPS,15,x,H-94,C(0xffda86),roomUse()?"E    HARVEST EDEN POLLEN":first?"EDEN POLLEN    /    BLUE BED":"Y    FIRST PERSON    /    BLUE BED",355,0);
-    }
-    auto col=C(vTone[k]),white=C(0xf6fcff),pad=C(0x051428,.89f);
-    if(help){
-      ink.box(22,22,237,62,7,pad);
-      ink.box(22,22,4,62,2,col);
-      ink.text(FN_STEN,23,39,43,white,vName[k]);
-      ink.text(FN_CAPS,12,39,67,col,DS_NAME[districtAt(hero.p)]);
-      ink.box(ink.W-177,22,155,40,6,pad);
-      ink.key(ink.W-166,42,"F",12);ink.text(FN_CAPS,14,ink.W-134,42,white,"BACK OUTSIDE");
-      const char *what[]={"Dance","Dance","Account","Rest","Play","Meal  $10","Train","Inspect","Inspect","Rest"};
-      ink.box(x-264,H-58,528,40,7,pad);
-      float a=x-249;
-      for(auto entry:std::vector<std::pair<std::string,std::string>>{{"WASD","Move"},{"SPACE",dance?"Stop":what[k]},{"C","View"},{"M","Map"},{"TAB","Hide"}}){
-        a+=ink.key(a,H-38,entry.first,12)+6;
-        ink.text(FN_CAPS,13,a,H-38,white,entry.second);a+=ink.width(FN_CAPS,13,entry.second)+19;
-      }
-    }
-    if(game&&help){
-      ink.box(x-157,20,314,58,5,pad);
-      ink.text(FN_CAPS,13,x,37,col,fmt("HIT THE CENTRE   /   %04d   x%d",score,chain),0);
-      ink.box(x-132,58,264,3,1,white);ink.box(x-42,54,84,11,2,col);
-      ink.disc(x+sinf(time*3.4f)*132,59,7,white,2,C(0x11151e));
-    }
-    if(tip>0){
-      ink.box(x-195,H-114,390,40,6,pad);
-      ink.fit(FN_CAPS,15,x,H-94,white,note,365,0);
-    }
-    meter.paint();ink.flush();
-  }
+  void overlay(GLuint fb,int w,int h){venueHud(fb,w,h);}
 };
 // Marker reinforcements share the real crew vehicle, dispatch, pedestrian,
 // and combat code. Their seats and soldiers never enter a turf war roster.
@@ -298513,12 +300535,14 @@ struct StorySMS {
         ink.fit(FN_BODY,12.5f,x+9,y+48+14*i,C(white),text[i],w-18);
       ink.box(x+7,y+bar,68,button,3,C(cyan,open?.30f:.04f),C(cyan,open?.17f:.02f),
               open?1.6f:1,C(open?white:cyan));
-      ink.text(FN_CAPS,12,x+41,y+bar+button*.5f,C(open?white:cyan),"OPEN",0);
+      if(Gamepad::connected)ink.key(x+12,y+bar+button*.5f,"@UP",10);
+      ink.text(FN_CAPS,12,x+(Gamepad::connected?50:41),y+bar+button*.5f,C(open?white:cyan),"OPEN",0);
       ink.box(x+81,y+bar,68,button,3,C(go?0xfff9d5:0xffe6a4),C(go?0xffe3a8:GOLD),go?1.f:0,C(white));
-      ink.text(FN_CAPS,12,x+115,y+bar+button*.5f,C(night),"START",0);
+      if(Gamepad::connected)ink.key(x+85,y+bar+button*.5f,"@RIGHT",10);
+      ink.text(FN_CAPS,12,x+(Gamepad::connected?124:115),y+bar+button*.5f,C(night),"START",0);
       if(!held&&!pointed){
         ink.box(x+w-116,y+h+3,116,15,3,C(night,.89f));
-        ink.fit(FN_CAPS,9.5f,x+w-58,y+h+10.5f,C(white),"HOLD LEFT ALT  +  CLICK",106,0);
+        ink.fit(FN_CAPS,9.5f,x+w-58,y+h+10.5f,C(white),Gamepad::connected?"D-PAD   /   UP OR RIGHT":"HOLD LEFT ALT  +  CLICK",106,0);
       }
       if(pop<1){
         for(int i=0;i<3;++i){
@@ -299616,7 +301640,7 @@ static void overlay(GLuint fb,int w,int h){
       int i=0;for(auto &ln:lines)ink.fit(FN_BODY,22,xx+26,y+54+28*i++,C(white),ln,width-54);
     }
     ink.text(FN_CAPS,13,38,H-23,C(0x99a8bd),fmt("%02d    /    %02d",cursor+1,int(speech.size())));
-    ink.text(FN_CAPS,14,ink.W-38,H-23,C(white),"E   NEXT       HOLD SPACE   SKIP",1);
+    ink.text(FN_CAPS,14,ink.W-38,H-23,C(white),Gamepad::connected?"A   NEXT       HOLD B   SKIP":"E   NEXT       HOLD SPACE   SKIP",1);
     ink.box(0,H-3,ink.W*(skip>0?sat(skip/.7f):(cursor+1.f)/speech.size()),3,0,C(GOLD));
   }else if(mission&&deadline>=0){
     int t=(int)ceilf(deadline);
@@ -299726,7 +301750,7 @@ static void openingTitles(GLuint fb,int w,int h){
     int i=0;for(auto &ln:lines)ink.fit(FN_BODY,22,xx+24,y+50+27*i++,C(white),ln,width-48);
   }
   ink.text(FN_CAPS,13,38,H-bars*.5f,C(0x94a7ba,opacity),"PROLOGUE");
-  ink.text(FN_CAPS,14,W-38,H-bars*.5f,C(white,opacity),"E   NEXT       HOLD SPACE   SKIP",1);
+  ink.text(FN_CAPS,14,W-38,H-bars*.5f,C(white,opacity),Gamepad::connected?"A   NEXT       HOLD B   SKIP":"E   NEXT       HOLD SPACE   SKIP",1);
   ink.box(0,H-3,W*(skip>0?sat(skip/.7f):sat(openingTime*24000/oeFrames[20])),3,0,C(GOLD,opacity));
   ink.flush();
 }
@@ -300125,7 +302149,7 @@ struct Game {
     front.apply(dt);
     if(mode==PLAY&&visitHall.active()){
       if(pressed(K_PAUSE)){mode=PAUSE;front.openPause();}
-      else if(pressed(K_METHOD)){mode=PAUSE;front.openMap(true);}
+      else if(pressed(K_METHOD)&&!visitHall.activity.live()){mode=PAUSE;front.openMap(true);}
       return;
     }
     if (mode == PLAY && under::run.on()) {
@@ -300155,7 +302179,7 @@ struct Game {
     }  // the title, the pause menu and the big map
     const bool stunt = in.down[K_OLLIE] || (hero.mode == PM_BOARD ? sk8.st != SK_GROUND || sk8.charging
                                                                   : hero.mode == PM_BIKE && hero.veh >= 0 && gBikes[hero.veh].mode != BM_ROLL);
-    if (mode == PLAY && in.hit[K_METHOD] && !stunt && !hero.dead && !hero.busted) {
+    if (mode == PLAY && in.hit[K_METHOD] && !in.padTrick && !stunt && !hero.dead && !hero.busted) {
       in.hit[K_METHOD] = false;
       mode = PAUSE;
       front.openMap(true);
@@ -300560,8 +302584,8 @@ static void radioText(GLuint fb,int w,int h,float y){
           ink.box(x-156,y-29,312,58,8,Ink::C(0x061124,.95f));
           ink.box(x-156,y-29,4,58,2,Ink::C(vTone[k]));
           ink.key(x-137,y,"E",16);
-          ink.text(FN_CAPS,16,x-94,y-10,Ink::C(vTone[k]),vName[k]);
-          ink.fit(FN_BODY,14,x-94,y+11,Ink::C(0xf4f7ff),why?std::string(why):std::string("Enter   /   ")+vType[k],233);
+          ink.fit(FN_CAPS,16,x-94,y-10,Ink::C(clubList[door].accent),clubList[door].house,230);
+          ink.fit(FN_BODY,14,x-94,y+11,Ink::C(0xf4f7ff),why?std::string(why):std::string("Enter   /   ")+clubList[door].name,233);
         }
         if(rapid.fade>0){
           float f=rapid.fade;
@@ -301124,7 +303148,7 @@ static int phoneKey(int src) {
   return mapKey(src) == K_MANUAL ? 260 : 0;
 }
 struct Held {
-  bool on[SRC_N] = {}, typing[SRC_N] = {};
+  bool on[SRC_N] = {}, typing[SRC_N] = {}, pad[K_COUNT]={};
   // An action stays down as long as one of its sources is: letting go of the mouse does not stop the fire that CTRL holds.
   void set(int src, bool d, Input &in) {
     if (src < 0 || src >= SRC_N || on[src] == d) return;
@@ -301141,14 +303165,14 @@ struct Held {
       return;
     }
     if (src == 120) {
-      if (d) in.hit[K_PHONE] = true;
-      in.down[K_PHONE] = d;
+      if (d && !pad[K_PHONE]) in.hit[K_PHONE] = true;
+      in.down[K_PHONE] = d || pad[K_PHONE];
       return;
     }
     const int k = mapKey(src);
     if (d && k != K_PERF) in.any = true;
     if (k < 0) return;
-    bool any = false;
+    bool any = pad[k];
     for (int i = 0; i < SRC_N && !any; i++) any = on[i] && !typing[i] && mapKey(i) == k;
     if (any && !in.down[k]) in.hit[k] = true;
     in.down[k] = any;
@@ -301156,6 +303180,7 @@ struct Held {
   void none(Input &in) {
     memset(on, 0, sizeof on);
     memset(typing, 0, sizeof typing);
+    memset(pad,0,sizeof pad);
     in = Input();
     IFone::release();
   }
@@ -302536,7 +304561,332 @@ int runEdition() {
 }
 #elif defined(_WIN32)
 // ---- the window on Windows, the counterpart of the Cocoa and X11 windows ----
+// Separate the pad, keyboard and mouse sources until the final game-action
+// merge. Gamepad::A release must never lift an action held by the other device.
+struct PadDriver {
+  unsigned previous=0,suppressed=0;
+  int device=-1,lastMode=-1,lastPage=-1,navX=0,navY=0;
+  bool pendingMap=false,modified=false,sprint=false,waitStick=false,wasFocused=false;
+  float repeat=0,viewT=0;
+  static Gamepad::Context context(){
+    using namespace Gamepad;
+    if(game.mode==Game::TITLE||game.mode==Game::PAUSE){
+      if(front.page==Front::CHART){
+#if 1
+        if(rapid.active)return Gamepad::Travel;
+#endif
+        return Gamepad::Map;
+      }
+      return Gamepad::Nav;
+    }
+    if(game.mode==Game::REPLAY)return Gamepad::Replay;
+    if(game.photo.on)return Gamepad::Photo;
+#if 1
+    if(LC::scene)return Gamepad::Film;
+    if(visitHall.active())return Gamepad::Venue;
+    if(hero.mode==PM_JET)return Gamepad::Air;
+#endif
+    if(IFone::phone.active())return Gamepad::Phone;
+    if(under::run.on())return under::shopOpen()?Gamepad::Shop:Gamepad::Train;
+    if(missions.talking())return Gamepad::Dialogue;
+    if(hero.mode==PM_CAR)return Gamepad::Drive;
+    if(hero.mode==PM_BIKE)return Gamepad::Bike;
+    if(hero.mode==PM_BOARD)return Gamepad::Skate;
+    if(hero.mode==PM_SWIM)return Gamepad::Swim;
+    return Gamepad::Walk;
+  }
+  void step(Held &held,const Gamepad::Raw &raw,float dt,bool focus){
+    using namespace Gamepad;
+    auto &in=game.in;
+    in.padTrick=false;
+    bool present=raw.slot>=0;
+    connected=present;
+    mode=context();
+    if(!present&&device<0){modifier=false;return;}
+    const bool reset=device!=raw.slot||!focus||!wasFocused;
+    wasFocused=focus;
+    const int page=mode==Gamepad::Nav?int(front.page):-1;
+    const bool transition=lastMode!=int(mode)||page!=lastPage;
+    const bool navigating=mode==Gamepad::Nav||mode==Gamepad::Travel||mode==Gamepad::Shop||mode==Gamepad::Map;
+    Stick left(raw.lx,raw.ly,7200,.18f),right(raw.rx,raw.ry,8200,.73f);
+    float lt=trigger(raw.lt),rt=trigger(raw.rt);
+    unsigned buttons=raw.keys|(lt>0?Gamepad::LT:0)|(rt>0?Gamepad::RT:0);
+    if(reset||transition){
+      // Gamepad::A held confirm, trigger or skip must not carry over to another screen.
+      suppressed|=reset?buttons:(buttons&previous);
+      waitStick=(reset||navigating)&&(fabsf(left.x)>.35f||fabsf(left.y)>.35f);
+      repeat=0;navX=navY=0;sprint=pendingMap=modified=false;viewT=0;
+    }
+    device=raw.slot;lastMode=int(mode);lastPage=page;
+    suppressed&=buttons;
+    if(waitStick&&fabsf(left.x)<.22f&&fabsf(left.y)<.22f)waitStick=false;
+    if(waitStick||!focus)left.x=left.y=0;
+    if(!focus)right.x=right.y=0;
+    // Do not turn a held gas pedal or a held jump into a secondary action.
+    if(!navigating&&((previous^buttons)&Gamepad::ViewBtn)&&(mode==Gamepad::Walk||mode==Gamepad::Drive||mode==Gamepad::Bike||mode==Gamepad::Skate||mode==Gamepad::Swim)){
+      unsigned changed=(previous&buttons)&(Gamepad::A|Gamepad::B|Gamepad::X|Gamepad::Y|Gamepad::LS|Gamepad::RS|Gamepad::LB|Gamepad::RB|Gamepad::LT|Gamepad::RT);
+      if(mode==Gamepad::Drive)changed&=~(Gamepad::LT|Gamepad::RT);
+      suppressed|=changed;
+    }
+    const unsigned active=buttons&~suppressed;
+    const unsigned fresh=active&~previous;
+    previous=buttons;
+    if(!(active&Gamepad::LT))lt=0;
+    if(!(active&Gamepad::RT))rt=0;
+    if((fresh||fabsf(left.x)+fabsf(left.y)+fabsf(right.x)+fabsf(right.y)>.02f)&&navigating){
+      front.moved=false;front.press=false;front.click=false;
+    }
+    bool out[K_COUNT]={};
+    auto bind=[&](unsigned b, Key k){if(active&b)out[k]=true;};
+    auto tapped=[&](unsigned b){return bool(fresh&b);};
+    auto pulse=[&](Key k){in.hit[k]=in.any=true;};
+    auto on=[&](unsigned b){return bool(active&b);};
+    float x=0,y=0;
+    bool camera=false;
+    auto menuMove=[&](bool repeatable){
+      auto dir=[](float v,int last){return v>(last>0?.27f:.49f)?1:v<(last<0?-.27f:-.49f)?-1:0;};
+      int nx=int(on(Gamepad::East))-int(on(Gamepad::West)),ny=int(on(Gamepad::North))-int(on(Gamepad::South));
+      if(!nx&&!ny){
+        nx=dir(left.x,navX);ny=dir(left.y,navY);
+        if(mode!=Gamepad::Map&&nx&&ny){if(fabsf(left.x)>fabsf(left.y))ny=0;else nx=0;}
+      }
+      if(nx!=navX||ny!=navY){repeat=.38f;navX=nx;navY=ny;}
+      else if(repeatable&&(nx||ny)&&(repeat-=dt)<=0){
+        if(ny)pulse(ny>0?K_UP:K_DOWN);
+        if(nx&&front.page!=Front::OPTIONS)pulse(nx>0?K_RIGHT:K_LEFT);
+        repeat=.12f;
+      }
+      x=float(nx);y=float(ny);
+    };
+    modifier=false;
+    if(mode==Gamepad::Nav){
+      menuMove(true);
+      bind(Gamepad::A,K_OK);bind(Gamepad::B,K_PAUSE);
+      if(!front.title)bind(Gamepad::Menu,K_PAUSE);
+      if(front.page==Front::HUSTLE){bind(Gamepad::LB,K_Q);bind(Gamepad::RB,K_X);}
+      if(front.page==Front::KEYS){bind(Gamepad::LB,K_LEFT);bind(Gamepad::RB,K_RIGHT);}
+    }else if(mode==Gamepad::Map||mode==Gamepad::Travel){
+      menuMove(mode==Gamepad::Travel);
+      bind(Gamepad::A,K_OK);bind(Gamepad::B|Gamepad::Menu|Gamepad::ViewBtn,K_PAUSE);
+      if(mode==Gamepad::Map){bind(Gamepad::LT,K_Q);bind(Gamepad::RT,K_ACT);bind(Gamepad::X,K_RESET);}
+      else{bind(Gamepad::LB,K_LEFT);bind(Gamepad::RB,K_RIGHT);}
+#if 1
+      bind(Gamepad::Y,K_T);
+#endif
+    }else if(mode==Gamepad::Film||mode==Gamepad::Dialogue){
+      if(mode==Gamepad::Film){bind(Gamepad::A,K_ACT);bind(Gamepad::B,K_OLLIE);}
+      else bind(Gamepad::A|Gamepad::B,K_OK);
+      bind(Gamepad::Menu,K_PAUSE);
+    }else if(mode==Gamepad::Phone){
+      auto &phone=IFone::phone;
+      bind(Gamepad::North|Gamepad::Menu,K_PHONE);
+      if(phone.raised&&phone.os.ready()){
+        // Both sticks move the IFONE cursor in logical display pixels.
+        // Fine positioning uses the lower-speed right stick.
+        float d=dt/std::max(.0001f,gReach*phone.pixel());
+        in.mx+=(left.x*780+right.x*366+(int(on(Gamepad::East))-int(on(Gamepad::West)))*300)*d;
+        in.my+=(-left.y*780-right.y*366+int(on(Gamepad::South))*300)*d;
+        bind(Gamepad::A,K_FIRE);
+#if 1
+        if(LC::page&&tapped(Gamepad::B)){LC::page=0;IFone::events.clear();}
+        else if(LC::page&&(tapped(Gamepad::LB)||tapped(Gamepad::RB)))LC::page=3-LC::page;
+        else
+#endif
+        bind(Gamepad::B,K_AIM);
+        phone.cursorVisible=std::max(.75f,phone.cursorVisible);
+      }
+    }else if(mode==Gamepad::Venue&&visitHall.activity.live()){
+      menuMove(false);bind(Gamepad::Menu,K_PAUSE);bind(Gamepad::A|Gamepad::X,K_OK);
+      bind(Gamepad::Y|Gamepad::B,K_ENTER);bind(Gamepad::LS,K_MANUAL);
+      if(visitHall.activity.id==4){
+        x=std::abs(left.x)>.28f?left.x:float(on(Gamepad::East))-float(on(Gamepad::West));
+        y=std::abs(left.y)>.28f?left.y:float(on(Gamepad::North))-float(on(Gamepad::South));
+      }
+    }else if(mode==Gamepad::Shop){
+      menuMove(false);bind(Gamepad::A,K_OK);bind(Gamepad::B|Gamepad::Menu,K_ACT);bind(Gamepad::Y,K_RESET);
+    }else if(mode==Gamepad::Replay){
+      bind(Gamepad::A|Gamepad::B|Gamepad::Menu,K_PAUSE);bind(Gamepad::Y|Gamepad::RS,K_CAM);bind(Gamepad::X,K_MUSIC);bind(Gamepad::South,K_HELP);
+    }else if(mode==Gamepad::Photo){
+      menuMove(false);camera=true;
+      bind(Gamepad::B|Gamepad::Menu,K_PAUSE);bind(Gamepad::A,K_OLLIE);bind(Gamepad::X,K_RESET);bind(Gamepad::RS,K_CAM);bind(Gamepad::LB,K_Q);bind(Gamepad::RB,K_ACT);bind(Gamepad::South,K_HELP);
+    }else{
+      const bool street=mode==Gamepad::Walk||mode==Gamepad::Drive||mode==Gamepad::Bike||mode==Gamepad::Skate||mode==Gamepad::Swim;
+      const bool tricks=mode==Gamepad::Skate||mode==Gamepad::Bike;
+      bind(Gamepad::Menu,K_PAUSE);
+      const bool layer=on(Gamepad::ViewBtn)&&street;
+      if(tapped(Gamepad::ViewBtn)){
+        pendingMap=street||mode==Gamepad::Venue;modified=false;viewT=0;
+        if(mode==Gamepad::Train)pulse(K_HELP);
+      }
+      if(layer){
+        viewT+=dt;
+        if(fresh&~Gamepad::ViewBtn)modified=true;
+        modifier=viewT>.27f;
+        bind(Gamepad::X,K_MUSIC);bind(Gamepad::B,K_REPLAY);bind(Gamepad::Y,K_RESET);
+        bind(Gamepad::LS,K_V);
+        if(tricks){
+          bind(Gamepad::RT,K_INDY);bind(Gamepad::RB,K_METHOD);bind(Gamepad::LB,K_HARD);bind(Gamepad::A,K_TRE);bind(Gamepad::LT,K_IMP);
+          if(on(Gamepad::RB))in.padTrick=true; // method is also the shortcut for the map
+        }else if(mode==Gamepad::Drive){
+          if(tapped(Gamepad::RS))out[K_MANUAL]=out[K_CAM]=true;
+        }else{
+          bind(Gamepad::RT,K_HEEL);bind(Gamepad::LT,K_Q);bind(Gamepad::RS,K_CAM);
+        }
+      }
+      if(!on(Gamepad::ViewBtn)&&pendingMap){
+        if(!modified&&viewT<.35f)pulse(K_METHOD);
+        pendingMap=false;modified=false;
+      }
+      if(mode!=Gamepad::Train&&mode!=Gamepad::Air&&mode!=Gamepad::Venue){
+#if 1
+        if(LC::sms.shown&&(tapped(Gamepad::North)||tapped(Gamepad::East))){
+          auto &card=LC::sms;
+          card.held=true;card.pointed=false;card.mx=tapped(Gamepad::East)?115.f:42.f;card.my=90;
+          card.press=true;in.mx=in.my=0;
+        }else
+#endif
+        if(!layer)bind(Gamepad::North,K_PHONE);
+      }
+      if(mode==Gamepad::Venue){bind(Gamepad::LB,K_Q);bind(Gamepad::A,K_ACT);}
+      if(!layer){
+        bool retry=missions.failT>0;
+#if 1
+        retry=retry||LC::again>0;
+#endif
+        if(mode!=Gamepad::Train)bind(Gamepad::South,retry&&street?K_T:K_HELP);
+        bind(Gamepad::X,K_ACT);bind(Gamepad::Y,K_ENTER);
+        if(mode!=Gamepad::Air)bind(Gamepad::A,K_OLLIE);
+        if(mode==Gamepad::Skate||mode==Gamepad::Walk)bind(Gamepad::West,K_BOARD);
+        if(mode==Gamepad::Walk){
+#if 1
+          bind(Gamepad::RS,K_EYES);
+#else
+          bind(Gamepad::RS,K_CAM);
+#endif
+        }else if(mode!=Gamepad::Train)bind(Gamepad::RS,K_CAM);
+      }
+      camera=true;
+      x=left.x;
+      if(mode==Gamepad::Drive||mode==Gamepad::Bike||mode==Gamepad::Air){
+        y=rt-lt;
+        if(mode==Gamepad::Air){
+          out[K_OLLIE]=left.y>.10f;out[K_MANUAL]=left.y<-.10f;
+          in.padPitch=left.y;
+          if(tapped(Gamepad::X)){out[K_ACT]=false;pulse(K_RESET);}
+        }else{
+          if(layer&&mode==Gamepad::Bike)y=0;
+          else{
+            bind(Gamepad::LS,K_HORN);
+            if(mode==Gamepad::Drive){bind(Gamepad::B,K_V);bind(Gamepad::RB,K_MUSIC);}
+            else{bind(Gamepad::B,K_KICK);bind(Gamepad::LB,K_HEEL);bind(Gamepad::RB,K_SHOVE);bind(Gamepad::West,K_MANUAL);}
+          }
+        }
+      }else if(mode==Gamepad::Skate){
+        y=layer?left.y:rt>0||lt>0?rt-lt:left.y;
+        if(!layer){bind(Gamepad::B,K_KICK);bind(Gamepad::LB,K_HEEL);bind(Gamepad::RB,K_SHOVE);bind(Gamepad::LS,K_MANUAL);}
+      }else{
+        y=left.y;
+        if(!layer){
+          if(tapped(Gamepad::LS))sprint=!sprint;
+          if(x*x+y*y<.02f&&!on(Gamepad::LS))sprint=false;
+          out[K_MANUAL]=sprint||on(Gamepad::LS);
+          bind(Gamepad::B,K_X);
+          if(mode==Gamepad::Train||mode==Gamepad::Walk){
+            bind(Gamepad::RT,K_FIRE);bind(Gamepad::LT,K_AIM);
+            if(mode==Gamepad::Train){
+              out[K_ENTER]=false;bind(Gamepad::Y,K_RESET);bind(Gamepad::RS,K_V);bind(Gamepad::South,K_HELP);
+              if(tapped(Gamepad::LB))front.wheel+=1;
+              if(tapped(Gamepad::RB))front.wheel-=1;
+            }else if(tapped(Gamepad::LB)||tapped(Gamepad::RB)){
+              int d=tapped(Gamepad::RB)?1:WP_N-1;
+              for(int i=1;i<WP_N;++i){
+                int n=(hero.weapon+i*d)%WP_N;
+                if(hero.has[n]){pulse(Key(K_1+n));break;}
+              }
+            }
+          }
+        }
+      }
+    }
+    if(camera&&focus){
+      const float speed=std::max(.10f,front.speed);
+      float rate=dt*std::clamp(sqrtf(speed/MouseSpeed::USUAL),.45f,2.4f)/MouseSpeed::turn(speed);
+      if(out[K_AIM])rate*=.53f;
+      in.mx+=right.x*3.86f*rate;
+      in.my-=right.y*2.83f*rate;
+    }
+    out[K_LEFT]|=x<-.045f;out[K_RIGHT]|=x>.045f;out[K_UP]|=y>.045f;out[K_DOWN]|=y<-.045f;
+    if(mode!=Gamepad::Air)in.padPitch=0;
+    bool kb[K_COUNT]={};
+    for(int i=0;i<SRC_N;++i)if(held.on[i]&&!held.typing[i]){
+      int k=mapKey(i);if(k>=0)kb[k]=true;
+    }
+    for(int i=0;i<K_COUNT;++i){
+      if(!out[i]&&!held.pad[i])continue;
+      if(reset&&held.pad[i]&&!kb[i])in.hit[i]=false;
+      if(out[i]&&!held.pad[i]&&!kb[i])pulse(Key(i));
+      in.down[i]=kb[i]||out[i];
+      held.pad[i]=out[i];
+    }
+    in.padX=kb[K_RIGHT]||kb[K_LEFT]?0:x;
+    in.padY=kb[K_UP]||kb[K_DOWN]?0:y;
+    if(fresh||fabsf(x)+fabsf(y)>.05f)in.any=true;
+  }
+};
+
+
+// Deliberately separate from Hud::live: also works in the phone, on
+// chapter cards and on the title screen, without changing keyboard art.
+static void padHints(GLuint fb,int w,int h){
+  if(!Gamepad::connected)return;
+  using namespace Gamepad;
+  const auto screen=PadDriver::context();
+  const bool phone=screen==Gamepad::Phone&&IFone::phone.raised&&IFone::phone.os.ready();
+  const bool menu=screen==Gamepad::Nav&&front.page==Front::HOME;
+  const bool layer=modifier&&game.mode==Game::PLAY&&screen==mode;
+  if(!phone&&!menu&&!layer)return;
+  ink.begin(fb,w,h);
+  auto C=[](unsigned n,float a=1.f){return Ink::C(n,a);};
+  if(menu){
+    float x=ink.W-(front.title?364:197),y=ink.H-36;
+    ink.box(x,y-15,166,30,6,C(0x04101e,.94f),C(0x102437,.95f),1,C(0x70e2ff,.44f));
+    ink.disc(x+15,y,4.2f,C(0x77facc));
+    ink.text(FN_CAPS,13,x+28,y,C(0xc0fcff),"XBOX CONTROLLER");
+  }else if(phone){
+    const bool tabs=LC::page!=0;
+    const float x=22,y=ink.H-(tabs?127:102);
+    ink.box(x,y-19,164,tabs?133:108,8,C(0x07121e,.94f),C(0x0b1c2a,.94f),1,C(0x6bbfdc,.59f));
+    int n=0;
+    for(auto line:{KeyRow{"@LS","Pointer"},KeyRow{"@A","Tap / drag"},KeyRow{"@B","Back"},KeyRow{"@UP","Close phone"}}){
+      float z=y+n++*25;
+      ink.key(x+12,z,line.k,12);ink.text(FN_BODY,15,x+46,z,C(0xf6f7fd),line.d);
+    }
+    if(tabs){
+      float z=y+n*25;
+      float after=x+12+ink.keys(x+12,z,"@LB @RB",12);
+      ink.text(FN_BODY,15,after+9,z,C(0xf6f7fd),"Switch tab");
+    }
+  }else{
+    std::vector<KeyRow> binds={{"@X","Music"},{"@B","Replay"},{"@Y","Reset"},{"@LS","Look back"}};
+    if(screen==Gamepad::Walk){binds.push_back({"@RT","Kick"});binds.push_back({"@LT","Lock on"});}
+    if(screen==Gamepad::Drive)binds.push_back({"@RS","Photo"});
+    if(screen==Gamepad::Skate||screen==Gamepad::Bike){
+      binds={{"@A","Tre / Superman"},{"@LB","Hardflip / Can-can"},{"@LT","Impossible / No-hander"},{"@RT","Indy / Cliffhanger"},{"@RB","Method / Lazyboy"},{"@Y","Reset"}};
+    }
+    const float x=ink.W-262,y=ink.H*.32f;
+    ink.box(x,y,238,49+binds.size()*30,7,C(0x06121e,.95f),C(0x0d1d32,.94f),1,C(0x67eefb,.5f));
+    ink.text(FN_CAPS,14,x+17,y+20,C(0x6ff7f8),"HOLD VIEW    /    SHORTCUTS");
+    int n=0;for(auto q:binds){
+      float yy=y+49+n++*30;
+      ink.key(x+14,yy,q.k,13);ink.fit(FN_BODY,16,x+59,yy,C(0xf9f8f2),q.d,164);
+    }
+  }
+  ink.flush();
+}
+
+
 struct Window {
+  PadDriver driver;
   Held held;
   Pacer pace;
   Line line;
@@ -302553,6 +304903,7 @@ struct Window {
   // The player has gone elsewhere: nothing stays pressed, the pointer is free and the street waits.
   void away() {
     if (ready && game.mode == Game::REPLAY) game.endReplay();
+    driver=PadDriver{};Gamepad::modifier=false;
     held.none(game.in);
     front.press = front.click = front.moved = false;
     front.wheel = 0;
@@ -302698,7 +305049,12 @@ struct Window {
     const double t0 = plat::now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, output.begin(*this), pw, ph, R.sceneScale(pw, ph));
+    const auto sample=Gamepad::read(t0);
+    if(sample.keys||sample.rt>30||sample.lt>30||abs(sample.lx)>8200||abs(sample.ly)>8200)touched=t0;
+    driver.step(held,sample,std::min(dt,.05f),plat::active()&&plat::seen());
+    const GLuint drawTarget=output.begin(*this);
+    game.frame(dt,drawTarget,pw,ph,R.sceneScale(pw,ph));
+    padHints(drawTarget,pw,ph);
     R.own = (float)(plat::now() - t0) * 1000;
     pace.cost(std::max(R.own, R.gpuMs));
     pace.took(R.own * .001, R.gpuMs * .001);
@@ -304874,8 +307230,8 @@ static void walkMe(const Input &in, float dt) {
   vec3 w;
   float ahead = 0;
   if (can) {
-    ahead = (float)(in.down[K_UP] - in.down[K_DOWN]);
-    w = f * ahead + r * (float)(in.down[K_RIGHT] - in.down[K_LEFT]);
+    ahead = in.axis(K_UP,K_DOWN);
+    w = f * ahead + r * in.axis(K_RIGHT,K_LEFT);
     if (const float l = len(w); l > .01f) w = w / l;
   }
   const bool moves = len(w) > .1f;
@@ -304905,7 +307261,7 @@ static void walkMe(const Input &in, float dt) {
   const bool low = (can && in.down[K_X]) || legs.slideT >= 0;
   if (low != me.crouch && space.stature(me.body, low ? SMALL : TALL)) me.crouch = low;
   // friction and thrust, as in the old arena shooters: quick on the ground, a little say in the air
-  const float top = (me.crouch ? 2.1f : me.sprint ? 6.7f : 4.3f) * st.speed * (ahead < 0 ? .82f : 1.f) * lerpM(1, .68f, sat(held.aim)) * (legs.pain < .4f ? .8f : 1.f) * (1 - .85f * sat(me.grab));
+  const float top = ((in.padX || in.padY) ? std::min(1.f,hypotf(in.axis(K_UP,K_DOWN),in.axis(K_RIGHT,K_LEFT))) : 1.f) * (me.crouch ? 2.1f : me.sprint ? 6.7f : 4.3f) * st.speed * (ahead < 0 ? .82f : 1.f) * lerpM(1, .68f, sat(held.aim)) * (legs.pain < .4f ? .8f : 1.f) * (1 - .85f * sat(me.grab));
   if (me.ground) {
     const float fr = legs.slideT >= 0 ? .35f + 1.3f * legs.slideT : 9.5f, s = len(h);
     if (s > 0) h = h * std::max(0.f, 1 - std::max(s, legs.slideT >= 0 ? 0.f : 1.5f) * fr * dt / std::max(s, 1e-4f));
@@ -320300,6 +322656,10 @@ struct Glass {
     if (tip < 0) return;
     const float a = sat(tipT * 5) * (1 - sat(tipOut));
     std::string s = tipText(tip);
+    if(Gamepad::connected){
+      if(s.find("[W] [A]")==0)s="[@LS] Move    [@LS] Click to run    [@A] Jump";
+      if(s.find("[1] to")==0)s="[@LB] [@RB] Change tools. Bats never run dry";
+    }
     // keycaps want one word
     std::vector<std::pair<std::string, bool>> part;
     std::string w_;
@@ -321842,7 +324202,7 @@ struct Game {
     }  // the title, the pause menu and the big map
     const bool stunt = in.down[K_OLLIE] || (hero.mode == PM_BOARD ? sk8.st != SK_GROUND || sk8.charging
                                                                   : hero.mode == PM_BIKE && hero.veh >= 0 && gBikes[hero.veh].mode != BM_ROLL);
-    if (mode == PLAY && in.hit[K_METHOD] && !stunt && !hero.dead && !hero.busted) {
+    if (mode == PLAY && in.hit[K_METHOD] && !in.padTrick && !stunt && !hero.dead && !hero.busted) {
       in.hit[K_METHOD] = false;
       mode = PAUSE;
       front.openMap(true);
@@ -322674,7 +325034,7 @@ static int phoneKey(int src) {
   return mapKey(src) == K_MANUAL ? 260 : 0;
 }
 struct Held {
-  bool on[SRC_N] = {}, typing[SRC_N] = {};
+  bool on[SRC_N] = {}, typing[SRC_N] = {}, pad[K_COUNT]={};
   // An action stays down as long as one of its sources is: letting go of the mouse does not stop the fire that CTRL holds.
   void set(int src, bool d, Input &in) {
     if (src < 0 || src >= SRC_N || on[src] == d) return;
@@ -322691,14 +325051,14 @@ struct Held {
       return;
     }
     if (src == 120) {
-      if (d) in.hit[K_PHONE] = true;
-      in.down[K_PHONE] = d;
+      if (d && !pad[K_PHONE]) in.hit[K_PHONE] = true;
+      in.down[K_PHONE] = d || pad[K_PHONE];
       return;
     }
     const int k = mapKey(src);
     if (d && k != K_PERF) in.any = true;
     if (k < 0) return;
-    bool any = false;
+    bool any = pad[k];
     for (int i = 0; i < SRC_N && !any; i++) any = on[i] && !typing[i] && mapKey(i) == k;
     if (any && !in.down[k]) in.hit[k] = true;
     in.down[k] = any;
@@ -322706,6 +325066,7 @@ struct Held {
   void none(Input &in) {
     memset(on, 0, sizeof on);
     memset(typing, 0, sizeof typing);
+    memset(pad,0,sizeof pad);
     in = Input();
     IFone::release();
   }
@@ -324084,7 +326445,324 @@ int runEdition() {
 }
 #elif defined(_WIN32)
 // ---- the window on Windows, the counterpart of the Cocoa and X11 windows ----
+// Separate the pad, keyboard and mouse sources until the final game-action
+// merge. Gamepad::A release must never lift an action held by the other device.
+struct PadDriver {
+  unsigned previous=0,suppressed=0;
+  int device=-1,lastMode=-1,lastPage=-1,navX=0,navY=0;
+  bool pendingMap=false,modified=false,sprint=false,waitStick=false,wasFocused=false;
+  float repeat=0,viewT=0;
+  static Gamepad::Context context(){
+    using namespace Gamepad;
+    if(game.mode==Game::TITLE||game.mode==Game::PAUSE){
+      if(front.page==Front::CHART){
+#if 0
+        if(rapid.active)return Gamepad::Travel;
+#endif
+        return Gamepad::Map;
+      }
+      return Gamepad::Nav;
+    }
+    if(game.mode==Game::REPLAY)return Gamepad::Replay;
+    if(game.photo.on)return Gamepad::Photo;
+#if 0
+    if(LC::scene)return Gamepad::Film;
+    if(visitHall.active())return Gamepad::Venue;
+    if(hero.mode==PM_JET)return Gamepad::Air;
+#endif
+    if(IFone::phone.active())return Gamepad::Phone;
+    if(under::run.on())return under::shopOpen()?Gamepad::Shop:Gamepad::Train;
+    if(missions.talking())return Gamepad::Dialogue;
+    if(hero.mode==PM_CAR)return Gamepad::Drive;
+    if(hero.mode==PM_BIKE)return Gamepad::Bike;
+    if(hero.mode==PM_BOARD)return Gamepad::Skate;
+    if(hero.mode==PM_SWIM)return Gamepad::Swim;
+    return Gamepad::Walk;
+  }
+  void step(Held &held,const Gamepad::Raw &raw,float dt,bool focus){
+    using namespace Gamepad;
+    auto &in=game.in;
+    in.padTrick=false;
+    bool present=raw.slot>=0;
+    connected=present;
+    mode=context();
+    if(!present&&device<0){modifier=false;return;}
+    const bool reset=device!=raw.slot||!focus||!wasFocused;
+    wasFocused=focus;
+    const int page=mode==Gamepad::Nav?int(front.page):-1;
+    const bool transition=lastMode!=int(mode)||page!=lastPage;
+    const bool navigating=mode==Gamepad::Nav||mode==Gamepad::Travel||mode==Gamepad::Shop||mode==Gamepad::Map;
+    Stick left(raw.lx,raw.ly,7200,.18f),right(raw.rx,raw.ry,8200,.73f);
+    float lt=trigger(raw.lt),rt=trigger(raw.rt);
+    unsigned buttons=raw.keys|(lt>0?Gamepad::LT:0)|(rt>0?Gamepad::RT:0);
+    if(reset||transition){
+      // Gamepad::A held confirm, trigger or skip must not carry over to another screen.
+      suppressed|=reset?buttons:(buttons&previous);
+      waitStick=(reset||navigating)&&(fabsf(left.x)>.35f||fabsf(left.y)>.35f);
+      repeat=0;navX=navY=0;sprint=pendingMap=modified=false;viewT=0;
+    }
+    device=raw.slot;lastMode=int(mode);lastPage=page;
+    suppressed&=buttons;
+    if(waitStick&&fabsf(left.x)<.22f&&fabsf(left.y)<.22f)waitStick=false;
+    if(waitStick||!focus)left.x=left.y=0;
+    if(!focus)right.x=right.y=0;
+    // Do not turn a held gas pedal or a held jump into a secondary action.
+    if(!navigating&&((previous^buttons)&Gamepad::ViewBtn)&&(mode==Gamepad::Walk||mode==Gamepad::Drive||mode==Gamepad::Bike||mode==Gamepad::Skate||mode==Gamepad::Swim)){
+      unsigned changed=(previous&buttons)&(Gamepad::A|Gamepad::B|Gamepad::X|Gamepad::Y|Gamepad::LS|Gamepad::RS|Gamepad::LB|Gamepad::RB|Gamepad::LT|Gamepad::RT);
+      if(mode==Gamepad::Drive)changed&=~(Gamepad::LT|Gamepad::RT);
+      suppressed|=changed;
+    }
+    const unsigned active=buttons&~suppressed;
+    const unsigned fresh=active&~previous;
+    previous=buttons;
+    if(!(active&Gamepad::LT))lt=0;
+    if(!(active&Gamepad::RT))rt=0;
+    if((fresh||fabsf(left.x)+fabsf(left.y)+fabsf(right.x)+fabsf(right.y)>.02f)&&navigating){
+      front.moved=false;front.press=false;front.click=false;
+    }
+    bool out[K_COUNT]={};
+    auto bind=[&](unsigned b, Key k){if(active&b)out[k]=true;};
+    auto tapped=[&](unsigned b){return bool(fresh&b);};
+    auto pulse=[&](Key k){in.hit[k]=in.any=true;};
+    auto on=[&](unsigned b){return bool(active&b);};
+    float x=0,y=0;
+    bool camera=false;
+    auto menuMove=[&](bool repeatable){
+      auto dir=[](float v,int last){return v>(last>0?.27f:.49f)?1:v<(last<0?-.27f:-.49f)?-1:0;};
+      int nx=int(on(Gamepad::East))-int(on(Gamepad::West)),ny=int(on(Gamepad::North))-int(on(Gamepad::South));
+      if(!nx&&!ny){
+        nx=dir(left.x,navX);ny=dir(left.y,navY);
+        if(mode!=Gamepad::Map&&nx&&ny){if(fabsf(left.x)>fabsf(left.y))ny=0;else nx=0;}
+      }
+      if(nx!=navX||ny!=navY){repeat=.38f;navX=nx;navY=ny;}
+      else if(repeatable&&(nx||ny)&&(repeat-=dt)<=0){
+        if(ny)pulse(ny>0?K_UP:K_DOWN);
+        if(nx&&front.page!=Front::OPTIONS)pulse(nx>0?K_RIGHT:K_LEFT);
+        repeat=.12f;
+      }
+      x=float(nx);y=float(ny);
+    };
+    modifier=false;
+    if(mode==Gamepad::Nav){
+      menuMove(true);
+      bind(Gamepad::A,K_OK);bind(Gamepad::B,K_PAUSE);
+      if(!front.title)bind(Gamepad::Menu,K_PAUSE);
+      if(front.page==Front::HUSTLE){bind(Gamepad::LB,K_Q);bind(Gamepad::RB,K_X);}
+      if(front.page==Front::KEYS){bind(Gamepad::LB,K_LEFT);bind(Gamepad::RB,K_RIGHT);}
+    }else if(mode==Gamepad::Map||mode==Gamepad::Travel){
+      menuMove(mode==Gamepad::Travel);
+      bind(Gamepad::A,K_OK);bind(Gamepad::B|Gamepad::Menu|Gamepad::ViewBtn,K_PAUSE);
+      if(mode==Gamepad::Map){bind(Gamepad::LT,K_Q);bind(Gamepad::RT,K_ACT);bind(Gamepad::X,K_RESET);}
+      else{bind(Gamepad::LB,K_LEFT);bind(Gamepad::RB,K_RIGHT);}
+#if 0
+      bind(Gamepad::Y,K_T);
+#endif
+    }else if(mode==Gamepad::Film||mode==Gamepad::Dialogue){
+      if(mode==Gamepad::Film){bind(Gamepad::A,K_ACT);bind(Gamepad::B,K_OLLIE);}
+      else bind(Gamepad::A|Gamepad::B,K_OK);
+      bind(Gamepad::Menu,K_PAUSE);
+    }else if(mode==Gamepad::Phone){
+      auto &phone=IFone::phone;
+      bind(Gamepad::North|Gamepad::Menu,K_PHONE);
+      if(phone.raised&&phone.os.ready()){
+        // Both sticks move the IFONE cursor in logical display pixels.
+        // Fine positioning uses the lower-speed right stick.
+        float d=dt/std::max(.0001f,gReach*phone.pixel());
+        in.mx+=(left.x*780+right.x*366+(int(on(Gamepad::East))-int(on(Gamepad::West)))*300)*d;
+        in.my+=(-left.y*780-right.y*366+int(on(Gamepad::South))*300)*d;
+        bind(Gamepad::A,K_FIRE);
+#if 0
+        if(LC::page&&tapped(Gamepad::B)){LC::page=0;IFone::events.clear();}
+        else if(LC::page&&(tapped(Gamepad::LB)||tapped(Gamepad::RB)))LC::page=3-LC::page;
+        else
+#endif
+        bind(Gamepad::B,K_AIM);
+        phone.cursorVisible=std::max(.75f,phone.cursorVisible);
+      }
+    }else if(mode==Gamepad::Shop){
+      menuMove(false);bind(Gamepad::A,K_OK);bind(Gamepad::B|Gamepad::Menu,K_ACT);bind(Gamepad::Y,K_RESET);
+    }else if(mode==Gamepad::Replay){
+      bind(Gamepad::A|Gamepad::B|Gamepad::Menu,K_PAUSE);bind(Gamepad::Y|Gamepad::RS,K_CAM);bind(Gamepad::X,K_MUSIC);bind(Gamepad::South,K_HELP);
+    }else if(mode==Gamepad::Photo){
+      menuMove(false);camera=true;
+      bind(Gamepad::B|Gamepad::Menu,K_PAUSE);bind(Gamepad::A,K_OLLIE);bind(Gamepad::X,K_RESET);bind(Gamepad::RS,K_CAM);bind(Gamepad::LB,K_Q);bind(Gamepad::RB,K_ACT);bind(Gamepad::South,K_HELP);
+    }else{
+      const bool street=mode==Gamepad::Walk||mode==Gamepad::Drive||mode==Gamepad::Bike||mode==Gamepad::Skate||mode==Gamepad::Swim;
+      const bool tricks=mode==Gamepad::Skate||mode==Gamepad::Bike;
+      bind(Gamepad::Menu,K_PAUSE);
+      const bool layer=on(Gamepad::ViewBtn)&&street;
+      if(tapped(Gamepad::ViewBtn)){
+        pendingMap=street||mode==Gamepad::Venue;modified=false;viewT=0;
+        if(mode==Gamepad::Train)pulse(K_HELP);
+      }
+      if(layer){
+        viewT+=dt;
+        if(fresh&~Gamepad::ViewBtn)modified=true;
+        modifier=viewT>.27f;
+        bind(Gamepad::X,K_MUSIC);bind(Gamepad::B,K_REPLAY);bind(Gamepad::Y,K_RESET);
+        bind(Gamepad::LS,K_V);
+        if(tricks){
+          bind(Gamepad::RT,K_INDY);bind(Gamepad::RB,K_METHOD);bind(Gamepad::LB,K_HARD);bind(Gamepad::A,K_TRE);bind(Gamepad::LT,K_IMP);
+          if(on(Gamepad::RB))in.padTrick=true; // method is also the shortcut for the map
+        }else if(mode==Gamepad::Drive){
+          if(tapped(Gamepad::RS))out[K_MANUAL]=out[K_CAM]=true;
+        }else{
+          bind(Gamepad::RT,K_HEEL);bind(Gamepad::LT,K_Q);bind(Gamepad::RS,K_CAM);
+        }
+      }
+      if(!on(Gamepad::ViewBtn)&&pendingMap){
+        if(!modified&&viewT<.35f)pulse(K_METHOD);
+        pendingMap=false;modified=false;
+      }
+      if(mode!=Gamepad::Train&&mode!=Gamepad::Air&&mode!=Gamepad::Venue){
+#if 0
+        if(LC::sms.shown&&(tapped(Gamepad::North)||tapped(Gamepad::East))){
+          auto &card=LC::sms;
+          card.held=true;card.pointed=false;card.mx=tapped(Gamepad::East)?115.f:42.f;card.my=90;
+          card.press=true;in.mx=in.my=0;
+        }else
+#endif
+        if(!layer)bind(Gamepad::North,K_PHONE);
+      }
+      if(!layer){
+        bool retry=missions.failT>0;
+#if 0
+        retry=retry||LC::again>0;
+#endif
+        if(mode!=Gamepad::Train)bind(Gamepad::South,retry&&street?K_T:K_HELP);
+        bind(Gamepad::X,K_ACT);bind(Gamepad::Y,K_ENTER);
+        if(mode!=Gamepad::Air)bind(Gamepad::A,K_OLLIE);
+        if(mode==Gamepad::Skate||mode==Gamepad::Walk)bind(Gamepad::West,K_BOARD);
+        if(mode==Gamepad::Walk){
+#if 0
+          bind(Gamepad::RS,K_EYES);
+#else
+          bind(Gamepad::RS,K_CAM);
+#endif
+        }else if(mode!=Gamepad::Train)bind(Gamepad::RS,K_CAM);
+      }
+      camera=true;
+      x=left.x;
+      if(mode==Gamepad::Drive||mode==Gamepad::Bike||mode==Gamepad::Air){
+        y=rt-lt;
+        if(mode==Gamepad::Air){
+          out[K_OLLIE]=left.y>.10f;out[K_MANUAL]=left.y<-.10f;
+          in.padPitch=left.y;
+          if(tapped(Gamepad::X)){out[K_ACT]=false;pulse(K_RESET);}
+        }else{
+          if(layer&&mode==Gamepad::Bike)y=0;
+          else{
+            bind(Gamepad::LS,K_HORN);
+            if(mode==Gamepad::Drive){bind(Gamepad::B,K_V);bind(Gamepad::RB,K_MUSIC);}
+            else{bind(Gamepad::B,K_KICK);bind(Gamepad::LB,K_HEEL);bind(Gamepad::RB,K_SHOVE);bind(Gamepad::West,K_MANUAL);}
+          }
+        }
+      }else if(mode==Gamepad::Skate){
+        y=layer?left.y:rt>0||lt>0?rt-lt:left.y;
+        if(!layer){bind(Gamepad::B,K_KICK);bind(Gamepad::LB,K_HEEL);bind(Gamepad::RB,K_SHOVE);bind(Gamepad::LS,K_MANUAL);}
+      }else{
+        y=left.y;
+        if(!layer){
+          if(tapped(Gamepad::LS))sprint=!sprint;
+          if(x*x+y*y<.02f&&!on(Gamepad::LS))sprint=false;
+          out[K_MANUAL]=sprint||on(Gamepad::LS);
+          bind(Gamepad::B,K_X);
+          if(mode==Gamepad::Train||mode==Gamepad::Walk){
+            bind(Gamepad::RT,K_FIRE);bind(Gamepad::LT,K_AIM);
+            if(mode==Gamepad::Train){
+              out[K_ENTER]=false;bind(Gamepad::Y,K_RESET);bind(Gamepad::RS,K_V);bind(Gamepad::South,K_HELP);
+              if(tapped(Gamepad::LB))front.wheel+=1;
+              if(tapped(Gamepad::RB))front.wheel-=1;
+            }else if(tapped(Gamepad::LB)||tapped(Gamepad::RB)){
+              int d=tapped(Gamepad::RB)?1:WP_N-1;
+              for(int i=1;i<WP_N;++i){
+                int n=(hero.weapon+i*d)%WP_N;
+                if(hero.has[n]){pulse(Key(K_1+n));break;}
+              }
+            }
+          }
+        }
+      }
+    }
+    if(camera&&focus){
+      const float speed=std::max(.10f,front.speed);
+      float rate=dt*std::clamp(sqrtf(speed/MouseSpeed::USUAL),.45f,2.4f)/MouseSpeed::turn(speed);
+      if(out[K_AIM])rate*=.53f;
+      in.mx+=right.x*3.86f*rate;
+      in.my-=right.y*2.83f*rate;
+    }
+    out[K_LEFT]|=x<-.045f;out[K_RIGHT]|=x>.045f;out[K_UP]|=y>.045f;out[K_DOWN]|=y<-.045f;
+    if(mode!=Gamepad::Air)in.padPitch=0;
+    bool kb[K_COUNT]={};
+    for(int i=0;i<SRC_N;++i)if(held.on[i]&&!held.typing[i]){
+      int k=mapKey(i);if(k>=0)kb[k]=true;
+    }
+    for(int i=0;i<K_COUNT;++i){
+      if(!out[i]&&!held.pad[i])continue;
+      if(reset&&held.pad[i]&&!kb[i])in.hit[i]=false;
+      if(out[i]&&!held.pad[i]&&!kb[i])pulse(Key(i));
+      in.down[i]=kb[i]||out[i];
+      held.pad[i]=out[i];
+    }
+    in.padX=kb[K_RIGHT]||kb[K_LEFT]?0:x;
+    in.padY=kb[K_UP]||kb[K_DOWN]?0:y;
+    if(fresh||fabsf(x)+fabsf(y)>.05f)in.any=true;
+  }
+};
+
+
+// Deliberately separate from Hud::live: also works in the phone, on
+// chapter cards and on the title screen, without changing keyboard art.
+static void padHints(GLuint fb,int w,int h){
+  if(!Gamepad::connected)return;
+  using namespace Gamepad;
+  const auto screen=PadDriver::context();
+  const bool phone=screen==Gamepad::Phone&&IFone::phone.raised&&IFone::phone.os.ready();
+  const bool menu=screen==Gamepad::Nav&&front.page==Front::HOME;
+  const bool layer=modifier&&game.mode==Game::PLAY&&screen==mode;
+  if(!phone&&!menu&&!layer)return;
+  ink.begin(fb,w,h);
+  auto C=[](unsigned n,float a=1.f){return Ink::C(n,a);};
+  if(menu){
+    float x=ink.W-(front.title?364:197),y=ink.H-36;
+    ink.box(x,y-15,166,30,6,C(0x04101e,.94f),C(0x102437,.95f),1,C(0x70e2ff,.44f));
+    ink.disc(x+15,y,4.2f,C(0x77facc));
+    ink.text(FN_CAPS,13,x+28,y,C(0xc0fcff),"XBOX CONTROLLER");
+  }else if(phone){
+    const bool tabs=false;
+    const float x=22,y=ink.H-(tabs?127:102);
+    ink.box(x,y-19,164,tabs?133:108,8,C(0x07121e,.94f),C(0x0b1c2a,.94f),1,C(0x6bbfdc,.59f));
+    int n=0;
+    for(auto line:{KeyRow{"@LS","Pointer"},KeyRow{"@A","Tap / drag"},KeyRow{"@B","Back"},KeyRow{"@UP","Close phone"}}){
+      float z=y+n++*25;
+      ink.key(x+12,z,line.k,12);ink.text(FN_BODY,15,x+46,z,C(0xf6f7fd),line.d);
+    }
+    if(tabs){
+      float z=y+n*25;
+      float after=x+12+ink.keys(x+12,z,"@LB @RB",12);
+      ink.text(FN_BODY,15,after+9,z,C(0xf6f7fd),"Switch tab");
+    }
+  }else{
+    std::vector<KeyRow> binds={{"@X","Music"},{"@B","Replay"},{"@Y","Reset"},{"@LS","Look back"}};
+    if(screen==Gamepad::Walk){binds.push_back({"@RT","Kick"});binds.push_back({"@LT","Lock on"});}
+    if(screen==Gamepad::Drive)binds.push_back({"@RS","Photo"});
+    if(screen==Gamepad::Skate||screen==Gamepad::Bike){
+      binds={{"@A","Tre / Superman"},{"@LB","Hardflip / Can-can"},{"@LT","Impossible / No-hander"},{"@RT","Indy / Cliffhanger"},{"@RB","Method / Lazyboy"},{"@Y","Reset"}};
+    }
+    const float x=ink.W-262,y=ink.H*.32f;
+    ink.box(x,y,238,49+binds.size()*30,7,C(0x06121e,.95f),C(0x0d1d32,.94f),1,C(0x67eefb,.5f));
+    ink.text(FN_CAPS,14,x+17,y+20,C(0x6ff7f8),"HOLD VIEW    /    SHORTCUTS");
+    int n=0;for(auto q:binds){
+      float yy=y+49+n++*30;
+      ink.key(x+14,yy,q.k,13);ink.fit(FN_BODY,16,x+59,yy,C(0xf9f8f2),q.d,164);
+    }
+  }
+  ink.flush();
+}
+
+
 struct Window {
+  PadDriver driver;
   Held held;
   Pacer pace;
   Line line;
@@ -324101,6 +326779,7 @@ struct Window {
   // The player has gone elsewhere: nothing stays pressed, the pointer is free and the street waits.
   void away() {
     if (ready && game.mode == Game::REPLAY) game.endReplay();
+    driver=PadDriver{};Gamepad::modifier=false;
     held.none(game.in);
     front.press = front.click = front.moved = false;
     front.wheel = 0;
@@ -324236,7 +326915,12 @@ struct Window {
     const double t0 = plat::now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, output.begin(*this), pw, ph, R.sceneScale(pw, ph));
+    const auto sample=Gamepad::read(t0);
+    if(sample.keys||sample.rt>30||sample.lt>30||abs(sample.lx)>8200||abs(sample.ly)>8200)touched=t0;
+    driver.step(held,sample,std::min(dt,.05f),plat::active()&&plat::seen());
+    const GLuint drawTarget=output.begin(*this);
+    game.frame(dt,drawTarget,pw,ph,R.sceneScale(pw,ph));
+    padHints(drawTarget,pw,ph);
     R.own = (float)(plat::now() - t0) * 1000;
     pace.cost(std::max(R.own, R.gpuMs));
     pace.took(R.own * .001, R.gpuMs * .001);
@@ -325024,6 +327708,27 @@ using HAL::MouseSpeed;using HAL::quickFloats;
 #include <initguid.h>
 #include <windows.h>
 #include <windowsx.h>
+#include <xinput.h>
+// XInput 9.1.0 is an inbox Windows component. Never poll empty user
+// indexes per frame, and never let a newly attached pad steal an active one.
+namespace Gamepad {
+static Raw read(double now){
+  static int current=-1;
+  static double scan=0;
+  XINPUT_STATE p{};
+  if(current>=0&&XInputGetState(current,&p)!=ERROR_SUCCESS){current=-1;scan=0;}
+  if(current<0&&now>=scan){
+    scan=now+.58;
+    for(int i=0;i<XUSER_MAX_COUNT;++i)if(XInputGetState(i,&p)==ERROR_SUCCESS){current=i;break;}
+  }
+  if(current<0)return {};
+  const auto &s=p.Gamepad;
+  return {current,s.wButtons,s.sThumbLX,s.sThumbLY,s.sThumbRX,s.sThumbRY,s.bLeftTrigger,s.bRightTrigger};
+}
+static_assert(A==XINPUT_GAMEPAD_A && North==XINPUT_GAMEPAD_DPAD_UP && RS==XINPUT_GAMEPAD_RIGHT_THUMB);
+}
+
+
 #include <audioclient.h>
 #include <avrt.h>
 #include <dwmapi.h>

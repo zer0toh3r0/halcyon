@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>After Hours • Halcyon Night Guide</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070a12;color:#eaf3ff;font:16px/1.55 "Segoe UI",sans-serif}main{max-width:1380px;margin:auto;padding:0 36px 46px}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:24px 0;flex-wrap:wrap}
+a{color:#86fff1;text-decoration:none}a:hover{text-decoration:underline}h1,h2,h3{font-family:Impact,"Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:.015em;font-weight:400;line-height:1;margin:0}h1{font-size:clamp(54px,8.5vw,120px);transform:skew(-5deg);text-shadow:3px 4px #b51a58}h2{font-size:clamp(29px,3.8vw,60px);color:var(--tone)}h3{font-size:30px}
+.over,small,.count,em,nav b{font:700 13px Consolas,monospace;text-transform:uppercase;letter-spacing:1.8px;color:#75efee}.count{color:#ff5483}header a{margin-left:16px}header .over{font-size:15px;color:white}header span{color:#ff638c}
+.hero{background:linear-gradient(90deg,rgba(5,9,20,.99) 2%,rgba(5,9,20,.75) 35%,transparent 86%),url(Preview/room11.jpg) center 42% / cover;border:1px solid #253344;border-top:3px solid #45ecf1;padding:52px 3.8vw;min-height:320px}
+.hero p{font-size:18px;max-width:45ch;color:#e0eafe}.hero .over{display:block;margin-bottom:16px}kbd{font:700 13px Consolas;padding:3px 7px;border-radius:4px;background:#d7fbff;color:#071723}
+.bar{margin:9px 0 7px}.bar p{max-width:690px;color:#adc1d4;margin:0}.bar a{font-weight:600}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:12px 0 18px}
+button{color:#eaf6ff;background:#101926;font:600 15px "Segoe UI";cursor:pointer;border:1px solid #1c3045;padding:12px;text-align:left;border-radius:4px}
+button:hover,button:focus-visible{border-color:var(--tone);outline-offset:3px}nav button[aria-pressed=true]{border-color:var(--tone);background:#192b39;box-shadow:inset 4px 0 var(--tone)}nav b{margin:0 13px 0 4px;color:var(--tone)}
+#visit{background:#0d1622;border-top:2px solid var(--tone);padding:24px;min-height:300px}#visit .over{color:var(--tone)}
+.info{display:grid;grid-template-columns:46% 54%;align-items:center;gap:8px;margin:9px 0 20px}
+.info p{font-size:17px;margin:3px 0 8px;max-width:59ch}#directions{color:#afc3d6}#venue{margin-bottom:10px;display:block}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+figure{margin:0}figure img{display:block;width:100%;aspect-ratio:16/9}
+figcaption{font-size:14px;color:#98b2c9;margin:6px 0 0}.row{display:flex;flex-wrap:wrap;gap:9px;margin-top:24px}
+em{display:inline-block;padding:8px 13px;border:1px solid #395269;border-radius:3px;background:#101d2e;color:#b5cfe3}em+em{color:var(--tone)}
+footer{margin-top:22px;border-top:1px solid #283955;padding:22px 0 0;color:#91aac4}
+audio{max-width:100%;width:420px}#sound{padding:30px 0 6px;display:grid;grid-template-columns:1fr minmax(270px,420px);gap:27px;align-items:center}#sound p{max-width:66ch;color:#afc3d6}
+@media(max-width:850px){main{padding:0 14px 28px}.hero{padding:30px 20px}.hero p{background:#091525a6;font-size:16px}.info,.shots,#sound{display:block}.info p{margin:12px 0}nav{grid-template-columns:1fr 1fr}nav button{font-size:13px;padding:10px 6px}nav b{margin-right:5px;font-size:11px}#visit{padding:15px}figure{margin-top:12px}header a{margin:0 12px 0 0}}
+</style></head>
+<body><main>
+<header><div class="over">Gridlock ’02 <span> / </span> Last Call</div><div><a href="#rooms">Venues</a><a href="Controls.html">Xbox controls</a><a href="#sound">Impact audio</a></div></header>
+<section class="hero"><span class="over">Halcyon &nbsp; / &nbsp; Night guide &nbsp; / &nbsp; 2087</span><h1>After Hours</h1>
+<p>Find your next stop on the Venues tab. Take the stage, slip a punch or chase a high score. Clear a round and bring the winnings back to the street.</p>
+<div class="row"><em>12 locations</em><em style="color:#ffcf77">12 games</em></div></section>
+<div class="bar" id="rooms"><h3>Pick a stop</h3><p>In free roam, open the map with <kbd>M</kbd> (<kbd>,</kbd> on AZERTY) or <kbd>View</kbd>. Press <kbd>T</kbd> or <kbd>Y</kbd> for fast travel and pick Venues. Follow the arrow inside to find the station.</p></div>
+<nav id="list" aria-label="Venue"></nav>
+<section id="visit" aria-live="polite">
+<div class="info"><div><span class="over" id="venue"></span><h2 id="name"></h2><div class="row"><em id="entry"></em><em id="reward"></em></div></div>
+<div><p id="goal"></p><p id="directions"></p></div></div>
+<div class="shots"><figure><a id="wide"><img id="room" alt=""></a><figcaption id="station"></figcaption></figure>
+<figure><a id="wide2"><img id="game" alt=""></a><figcaption>In-game capture &nbsp; / &nbsp; Click either shot to open full size</figcaption></figure></div>
+</section>
+<div class="bar"><h3>At the station</h3><p><kbd>E</kbd> or <kbd>X</kbd> opens the ticket. Check the price, then press <kbd>E</kbd> or <kbd>A</kbd> to start. Use movement keys (ZQSD on AZERTY) or arrows on keyboard, or the D-pad or left stick on controller. <kbd>F</kbd> or <kbd>B</kbd> backs out. Leaving a live round forfeits the fee. Story attempts are free.</p></div>
+<div class="bar"><h3>Between rounds</h3><p><kbd>Q</kbd> (<kbd>A</kbd> on AZERTY) or <kbd>LB</kbd> handles local services such as a meal, a rest or dancing. Materials go to the Hustle inventory. Personal bests and wins stay with each save slot. Press <kbd>F</kbd> or <kbd>Y</kbd> while walking in a room to head outside.</p></div>
+<section id="sound"><div><h3>Impact audio</h3><p>Hear the new glass, tiles, casings, collisions and masonry. This 21-second reel isolates the game’s revised effects. <a href="Preview/Impacts.txt">Cue sheet</a></p></div><audio controls preload="none" src="Preview/Impacts.wav"></audio></section>
+<footer>After Hours shares the five Last Call slots. Run one edition at a time. <a href="README.txt">Read the full guide</a></footer>
+</main><script>
+const venues=[{"house": "PULSE", "name": "PHASE LOCK", "station": "DJ BOOTH", "goal": "Mix three tracks. Line up the four channels with the gold targets.", "guide": "Select with left / right. Trim with up / down. Tune left to right, then lock the mix.", "action": "Lock mix", "accent": "#58ffe0", "cost": 0, "prize": "$85  +1 Flux"}, {"house": "VELVET", "name": "VELVET STEPS", "station": "DANCE FLOOR", "goal": "Follow three dance sets. Hit two moves per set to win the crowd.", "guide": "Tap the matching direction as each arrow crosses the gold stripe.", "action": "", "accent": "#ff649e", "cost": 0, "prize": "$105  +1 Lux"}, {"house": "AURUM", "name": "CLOSING BELL", "station": "TRADING DESK", "goal": "Flip a contract for 36 credits before the final bell.", "guide": "Read the forecast. Buy low and sell high. Waiting also advances the market one tick.", "action": "Trade", "accent": "#f5c969", "cost": 15, "prize": "$130"}, {"house": "NEST", "name": "ROOMMATES", "station": "LOUNGE TABLE", "goal": "Turn over tiles and reunite all six matching pairs.", "guide": "Memorize the opening reveal. Use the directions to pick two tiles. Finish in 15 turns.", "action": "Flip", "accent": "#ffb98a", "cost": 0, "prize": "$40  +2 Gel  +Stamina"}, {"house": "EXTRA LIFE", "name": "GHOST RUNNER", "station": "BLUE CABINET", "goal": "Break the blockade. Shoot down twelve drones.", "guide": "Move in four directions. Hold fire to cut through the swarm and dodge incoming shots.", "action": "Fire", "accent": "#55dfff", "cost": 5, "prize": "$90  +2 Ion"}, {"house": "NIGHT OWL", "name": "RUSH HOUR", "station": "SERVICE HATCH", "goal": "Serve four orders before the kitchen closes.", "guide": "Select each item in ticket order. A mistake costs two seconds. Complete a plate to serve.", "action": "Plate item", "accent": "#ff9a53", "cost": 0, "prize": "$75  +1 Gel  +HP"}, {"house": "IRONWORKS", "name": "IRON CIRCUIT", "station": "RINGSIDE", "goal": "Watch Hammer's gloves. Slip the attack, then counter.", "guide": "Dodge toward the indicated side. Down guards. Time your jabs and manage your stamina.", "action": "Jab", "accent": "#ff725b", "cost": 0, "prize": "$125  +1 Tar"}, {"house": "PRISM", "name": "SPLIT LIGHT", "station": "MIRROR ISLAND", "goal": "Bounce the light into the receiver on the right, twice.", "guide": "Choose a mirror and flip its angle to redirect the beam. Both installations share 16 flips.", "action": "Rotate", "accent": "#af9aff", "cost": 0, "prize": "$50  +2 Lux"}, {"house": "REDLINE", "name": "HOT WIRE", "station": "LIFT CONTROLS", "goal": "Restore the garage switchboard. Light all nine cells.", "guide": "A relay flips its own power and its neighbors above, below, left and right. You have ten repairs.", "action": "Toggle", "accent": "#ffc859", "cost": 10, "prize": "$75  +3 Tar"}, {"house": "EDEN", "name": "BLUE HOUR", "station": "GROW BEDS", "goal": "Grow three night blooms without flooding the beds.", "guide": "Move between pots. Water in short bursts and keep the reservoir within the green band.", "action": "Water", "accent": "#baff84", "cost": 0, "prize": "$40  +3 Gel  +Stamina"}, {"house": "NIGHT OWL   /   DOCK", "name": "LAST ORDERS", "station": "DOCKSIDE BAR", "goal": "Catch eight ripe citrus fruits for the night shift.", "guide": "Move your tray left and right. Catch the yellow fruit and avoid red bottles. Three spills end the run.", "action": "", "accent": "#ffb944", "cost": 0, "prize": "$85  +2 Flux  +HP"}, {"house": "PULSE   /   TIDE", "name": "UNDERTOW", "station": "HOLO STAGE", "goal": "Surf through eight light gates before your board breaks.", "guide": "Hold lift to climb, release to dive. Follow the open channel between the pylons. Three lives.", "action": "Lift", "accent": "#54f0ff", "cost": 5, "prize": "$110  +2 Ion"}];
+const el=id=>document.getElementById(id);
+function choose(i){
+ const a=venues[i], n=String(i).padStart(2,'0');
+ document.documentElement.style.setProperty('--tone',a.accent);
+ document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i?'true':'false'));
+ el('venue').textContent=a.house;el('name').textContent=a.name;
+ el('goal').textContent=a.goal;el('directions').textContent=a.guide+(a.action?' '+a.action+' with E or A.':'');
+ el('entry').textContent=a.cost?'Entry $'+a.cost:'Free entry';el('reward').textContent='Win '+a.prize;
+ el('station').textContent='Find the '+a.station.toLowerCase();
+ el('room').alt=a.house+' interior';el('game').alt=a.name+' in play';
+ el('wide').href=el('room').src='Preview/room'+n+'.jpg';
+ el('wide2').href=el('game').src='Preview/game'+n+'.jpg';
+}
+venues.forEach((v,i)=>{
+ const b=document.createElement('button');b.style.setProperty('--tone',v.accent);
+ const n=document.createElement('b');n.textContent=String(i+1).padStart(2,'0');b.append(n,v.house);
+ b.addEventListener('click',()=>choose(i));el('list').appendChild(b);
+});
+choose(4);
+</script></body></html>
