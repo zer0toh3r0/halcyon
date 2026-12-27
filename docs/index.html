@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GRIDLOCK '02 / HALCYON / LAST CALL / AFTER HOURS — Windows</title>
-  <meta name="description" content="After Hours adds twelve venue games, Xbox / XInput controller support and a rebuilt impact mix to GRIDLOCK '02 / HALCYON. Free download.">
+  <title>GRIDLOCK '02 / HALCYON / LAST CALL / MODULAR / NOIR — Windows</title>
+  <meta name="description" content="The Modular / Noir edition adds Halcyon Noir lighting, an After Hours audio overhaul, race checkpoints that repair the car and a 25-unit modular source. Free download.">
   <meta name="theme-color" content="#05080e">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" as="image" href="assets/hero-lantern.jpg">
-  <meta property="og:title" content="GRIDLOCK '02 / HALCYON / LAST CALL / AFTER HOURS">
-  <meta property="og:description" content="After Hours: twelve venue games, Xbox/XInput controllers and new impact audio in Halcyon.">
+  <meta property="og:title" content="GRIDLOCK '02 / HALCYON / LAST CALL / MODULAR / NOIR">
+  <meta property="og:description" content="Halcyon Noir lighting, a rebuilt game mixer and race checkpoints that repair your car.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://zer0toh3r0.github.io/halcyon/">
-  <meta property="og:image" content="https://zer0toh3r0.github.io/halcyon/Preview/room11.jpg">
-  <meta property="og:image:alt" content="A Halcyon venue floor glowing after dark">
+  <meta property="og:image" content="https://zer0toh3r0.github.io/halcyon/assets/noir-after.jpg">
+  <meta property="og:image:alt" content="Lantern Row in the rain under the Halcyon Noir lighting">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -443,6 +443,16 @@
     .afterhours .audio-caption { margin: 10px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }
     .afterhours .audio-caption .text-link { margin-top: 0; }
 
+    /* Modular / Noir */
+    .noir-compare {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+      margin-bottom: 22px;
+    }
+    .noir audio { width: 100%; margin-top: 14px; }
+    .noir .feature .text-link { margin-top: 14px; }
+
     /* Controls */
     .controls-layout {
       display: grid;
@@ -594,7 +604,7 @@
       .stats-grid > div:nth-child(even) { padding-left: 18px; }
       .stats-grid > div:nth-child(-n+2) { border-top: 0; }
     }
-    @media (max-width: 980px) {
+    @media (max-width: 1100px) {
       .nav-toggle { display: inline-flex; }
       .nav {
         display: none;
@@ -639,7 +649,7 @@
       .campaign-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 700px) {
-      .campaign-gallery { grid-template-columns: 1fr; }
+      .campaign-gallery, .noir-compare { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -657,6 +667,7 @@
         <a href="#archive">Archive</a>
         <a href="#play">Play</a>
         <a href="#after-hours">After Hours</a>
+        <a href="#noir">Noir</a>
         <a href="#gallery">Gallery</a>
         <a href="#controls">Controls</a>
         <a href="#download">Download</a>
@@ -671,13 +682,13 @@
         <p class="eyebrow">Island edition 2087 <span aria-hidden="true">+</span> The Archive 2002</p>
         <h1 id="hero-title">GRIDLOCK <span class="year">'02</span></h1>
         <p class="hero-edition">Halcyon</p>
-        <p class="hero-release"><span>New</span> The Last Call — After Hours</p>
+        <p class="hero-release"><span>New</span> The Last Call — Modular / Noir</p>
         <p class="hero-lede">One city that never sees morning. Another that never left 2002.</p>
         <p class="hero-copy">Drive, skate, fight and fly through a rain-slick 2087 island — then cross the Archive Line into a second city, a second skyline, and the same character.</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-After-Hours-Windows-x64.zip">Download After Hours <span aria-hidden="true">↓</span></a>
+          <a class="btn btn-primary" href="https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-Modular-Noir-Windows-x64.zip">Download Modular <span aria-hidden="true">↓</span></a>
           <a class="btn btn-ghost" href="#last-call">Watch the campaign</a>
-          <a class="btn btn-ghost" href="#after-hours">Play After Hours</a>
+          <a class="btn btn-ghost" href="#noir">See the Noir build</a>
         </div>
         <p class="hero-meta">Windows 10 / 11 · x86-64 · OpenGL 4.1 · Free</p>
       </div>
@@ -757,7 +768,7 @@
             <span>Night Loop — Dead Air</span>
           </a>
         </div>
-        <p class="small-links campaign-links"><a href="#download">Get After Hours</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/README.txt" target="_blank" rel="noopener">Campaign guide</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/HALCYON_LAST_CALL_OPENING_SCRIPT.md" target="_blank" rel="noopener">Opening script</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/QA.md" target="_blank" rel="noopener">Voice and test notes</a></p>
+        <p class="small-links campaign-links"><a href="#download">Get Modular</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/README.txt" target="_blank" rel="noopener">Campaign guide</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/HALCYON_LAST_CALL_OPENING_SCRIPT.md" target="_blank" rel="noopener">Opening script</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/QA.md" target="_blank" rel="noopener">Voice and test notes</a></p>
       </div>
     </section>
 
@@ -888,6 +899,52 @@
       </div>
     </section>
 
+    <section class="section noir" id="noir" aria-labelledby="noir-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Modular / Halcyon Noir</p>
+          <h2 id="noir-title">The night, rebuilt.</h2>
+          <p>Halcyon Noir reshapes night lighting, wet roads, reflections and city emblems. The After Hours audio overhaul adds a new metro announcer and 121 new clips, with rebuilt engines, radio and weapon reports. Race gates now repair your car in place, and the source is split into 25 C++ units.</p>
+          <ul class="facts">
+            <li>27 before/after studies</li>
+            <li>121 new audio clips</li>
+            <li>88 checkpoint repairs</li>
+            <li>25 C++ units</li>
+          </ul>
+        </div>
+        <div class="noir-compare">
+          <figure class="frame">
+            <img src="assets/noir-before.jpg" alt="Lantern Row in the rain before the Halcyon Noir lighting update" width="1920" height="1080" loading="lazy" decoding="async">
+            <figcaption>Before — Rain on Lantern Row</figcaption>
+          </figure>
+          <figure class="frame">
+            <img src="assets/noir-after.jpg" alt="Lantern Row in the rain with the Halcyon Noir lighting update" width="1920" height="1080" loading="lazy" decoding="async">
+            <figcaption>Noir — Rain on Lantern Row</figcaption>
+          </figure>
+        </div>
+        <div class="feature-grid">
+          <article class="feature">
+            <div class="feature-media"><img src="assets/noir-audio.jpg" alt="Street traffic and rain in Lantern Row, with dispatch subtitles" width="1920" height="1080" loading="lazy" decoding="async"></div>
+            <div class="feature-body">
+              <h3>After Hours Audio</h3>
+              <p>A new metro announcer, 121 new clips for wet footsteps, street chatter and dispatch, and rebuilt engines, radio and weapon reports. The 77-second Sound Check reel collects five scenes from the live mixer.</p>
+              <audio controls preload="none" src="Preview/Halcyon.mp3"></audio>
+              <a class="text-link" href="Sound%20Check.html" target="_blank" rel="noopener">Open Sound Check ↗</a>
+            </div>
+          </article>
+          <article class="feature">
+            <div class="feature-media"><img src="assets/noir-race.jpg" alt="A car crossing the Span during a Halcyon race" width="1920" height="1080" loading="lazy" decoding="async"></div>
+            <div class="feature-body">
+              <h3>Checkpoints repair the car</h3>
+              <p>Drive through the next race gate for a free full repair in place. Speed, steering, fuel, paint and the race clock carry through; a wreck cannot be revived. 88 repairs were verified across street, bike, pit and story routes.</p>
+              <a class="text-link" href="https://github.com/zer0toh3r0/halcyon/blob/main/QA.md" target="_blank" rel="noopener">Race test notes ↗</a>
+            </div>
+          </article>
+        </div>
+        <p class="small-links campaign-links"><a href="Night%20Comparison.html" target="_blank" rel="noopener">Before/after comparison</a> · <a href="Sound%20Check.html" target="_blank" rel="noopener">Sound Check</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/GRAPHICS.md" target="_blank" rel="noopener">Graphics notes</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/WEAPON_FEEL.md" target="_blank" rel="noopener">Weapon feel ↗</a></p>
+      </div>
+    </section>
+
     <section class="section section-alt" id="gallery">
       <div class="wrap">
         <div class="section-head">
@@ -968,9 +1025,9 @@
         <div>
           <p class="eyebrow">Ready to clock in?</p>
           <h2>Start your night.</h2>
-          <p class="download-copy">Windows 10 / 11, x86-64. Extract the ZIP and run <code>gridlock.exe</code> from the Last Call - After Hours folder. Includes the 12 After Hours venue games, Xbox/XInput support and the 239-cue Opening Night campaign. No installer, account or extra assets.</p>
+          <p class="download-copy">Windows 10 / 11, x86-64. Extract the ZIP and run <code>gridlock.exe</code> from the Last Call - Modular folder. Includes Halcyon Noir, the After Hours audio overhaul, 12 venue games, Xbox/XInput support, race checkpoint repairs and the 239-cue Opening Night campaign.</p>
           <div class="actions">
-            <a class="btn btn-primary btn-big" href="https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-After-Hours-Windows-x64.zip">Download After Hours (.zip)</a>
+            <a class="btn btn-primary btn-big" href="https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-Modular-Noir-Windows-x64.zip">Download Modular (.zip)</a>
             <a class="btn btn-ghost" href="https://github.com/zer0toh3r0/halcyon" target="_blank" rel="noopener">Source on GitHub</a>
           </div>
           <p class="small-links"><a href="https://github.com/zer0toh3r0/halcyon/releases/tag/v1.2.2" target="_blank" rel="noopener">Release notes</a> · <a href="https://github.com/zer0toh3r0/halcyon/blob/main/README.txt" target="_blank" rel="noopener">Full manual</a></p>

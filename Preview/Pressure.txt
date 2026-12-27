@@ -1,0 +1,10 @@
+HALCYON   /   MIXER TESTS
+
+0:00   Six surfaces   /   Ten steps each on paving, soil, wood, metal, tile and wet pavement.
+0:18   Dispatch under load   /   Footsteps and a crash in slow motion. Listen for Marcy as 130 effects arrive together.
+0:30   At the waterfront   /   Skateboard wheels, a rail grind, tape playback and passing voices.
+0:48   Structural damage   /   Glass, rubble and casings, followed by two heavy impacts and automatic fire.
+1:06   Switching stations   /   An engine and story dialogue under rapid station changes. The brief silence tests mute.
+1:24   On the dial   /   Chatter, Crate, Mirrorball, Gutter Radio, La Candela and Blue Hour.
+
+Game mixer stereo output with 80 ms fades at the joins. Levels vary. Start low.

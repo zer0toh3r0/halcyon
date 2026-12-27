@@ -1,0 +1,33 @@
+{
+  "vehicles": [
+    " 0      95164 vertices     371430 indices  4b8b88580f3174f4",
+    " 1      98495 vertices     382662 indices  d4e37a4990492176",
+    " 2      93433 vertices     360762 indices  b27c523caa830530",
+    " 3      93759 vertices     359208 indices  c6a25fd450fa534f",
+    " 4     106100 vertices     396732 indices  c8f3d9704efcc268",
+    " 5      95995 vertices     370263 indices  e5ad9c894f8ab17e",
+    " 6      92947 vertices     351150 indices  eb0a0185adbff3d8",
+    " 7      86074 vertices     326016 indices  a6803e0540c12814",
+    " 8      72246 vertices     281820 indices  d63746c06c4fe071",
+    " 9      65374 vertices     209400 indices  8d92178a6c7b60df",
+    "10      94345 vertices     408996 indices  fa46b30388020723",
+    "11     169315 vertices     634692 indices  983fb1d1243e97b3",
+    "12     156867 vertices     588402 indices  c0e7ab79ad6868cb",
+    "13     171229 vertices     642066 indices  6749784172ae6fc2",
+    "14     165411 vertices     629064 indices  7312984a9ecc2c4b",
+    "15     200981 vertices     697392 indices  d96ad6151ced6a87"
+  ],
+  "audio": {
+    "board.raw": "6b6f241b698b18e683d11d6ca263706646593effebb6619569d0bcb3ce127525",
+    "collapse.raw": "4dd327db5596a075cce7001a0c79384f41bae9c291bb75a87542e131e506f6fc",
+    "crowded.raw": "97f97aec62c5c2f62d9a4e8452084ad1076120ba7220b1f2c5768e03dc114989",
+    "radioTalk.raw": "2d46403236d053e79f74c54fb3d181d09b1478e80a40d8ee96e24db883385a46",
+    "streetChase.raw": "5895ece01bd8bc92db7d1e79caafed84a2bdf0c3967c44ad87140312a46f8df5",
+    "streetCity.raw": "30ae66ba5e40fc0cad2166f9794ab54ccbe56d652c102cae96fac79479bf7e6f",
+    "streetRain.raw": "ab6d2f116ba091ad62992568adb0dfef609d52918588d7c4667dea212106cc98",
+    "subwayFight.raw": "13162346d584315f22ede338737e9cd01a5acb138d42b138230808fdcb6f88c1",
+    "subwayRide.raw": "cc06a2d39c2cc579d946659aff7a333302fb6e8f9dde5e6c12dfbeb3f8dcedfe",
+    "surfaces.raw": "40e82e9213983967bd662121f30071fcd7b5e09513a0bb4746d8ce866bdd388c",
+    "tuning.raw": "f756ee1b9053edfdd214aaabf022008dbb2b7e1c478bab1fc7391300ac453c60"
+  }
+}

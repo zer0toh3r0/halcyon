@@ -1,0 +1,9 @@
+HALCYON   /   AFTER HOURS   +   AUDIO
+
+0:00   Boarding at Rustline   /   The platform chime, closing doors and express service notice.
+0:18   Pavement in the rain   /   Walk into a sprint as two people pass.
+0:31   The taxi stand   /   Foot traffic and conversation build as the street fills.
+0:44   The pursuit   /   Aurelia and Dex talk over engines, sirens and a collision.
+0:57   Last train out   /   Rapid fire, a shattering window, an explosion, then dispatch and the brakes.
+
+Stereo game mixer capture at 44.1 kHz. The clips use scripted inputs in a background test build. Only the edit boundaries have fades. No music bed, narration or additional effects were added.

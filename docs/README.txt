@@ -1,10 +1,59 @@
-GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   AFTER HOURS
+GRIDLOCK '02   /   HALCYON   /   LAST CALL   /   AFTER HOURS AUDIO   /   MODULAR
 Windows 10 and 11, x86-64   |   Island edition 2087 + The Archive 2002
 
 Double-click gridlock.exe in this folder. Allow time for the first shader
 compilation and procedural build. No downloads or game assets are required.
 You need a graphics driver with OpenGL 4.1. Try Performance in Options for
 a lighter render. F3 displays frame times. F11 toggles full screen.
+
+HALCYON NOIR
+
+Open Night Comparison.html in a browser to compare the previous build with
+this one offline. Drag the divider or use the Before and Noir buttons.
+See GRAPHICS.md for graphics settings, measurements and the capture routes.
+The earlier Weapon Feel build is preserved in its separate ZIP.
+
+WEAPON FEEL
+
+Press Y on foot for first person. Hold right mouse to steady your aim.
+Compare a single tap with a long burst, then try the pump and the rail gun.
+The new sounds travel inside gridlock.exe. See WEAPON_FEEL.md for the
+tuning, test results and a complete list of changes.
+
+CHECKPOINT REPAIRS
+
+Drive through the next race gate for a free full repair. In Grudge on
+the Span this works on both laps, including the finish. The turquoise
+wrench and 100% badge beside the speedometer flash when you get a repair.
+
+Your speed, steering, fuel, paint, wanted level and race clock carry
+through. The car can still take damage between gates. A wreck cannot be
+revived. The same rules apply to Halcyon street races, bike races and
+the timed pit lap. Courier runs, deliveries and the phone game keep
+their existing rules.
+
+HALCYON AUDIO
+
+Open Sound Check.html to hear five scenes from the game mixer. Skip to
+0:18 for wet footsteps, 0:44 for the pursuit or 0:57 for the subway fight.
+The final two scenes are louder than the rain. Open More listening
+tests for the other six scenes, including layered impacts and radio.
+
+In Halcyon the metro has a new female announcer. The 16 notices use
+speaker filtering and mild distortion. Marcy has a separate dispatch
+voice. When a notice plays, the train and other effects ease back. The
+subtitles follow the length of each line.
+
+The 121 new clips include AI-generated voices for street chatter, calls,
+police and radio, plus wet boot sounds. Source\District.tsv lists them.
+The old synthetic singing and rap parts now use the stations' instruments.
+Some La Candela station IDs are in English. All story recordings are
+unchanged. The Archive keeps its original audio.
+
+The new effects and voices are built into gridlock.exe. You can move
+that one file on its own. Your Last Call saves and options are shared
+with After Hours. Close one edition before starting another.
+
 
 AFTER HOURS
 
@@ -51,14 +100,14 @@ Options > Look speed adjusts both the mouse and the right stick. Xbox
 prompts stay visible while a controller is connected. You can still
 use the keyboard and mouse at any time.
 
-This edition shares its slots with Opening Night and Controller. Back up
+This edition shares its slots with Opening Night, Controller and After Hours. Back up
 your profile before switching editions. Older builds can drop new scores.
 Choose an empty slot to try a fresh campaign. Close the other version
 before playing. The rest of this guide uses the original keyboard names.
 
 VOICE ACTING
 
-All 21 Last Call missions use recorded dialogue. The 239 cues include
+All 21 Last Call missions use recorded dialogue. The 241 cues include
 briefings, calls, crew chatter, recovered memories, train and aircraft
 sequences, public announcements and the epilogue.
 
@@ -373,17 +422,20 @@ index files together. The preferences file is shared by all slots.
 Older single-slot editions do not understand these new indexes.
 Avoid playing the same campaign in two copies at once.
 
-The game only needs gridlock.exe. The game code is in gridlock.cpp.
-BUILD.cmd uses MinGW-w64 POSIX for x86-64 and Source\Dialogue.bin to make
-gridlock-rebuilt.exe. That file includes the voices. Run only the finished
-executable. The compiler intermediate gridlock-code.exe has no voice data.
-The release was built with GCC 16.2.0.
+The game only needs gridlock.exe. The launcher lives in gridlock.cpp.
+The rest of the C++ code lives under Source. BUILD.cmd uses Ninja,
+MinGW-w64 POSIX for x86-64 and Python 3. It links the game, embeds both
+audio banks and verifies a temporary copy before replacing gridlock.exe.
+The release used GCC 16.2.0. Close the game before rebuilding.
+See DEVELOPMENT.md for the source map, test commands and build notes.
 See LICENSE, NOTICE.md and THIRD-PARTY-NOTICES.txt for credits and terms.
 
   Night Guide.html                    All 12 stations and activity rules
   Controls.html                       Offline Xbox controls and tips
   Preview                             Gameplay shots and impact reel
-  QA.md                               Gameplay and audio test notes
+  Sound Check.html                    Stereo listening guide
+  QA.md                               Mix and build tests
+  After Hours QA.md                   Earlier gameplay test notes
   HALCYON_LAST_CALL_OPENING_SCRIPT.md  Original prologue brief
   HALCYON_LAST_CALL_STORY_BIBLE.md    Story reference with ending spoilers
 

@@ -1,0 +1,122 @@
+Index	Bank	Seconds	Line
+0	Platform	5.769	Attention riders. The harbour local is delayed due to a minor disagreement on the platform.
+1	Platform	5.879	Good evening. Metro Transit reminds you that biting fellow passengers violates rule fourteen.
+2	Platform	6.019	Stand clear of the closing doors, please. And the open doors. Honestly, stand clear of all doors.
+3	Platform	4.099	The fare remains one dollar and fifty cents for all living passengers.
+4	Platform	5.719	An express train is bypassing this stop because the driver did not like the look of it.
+5	Platform	5.439	Unauthorized rocket use on the mezzanine will be reported to your supervisor.
+6	Platform	3.449	Please do not touch the third rail, or each other.
+7	Platform	5.319	Thank you for riding Metro Transit. Please exit through the hole in the north wall.
+8	Platform	5.569	Please step back from the yellow strip. Also from the gentleman eating the yellow strip.
+9	Platform	6.339	Service is running with minor delays while we investigate a loud chainsaw near the token booth.
+10	Platform	5.659	This station is closed for routine night cleaning. Loud explosions are part of the polish.
+11	Platform	6.109	Please offer priority seating to seniors, expectant mothers, and anyone missing a jaw.
+12	Platform	6.019	Please hold the handrail on the stairs. Some steps may be slippery due to unscheduled maintenance.
+13	Platform	6.279	Lost and found is closed until eight A M. Please stop throwing detached limbs into the booth slot.
+14	Platform	5.279	For your comfort, the air conditioning is broken and the exits are temporarily locked.
+15	Platform	6.119	A reminder. Solicitation, panhandling, and consuming track workers are prohibited on the system.
+16	Dispatch	5.759	Next train arriving. Get on it for harder work and better pay, or take the stairs and the money.
+17	Dispatch	1.629	Next train arriving.
+18	Dispatch	4.969	Last call. The train will not wait. Whoever is on their way down will not either.
+19	Dispatch	3.199	Chipped wall tile. Historic. I am still counting.
+20	Dispatch	3.339	The city sends its regards, and a man with a clipboard.
+21	Dispatch	3.969	That was load-bearing. You pay a slice of it, I pay an attorney.
+22	Dispatch	5.949	Your train is waiting. Get on it for harder work and better pay, or take the stairs and the money.
+23	Dispatch	1.749	Your train is waiting.
+24	Street	0.639	Hey!
+25	Street	0.629	Yo!
+26	Street	0.719	Whoa!
+27	Street	0.609	Ow!
+28	Street	1.039	Hey, watch it!
+29	Street	1.089	Yo, come on!
+30	Street	0.859	Look out!
+31	Street	1.189	What's wrong with you?
+32	Street	0.859	Move it!
+33	Street	1.189	Oh my gosh!
+34	Street	0.425	Hey!
+35	Street	0.371	Yo!
+36	Street	0.639	Whoa!
+37	Street	0.500	Ah!
+38	Street	1.039	Hey, watch it!
+39	Street	1.089	Yo, come on!
+40	Street	0.769	Look out!
+41	Street	1.189	What's wrong with you?
+42	Street	0.699	Move it!
+43	Street	1.179	Oh my gosh!
+44	Alarm	0.939	Ah!
+45	Alarm	1.189	Whoa!
+46	Alarm	1.049	Ah! Ah!
+47	Alarm	0.999	Help!
+48	Alarm	0.849	Ah!
+49	Alarm	0.949	Whoa!
+50	Alarm	0.859	Ah! Ah!
+51	Alarm	0.939	Help!
+52	Hail	0.999	Taxi!
+53	Hail	1.099	Taxi!
+54	Patrol	1.559	Central Four, ten-four.
+55	Patrol	1.069	Eight Adam, copy.
+56	Patrol	1.629	Nineteen, north at Fifth.
+57	Patrol	1.239	This is car two six.
+58	Patrol	1.229	Roger, en route.
+59	Patrol	1.359	All units, stand by.
+60	Infected	1.721	Not my stop.
+61	Infected	1.964	Hold the door.
+62	Infected	1.687	Take the bus.
+63	Infected	1.768	Excuse me.
+64	Infected	1.294	Next stop.
+65	Crowd	3.560	Cheer
+66	Crowd	4.560	Applause
+67	Crowd	1.370	Audience gasp
+68	Crowd	1.370	Audience gasp
+69	Walla	7.170	City square
+70	Walla	7.320	City square
+71	Walla	10.116	Sidewalk conversation
+72	Walla	10.696	Sidewalk conversation
+73	Host	1.659	Chatter seven seventy.
+74	Host	2.529	You're on the air, A M seven seventy.
+75	Host	2.369	Let me tell you something about pigeons.
+76	Host	2.699	Nobody parks in this town, they just give up.
+77	Host	2.279	I had a bagel today, and I wept.
+78	Host	2.949	The bridge is closed. The tunnel is closed. Stay home.
+79	Host	2.689	What's your point, caller? We have ten seconds.
+80	Host	2.569	The rent is too high, and so is my sister.
+81	Host	2.649	I say, more hydrants, less bureaucracy.
+82	Host	2.599	Calls! I want calls! No one is listening!
+83	Host	1.599	We're back in a moment.
+84	Host	1.639	The weather? Rain, maybe.
+85	Host	1.609	Seven seventy, Chatter.
+86	Caller	2.389	Hi, long time listener, first time caller.
+87	Caller	2.509	They took my car, and then they took my spot!
+88	Caller	2.719	Did you see the guy on the skateboard? Unbelievable!
+89	Caller	2.239	There's steam coming out of my street!
+90	Caller	2.379	I want my money back from the hot dog man.
+91	Caller	2.529	It's the skaters. It's always the skaters.
+92	Caller	2.549	Hey, I drive a cab, don't talk to me about traffic!
+93	Caller	2.259	Hello? Am I on? Hello?
+94	Network	1.969	Yo, this is Crate ninety-three.
+95	Network	2.379	Crate digging, all night long. Oh yeah.
+96	Network	2.159	Ninety-three seven. Keep it spinning.
+97	Network	2.039	Mirrorball. Ninety-nine one.
+98	Network	2.219	The lights are on, and you are dancing.
+99	Network	2.069	Stay on the floor with Mirrorball.
+100	Network	1.639	Gutter Radio. Turn it up!
+101	Network	2.519	Loud, fast, and out of tune. Gutter Radio.
+102	Network	1.709	One oh one. Call your mom.
+103	Network	2.149	La Candela. Ninety-seven three.
+104	Network	1.699	Feel the heat. La Candela.
+105	Network	1.809	For the whole city. La Candela.
+106	Network	2.179	This is the Blue Hour.
+107	Network	2.159	It's late, and you're still awake.
+108	Network	1.969	Eighty-eight five. Blue Hour.
+109	Bark	0.730	Dog
+110	Bark	1.650	Dog
+111	Sole	0.329	Wet boot 1
+112	Sole	0.333	Wet boot 2
+113	Sole	0.333	Wet boot 3
+114	Sole	0.328	Wet boot 4
+115	Sole	0.332	Wet boot 5
+116	Sole	0.331	Wet boot 6
+117	Sole	0.340	Wet boot 7
+118	Sole	0.333	Wet boot 8
+119	Sole	0.329	Wet boot 9
+120	Sole	0.334	Wet boot 10

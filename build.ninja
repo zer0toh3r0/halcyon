@@ -1,0 +1,67 @@
+# Ninja tracks header dependencies using the depfile written by MinGW.
+# The built-in response file keeps long Windows paths off the linker command.
+ninja_required_version = 1.10
+builddir = build
+cxx = g++
+flags = -std=c++17 -Wa,-mbig-obj -O2 --param=ggc-min-expand=32 -ISource -fmax-errors=12
+libs = -static -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm -ld3d11 -ldxgi -lxinput9_1_0
+rule cxx
+  command = $cxx $flags -MMD -MF $out.d -c $in -o $out
+  description = Compile $in
+  depfile = $out.d
+rule link
+  command = $cxx $window @$out.rsp -o $out $libs
+  description = Link $out
+  rspfile = $out.rsp
+  rspfile_content = $in
+rule pack
+  command = python Source/tools/pack.py $in $out
+  description = Embed and verify audio in $out
+
+rule compile_samples
+  command = python Source/tools/weapon_samples.py Source/weapons/samples/manifest.json $out
+  description = Validate and embed weapon samples
+build build/Cores.inc: compile_samples Source/tools/weapon_samples.py Source/weapons/samples/manifest.json Source/weapons/samples/reportA.wav Source/weapons/samples/reportB.wav Source/weapons/samples/reportC.wav Source/weapons/samples/snap.wav Source/weapons/samples/blast.wav Source/weapons/samples/rackA.wav Source/weapons/samples/rackB.wav Source/weapons/samples/weightA.wav Source/weapons/samples/weightB.wav Source/weapons/samples/slideA.wav Source/weapons/samples/slideB.wav
+build build/weapons/Reports.o: cxx Source/weapons/Reports.cpp | build/Cores.inc
+  flags = $flags -Ibuild
+build build/weapons/Response.o: cxx Source/weapons/Response.cpp
+build build/engine/Windows.o: cxx Source/engine/Windows.cpp
+build build/physics/Physics.o: cxx Source/physics/Physics.cpp
+build build/archive/Archive.o: cxx Source/archive/Archive.cpp
+build build/audio/Tape.o: cxx Source/audio/Tape.cpp
+build build/audio/Effects.o: cxx Source/audio/Effects.cpp
+build build/audio/Radio.o: cxx Source/audio/Radio.cpp
+build build/audio/PhoneSynth.o: cxx Source/audio/PhoneSynth.cpp
+build build/audio/Voices.o: cxx Source/audio/Voices.cpp
+build build/audio/Mixer.o: cxx Source/audio/Mixer.cpp
+build build/missions/Race.o: cxx Source/missions/Race.cpp
+build build/vehicles/Panels.o: cxx Source/vehicles/Panels.cpp
+build build/vehicles/Cabin.o: cxx Source/vehicles/Cabin.cpp
+build build/vehicles/Tuners.o: cxx Source/vehicles/Tuners.cpp
+build build/vehicles/Coachwork.o: cxx Source/vehicles/Coachwork.cpp
+build build/vehicles/Taxi.o: cxx Source/vehicles/Taxi.cpp
+build build/vehicles/Sedans.o: cxx Source/vehicles/Sedans.cpp
+build build/vehicles/Sports.o: cxx Source/vehicles/Sports.cpp
+build build/vehicles/Utility.o: cxx Source/vehicles/Utility.cpp
+build build/vehicles/Commercial.o: cxx Source/vehicles/Commercial.cpp
+build build/vehicles/Wheels.o: cxx Source/vehicles/Wheels.cpp
+build build/vehicles/Assembly.o: cxx Source/vehicles/Assembly.cpp
+build build/halcyon/Halcyon.o: cxx Source/halcyon/Halcyon.cpp
+build build/gridlock.o: cxx gridlock.cpp
+
+build build/game.exe: link build/engine/Windows.o build/physics/Physics.o build/archive/Archive.o build/audio/Tape.o build/audio/Effects.o build/audio/Radio.o build/audio/PhoneSynth.o build/audio/Voices.o build/audio/Mixer.o build/weapons/Reports.o build/weapons/Response.o build/missions/Race.o build/vehicles/Panels.o build/vehicles/Cabin.o build/vehicles/Tuners.o build/vehicles/Coachwork.o build/vehicles/Taxi.o build/vehicles/Sedans.o build/vehicles/Sports.o build/vehicles/Utility.o build/vehicles/Commercial.o build/vehicles/Wheels.o build/vehicles/Assembly.o build/halcyon/Halcyon.o build/gridlock.o
+  window = -mwindows
+build gridlock.exe: pack build/game.exe Source/District.bin Source/Dialogue.bin | Source/tools/pack.py
+
+build build/Checks.o: cxx Source/Checks/Checks.cpp
+  flags = $flags -O0
+build build/check-code.exe: link build/Checks.o build/engine/Windows.o build/physics/Physics.o build/audio/Tape.o build/audio/Effects.o build/audio/Radio.o build/audio/PhoneSynth.o build/audio/Voices.o build/audio/Mixer.o build/weapons/Reports.o build/weapons/Response.o build/missions/Race.o build/vehicles/Panels.o build/vehicles/Cabin.o build/vehicles/Tuners.o build/vehicles/Coachwork.o build/vehicles/Taxi.o build/vehicles/Sedans.o build/vehicles/Sports.o build/vehicles/Utility.o build/vehicles/Commercial.o build/vehicles/Wheels.o build/vehicles/Assembly.o
+build build/checks.exe: pack build/check-code.exe Source/District.bin Source/Dialogue.bin | Source/tools/pack.py
+
+rule verify
+  command = python Source/Checks/CheckAudio.py --built
+  description = Test vehicles, audio, metro and race checkpoints
+  pool = console
+build check: verify gridlock.exe build/checks.exe | Source/Checks/CheckAudio.py
+
+default gridlock.exe

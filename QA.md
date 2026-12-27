@@ -1,34 +1,84 @@
-# Last Call · After Hours
+# Last Call · After Hours Audio
 
-## Activities
+These are the listening notes and measurements for the source release. See [the modular build guide](DEVELOPMENT.md) for the repeatable comparison against that build.
 
-The Windows game keeps the controller build’s five save slots. High scores and wins use new Halcyon-specific fields in the existing save file. A missing field starts at zero. Older editions may discard new fields if they save over a slot. Keep a backup when switching editions.
+## What to listen for
 
-The public games work in free roam. A room with an active mission gives its objective priority. Missions 4, 9 and 10 use free versions of the gym, arcade and dance games. They preserve the Vandal keys, Ghost token drawer and VIP case. The Eden harvest still requires its original story progress. The public plant game awards Gel.
+Open [Sound Check](Sound%20Check.html) and select any chapter. The 77-second stereo reel uses the game mixer at 44.1 kHz. Only the edit boundaries have fades. The chase and fight are louder than the train. Start at a comfortable volume.
 
-When the player confirms a ticket, the game charges its entry fee once. Leaving during a round forfeits the fee. A loss returns to the preview before any new charge. Free-roam wins apply cash and inventory immediately, up to the existing game limits. A full health bar or full stamina stays full.
+Open **More listening tests** below the five scenes for the other six captures. They include vehicle radio changes, switching the master volume off and on, skating and the destruction stress test. The additional MP3 has 80 ms fades at the joins.
 
-## Automated checks
+| Time | Scene | Listening check |
+| --- | --- | --- |
+| 0:00 | Rustline | The closing doors and the express notice should stay intelligible over the moving train. |
+| 0:18 | Rain | Wet shoe contact should change with each stride, without the rising whistle. Two pedestrians cross the stereo field. |
+| 0:31 | Taxi stand | Nearby conversations and a hail should separate from passing traffic. |
+| 0:44 | Pursuit | Listen for Dex saying “Traffic” between Aurelia’s two lines. The engine should drop and recover smoothly. |
+| 0:57 | Underground | Listen to the impacts and debris. Marcy’s directions should stay clear through the arriving train. |
 
-- The isolated activity tests used synthetic inputs at 30, 60, 120 and 144 frames per second. They tested successful routes through all twelve games and checked costs and payouts. These runs establish that the generated challenges can be completed. They do not measure difficulty for a human player.
-- The integration build used the same game source with a hidden test entry, an offscreen OpenGL target and disposable campaign directories. The release executable excludes test controls and automation. No player's profile was used.
-- Checked all twelve street door locations and room entrances. Tested navigable paths using the room collision shapes, NPC placement and player radius. Opened each game at its station, completed it with movement and action inputs, and checked cash, components and record updates. Reopened the temporary slot in another process to verify all twelve records and the new inventory.
-- Tested the insufficient-funds guard on all four paid activities, cancellation before payment, an arcade loss, and the retry screen. Confirmed that Space alone no longer runs a venue action.
-- Set up ten story room objectives individually, including Lens targets, the locked club, the vault, and the six-marker finale. Checked the new story games, interruption, replay and the physical rewards after leaving and returning. These were scripted room tests. A full 21-mission human playthrough was outside the test run.
-- Tested simulated Xbox input for entering a round, moving a fader selection, pausing, resuming, leaving a round and leaving a venue. Also exercised the existing controller checks in Halcyon and the Archive. No physical gamepad was used.
-- Replayed the voiced opening through all 15 spoken cues in the offline mixer, then checked the first job, saved checkpoint, reload and SMS behavior. The release passed the 241-record audio bank check, two-city profile check and Halcyon location audit.
+## How the checks ran
 
-## Impact audio
+The test executable used the same Halcyon C++ mixer and embedded audio as the release, with a different entry point and compiler optimization. It rendered scripted game events offline in 10 ms blocks. The tests used isolated profiles. They do not measure performance on a live audio device or cover a full campaign playthrough.
 
-The fragment layer now uses short, individually filtered noise grains with independent envelopes of 1–6 ms. A falling pane can produce many contacts over a longer interval. Low crash weight, muffling after a subway blast and spatial mixing remain separate from that layer. The two high pitched blast tones were removed.
+- The wet pavement pass used the game stride calculation, 39 player steps and 14 nearby steps. The taxi stand mixed six vehicles, a horn, a hail and conversation.
+- The chase used three existing story cues, a sports car, two police cars, sirens, a helicopter, skidding, a crash and glass.
+- The train sequence replayed both notices from the supplied recording. The 70-event combat pass included gunfire, debris, an explosion, dispatch and train brakes.
+- The radio pass covered Chatter, Crate, Mirrorball, Gutter Radio, La Candela and Blue Hour. It tested calls and station breaks, with a 25 ms fade at each recording cut.
+- The crowd test added 130 simultaneous casing and debris requests during speech, with footsteps, collisions, rain and slow motion. Marcy stayed active for 5.75 seconds of a 5.76-second clip, within one mixer block. Effect counts refer to requests. The game has a finite number of playback channels.
+- The scheduler test reserved the closing notice for departure, verified the other 15 notices across two rotations, checked captions and exercised the dispatch queue. All 548 generated effects contained finite samples.
+- The listening pass led to softer train brakes, more room for dialogue over engines and less echo on talk radio. The tests were repeated with the revised mix. Retuning now uses a short burst of filtered radio noise. The final pass switched the live station selection inside the offline mixer, checked that each station produced audio, muted output and brought it back.
 
-The effects test rendered 163 variations from 48 selected sound effects in each city using the game’s synthesis code and seeds. Measurements below compare offline results against the Controller build. The tail measurement uses the 1.5–9 kHz band after the first 100 ms.
+## Build and compatibility
 
-| Sound group | Change |
+The game loads the 121 new clips and the unchanged 241-clip story bank from its executable. Source/District.tsv lists the new material. Both Archive source sections match the prior After Hours edition byte for byte. The original source and executable were checked against their pre-build hashes. The release executable was tested in the background with an isolated profile. See [earlier gameplay tests](After%20Hours%20QA.md) for the previous edition’s tests.
+
+
+## Race checkpoints
+
+The same gate that advances the race now repairs the player's current vehicle in place. The normal checkpoint sound still plays once. The wrench and 100% badge beside the speedometer appear briefly after damage is repaired. The car keeps its speed, steering input, fuel, paint, identity and wanted level. Damage still applies immediately after a crossing. Exploded vehicles stay wrecked.
+
+| Scripted route | Repairs |
 | --- | ---: |
-| Glass and window panes, tail | −9.8 dB |
-| Loose debris, tail | −9.3 dB |
-| Casings, tail | −12.1 dB |
-| Full crash, broadband RMS | −0.4 dB |
+| Grudge on the Span, two laps | 18 |
+| Crosstown | 13 |
+| Motorcycle run | 14 |
+| Timed pit lap | 18 |
+| Highway Robbery | 4 |
+| The Marquee Loop | 7 |
+| Cinder Run | 6 |
+| Messengers’ Ball | 8 |
+| **Total** | **88** |
 
-Preview/Impacts.wav contains only the revised effects. See Preview/Impacts.txt for the cue times. The mono reel isolates those sounds from the city, music, dialogue and spatial playback.
+The test placed a damaged vehicle at each next gate using the game’s route coordinates. It checked the body panels, glass, wheel flags, axle alignment, engine health, smoke and fire state, and the repair indicator. It checked that the car retained speed, and that heat, cash and player health were unchanged. The two-lap test entered mission two with its Vandal, ran the countdown and triggered the winning outro. Rival damage stayed in place. The test did not simulate a human driving the corners.
+
+Separate checks covered the countdown, missing a gate, taking gates out of order, remaining inside a cleared gate, leaving the vehicle, a wreck, a glass-only repair and a manually held horn. The phone minigame and both Archive sections are unchanged. Timed deliveries keep their original cargo and damage rules.
+
+## Mixer measurements
+
+These readings are from the uncompressed stereo test passes. True peak includes estimated peaks between digital samples. A value closer to 0 dBTP leaves less room. Integrated loudness in LUFS describes average programme level over each pass. The effects stress tests use higher event rates than normal play.
+
+| Pass | Seconds | True peak (dBTP) | Loudness (LUFS) | Clipped samples |
+| --- | ---: | ---: | ---: | ---: |
+| Wet walk and sprint | 15.00 | -10.1 | -26.6 | 0 |
+| Taxi stand | 15.00 | -9.3 | -22.5 | 0 |
+| Pursuit with story dialogue | 15.00 | -1.7 | -17.6 | 0 |
+| Metro notices | 20.00 | -12.4 | -25.0 | 0 |
+| Subway combat and dispatch | 20.00 | -1.3 | -18.5 | 0 |
+| Six radio stations | 68.62 | -1.1 | -16.3 | 0 |
+| Crowded slow motion | 12.00 | -7.1 | -19.2 | 0 |
+| Footsteps on six surfaces | 18.00 | -11.8 | -30.2 | 0 |
+| Layered destruction and automatic fire | 18.00 | -1.1 | -14.5 | 0 |
+| Radio changes, engine, story and mute | 18.00 | -1.4 | -15.6 | 0 |
+| Skateboard, rails, water and tape | 18.00 | -4.1 | -16.0 | 0 |
+
+The 11 passes totalled 237.62 seconds. The highest true peak was -1.1 dBTP. FFmpeg measured the 44.1 kHz floating-point output with its EBU R128 filter.
+
+The surface pass played ten steps each on paving, soft ground, wood, metal, tile and wet pavement. The destruction pass played 12 effects in isolation over street ambience, then stacked them twice with automatic fire. The tuning pass switched stations every two seconds, checked that the in-game master volume reached silence, then verified signal recovery. The final pass mixed skateboard wheels and rail contact with the tape and waterfront ambience.
+
+### Changes after the first listening pass
+
+With identical scripted events, the overall level during Dex’s reply dropped 2.2 dB and the train arrival under Marcy dropped 3.3 dB. The opening eight seconds of the fight held steady within 0.1 dB. These are short-window RMS differences between two mixes of this edition. The story recordings themselves were unchanged.
+
+## Repeating the checks
+
+Run `BUILD.cmd check` from a developer prompt with Ninja, MinGW-w64 and Python 3. Each run writes all 11 stereo captures in a new folder under build. It checks vehicle meshes, checkpoint repairs, finite samples, clipping and playback. The reported sample peaks differ from the oversampled true peaks in the table. These developer files are optional for play.

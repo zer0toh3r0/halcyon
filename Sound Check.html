@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound check • Halcyon</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#e6f4fb;background:#080b13;font:16px/1.45 "Segoe UI",sans-serif}
+main{width:min(980px,94%);margin:0 auto 50px}
+nav,footer,.meta{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+nav,footer{padding:21px 0}
+a{color:#8bf9ec;text-underline-offset:4px}
+nav a{text-decoration:none}
+small,nav b,.meta,span{font:700 13px Consolas,monospace;text-transform:uppercase;letter-spacing:1.6px}
+nav b,small{color:#89fff5}
+header{background:linear-gradient(90deg,rgba(8,12,25,.96),rgba(8,12,25,.18)),linear-gradient(0deg,#0b0e1c,transparent),url("Preview/street.jpg") center 48% / cover;border-top:3px solid #65efde;padding:clamp(22px,5vw,54px) 5% 27px}
+h1{font:normal clamp(48px,8.7vw,107px)/1 Impact,"Arial Narrow",sans-serif;margin:12px 0 0;text-transform:uppercase;letter-spacing:.012em;transform:skew(-5deg);text-shadow:3px 4px #b51a58}
+header p{max-width:48ch;color:#f1f8fb;margin:16px 0 32px}
+.meta{color:#ff658d;margin-bottom:10px}
+audio{display:block;width:100%;height:44px}
+button{color:inherit;background:#101827;font:inherit;width:100%;display:grid;grid-template-columns:66px 210px 1fr;gap:18px;align-items:center;text-align:left;padding:21px 5%;border:none;border-left:4px solid transparent;margin:3px 0;cursor:pointer}
+span{color:#a7c3d6}em,footer{font-style:normal;color:#a8bed2;font-size:15px}
+button:hover,button:focus-visible{background:#1a293d;outline:1px solid #6facc1}
+button[aria-pressed=true]{border-color:#6bfbe7;background:#102732}
+button[aria-pressed=true] strong,button[aria-pressed=true] span{color:#6bfbe7}
+@media(max-width:720px){button{grid-template-columns:52px 1fr;gap:7px}em{grid-column:2}nav,footer{gap:10px}}
+details{margin-top:22px;border-top:1px solid #2e4356}
+summary{cursor:pointer;list-style-position:inside;color:#8bf9ec;font-weight:600;padding:20px 0}
+summary:hover{text-decoration:underline}
+details>p{color:#c7dce5;max-width:70ch;margin:0 0 20px}
+details button{grid-template-columns:66px 203px 1fr 56px}
+details button small{text-align:right;font-size:13px;color:#8bf9ec}
+.meta{color:#ff81a2}
+details audio{margin-bottom:14px}
+@media(max-width:720px){details button{grid-template-columns:52px 1fr 46px;gap:8px}details button em{grid-row:2;grid-column:2/4}details button small{grid-column:3;grid-row:1}.meta{gap:7px}}
+</style></head>
+<body><main>
+<nav><b>Gridlock ’02 &nbsp; / &nbsp; Last Call</b><a href="Night Guide.html">Night guide ↗</a></nav>
+<header><small>Halcyon 2087 &nbsp; / &nbsp; After Hours</small>
+<h1>Sound check</h1>
+<p>Ride the night train, run through the rain and listen in on a chase. Pick a scene or play the full sequence.</p>
+<div class="meta"><div id="position">00 &nbsp; / &nbsp; Standby</div><div>STEREO &nbsp; • &nbsp; 1:17</div></div>
+<audio controls preload="metadata" id="reel" src="Preview/Halcyon.wav"></audio></header>
+<section aria-label="Scenes"><button data-at="0" aria-pressed="false"><span>0:00</span><strong>Boarding at Rustline</strong><em>The platform chime, closing doors and express service notice.</em></button><button data-at="18" aria-pressed="false"><span>0:18</span><strong>Pavement in the rain</strong><em>Walk into a sprint as two people pass.</em></button><button data-at="31" aria-pressed="false"><span>0:31</span><strong>The taxi stand</strong><em>Foot traffic and conversation build as the street fills.</em></button><button data-at="44" aria-pressed="false"><span>0:44</span><strong>The pursuit</strong><em>Aurelia and Dex talk over engines, sirens and a collision.</em></button><button data-at="57" aria-pressed="false"><span>0:57</span><strong>Last train out</strong><em>Rapid fire, a shattering window, an explosion, then dispatch and the brakes.</em></button></section>
+<details><summary>More listening tests &nbsp; / &nbsp; 2:33</summary>
+<p>Start at low volume. The destruction test gets loud. Numbers on the right show the original mix’s true peak in dBTP.</p>
+<div class="meta"><div id="testLabel">00 &nbsp; / &nbsp; Standby</div><div>PEAK &nbsp; • &nbsp; dBTP</div></div>
+<audio controls preload="none" id="pressure" src="Preview/Pressure.mp3"></audio>
+<section aria-label="Stress tests"><button data-at="0" aria-pressed="false"><span>0:00</span><strong>Six surfaces</strong><em>Ten steps each on paving, soil, wood, metal, tile and wet pavement.</em><small>−11.8</small></button><button data-at="18" aria-pressed="false"><span>0:18</span><strong>Dispatch under load</strong><em>Footsteps and a crash in slow motion. Listen for Marcy as 130 effects arrive together.</em><small>−7.1</small></button><button data-at="30" aria-pressed="false"><span>0:30</span><strong>At the waterfront</strong><em>Skateboard wheels, a rail grind, tape playback and passing voices.</em><small>−4.1</small></button><button data-at="48" aria-pressed="false"><span>0:48</span><strong>Structural damage</strong><em>Glass, rubble and casings, followed by two heavy impacts and automatic fire.</em><small>−1.1</small></button><button data-at="66" aria-pressed="false"><span>1:06</span><strong>Switching stations</strong><em>An engine and story dialogue under rapid station changes. The brief silence tests mute.</em><small>−1.4</small></button><button data-at="84" aria-pressed="false"><span>1:24</span><strong>On the dial</strong><em>Chatter, Crate, Mirrorball, Gutter Radio, La Candela and Blue Hour.</em><small>−1.1</small></button></section></details>
+<footer><div>Captured from the game mixer with scripted events.</div><div><a href="Preview/Halcyon.wav" download>WAV</a> &nbsp; / &nbsp; <a href="Preview/Halcyon.mp3" download>MP3</a> &nbsp; / &nbsp; <a href="Preview/Pressure.mp3" download>Test reel</a></div></footer>
+</main><script>
+const a=document.querySelector('#reel'), b=document.querySelector('#pressure');
+function chapters(reel,other,selector,label){
+ const items=[...document.querySelectorAll(selector)], tag=document.querySelector(label);
+ function refresh(){
+  let current=0;
+  items.forEach((v,i)=>{if(reel.currentTime>=Number(v.dataset.at))current=i});
+  items.forEach((v,i)=>v.setAttribute('aria-pressed',String(i===current&&!reel.ended)));
+  tag.textContent=reel.ended?'End of line':String(current+1).padStart(2,'0')+' / '+items[current].querySelector('strong').textContent;
+ }
+ items.forEach(v=>v.onclick=()=>{other.pause();reel.currentTime=Number(v.dataset.at);reel.play().catch(()=>{tag.textContent='Press play to listen'})});
+ reel.addEventListener('play',()=>{other.pause();refresh()});
+ ['timeupdate','seeked','ended'].forEach(e=>reel.addEventListener(e,refresh));
+}
+chapters(a,b,'main > section button','#position');
+chapters(b,a,'details button','#testLabel');
+document.querySelector('details').addEventListener('toggle',e=>{if(!e.target.open)b.pause()});
+</script></body></html>
