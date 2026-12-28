@@ -15,7 +15,9 @@
     "12     156867 vertices     588402 indices  c0e7ab79ad6868cb",
     "13     171229 vertices     642066 indices  6749784172ae6fc2",
     "14     165411 vertices     629064 indices  7312984a9ecc2c4b",
-    "15     200981 vertices     697392 indices  d96ad6151ced6a87"
+    "15     200981 vertices     697392 indices  d96ad6151ced6a87",
+    "16      64015 vertices     260436 indices  32d327e7a71cf64c",
+    "17      55999 vertices     199416 indices  77de2d04aeb45244"
   ],
   "audio": {
     "board.raw": "6b6f241b698b18e683d11d6ca263706646593effebb6619569d0bcb3ce127525",

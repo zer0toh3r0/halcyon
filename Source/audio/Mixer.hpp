@@ -3,10 +3,15 @@
 #include "audio/Acoustics.hpp"
 #include "audio/PhoneSynth.hpp"
 #include "audio/Dialogue.hpp"
+#include "audio/PatrolRadio.hpp"
 namespace HAL {
 struct Mixer {
   LCVoice::Channel dialogue;
   LCVoice::Overture openingTrack;
+  NightBand::Receiver patrol;
+  int fittingId=0, fittingPos=0;
+  float fittingGain=0;
+  void clinicRoom(int n);
   float handsetDuck = 0, priorityGain = 0, priorityStart = 0;
   // Priority follows the actual queue, including the first 28 ms before a
   // broadcast. A soft return keeps the background continuous between words.

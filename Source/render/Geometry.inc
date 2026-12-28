@@ -210,9 +210,13 @@ static const char *VS_SCENE = R"GLSL(
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUV; layout(location=3) in vec4 aC; layout(location=4) in vec4 aM;
 layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; layout(location=7) in vec4 aI2; layout(location=8) in vec4 aTint; layout(location=9) in float aDef;
 #ifdef COLOUR
+layout(location=15) in vec4 aCoat;
+#ifdef P_BASE
+flat out vec4 vCoat;
+#endif
 layout(location=14) in vec4 aBlood;  // car blood: x amount, yzw last splash in the body frame
 #endif
-uniform mat4 uVP; uniform sampler2D uDef; uniform float uGust;
+uniform mat4 uVP; uniform vec2 uClipDepth; uniform sampler2D uDef; uniform float uGust;
 invariant gl_Position;      // the main view lays down the depth first: both programs have to agree to the last bit
 #if defined(COLOUR)&&!defined(LOW)
 // The same place a picture ago: the instance's rows then, and for the mesh that is built anew each time how far each vertex has come, in units of 4 m.
@@ -263,6 +267,10 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
   }
   vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12) w.xyz=sway(w.xyz,uGust);
   gl_Position=uVP*w;
+  // Far from the world origin the two translated rows of VP round differently.
+  // For a perspective view w is already -eye.z. Project z from that same value
+  // so nearby layers keep their ordering while the camera turns.
+  if(uClipDepth.x!=0.) gl_Position.z=fma(uClipDepth.x,gl_Position.w,uClipDepth.y);
 #if defined(COLOUR)&&!defined(LOW)
   vec4 q0=vec4(p-aWas.xyz*4.,1.); vec3 w0=vec3(dot(aJ0,q0),dot(aJ1,q0),dot(aJ2,q0)); if(m==12) w0=sway(w0,uGustW); vWas=(uVPw*vec4(w0,1.)).xyw;
 #endif
@@ -272,6 +280,7 @@ void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.
   if(m==19||m==6) gl_Position.z-=gl_Position.w*5e-7;                 // paint and posters win over the surface they lie on, however far away
 #endif
 #if defined(P_BASE)&&defined(COLOUR)
+  vCoat=aCoat;
   vB=aP; vK=sq; vRecess=(aC.a>.49 && aC.a<.998)?1.-aC.a:0.;
 #endif
 #if defined(COLOUR)||defined(CUTDEPTH)
@@ -301,6 +310,7 @@ vec2 leafUV(vec2 uv,float par){ if(par>.75) return uv; vec2 k=floor(uv),f=uv-k; 
 static const char *FS_SCENE = R"GLSL(
 in vec3 vP; in vec4 vN; in vec2 vUV; in vec4 vC; flat in int vId; in vec4 vBlood;
 #ifdef P_BASE
+flat in vec4 vCoat;
 in vec3 vB; in vec3 vK; in float vRecess; uniform sampler2D uEnamel;                           // cars: the point on the undamaged body, and how much the skin there is squeezed
 float fold(float x){ x=abs(fract(x)-.5)*2.; return x*x*1.7+x*.3-1.; }
 vec4 folds(vec3 p){ float s=p.z*.9+p.y*1.15,w=sin(s*1.7+p.x*2.9)*.30+sin(p.x*4.7-s*3.1+1.)*.17,u=.5+.5*sin(p.x*2.3-s*3.7+w*3.),v=1.-.75*u; return vec4(fold(p.x*1.7+s*.95+w)*(.35+.65*u),fold(p.x*2.1-s*1.4-w*.8+.3)*v,fold(p.x*4.3+s*2.7+w*2.+.1)*(1.-abs(u*2.-1.)*.6),fold(s*2.3+p.x*.5+w)*(.4+.6*v)); }      // the same as in the vertex shader
@@ -756,7 +766,10 @@ void shade(){
     vec3 deep=bed*(vec3(.16,.21,.27)*uPal[16].w+uSunCol*sh*.52*(.62+cau))*mix(vec3(1.),vec3(.66,.90,.92),clamp(dep*2.4/max(nv,.3),0.,1.)); vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,.12,0.,dl,sl); deep+=bed*dl; vec3 H=normalize(V+uSun); float s=pow(max(dot(N,H),0.),700.)*sh;
     float foam=turb*smoothstep(.42,.70,nsl(p*1.1+vec2(uTime*.23,-uTime*.19),.5)); vec3 c=deep*(1.-F)+rf*F+uSunCol*s*8.+sl; c=mix(c,vec3(.80,.84,.86)*(uPal[8].rgb*.52+uSunCol*sh*.42),foam*.72); oC=out_(c,0.); return;
   } else if(id==27){                               // big water: wind waves, a sun path, foam along the shore; colour = its body, param = how rough
-    vec2 p=vP.xz; float amp=.35+1.1*par+.25*uRain,sh=shadowAt(vP,vec3(0,1,0)); vec4 wv=river(p,amp); float shore=min(min(min(min(min(min(length(p-clamp(p,vec2(-850.,486.),vec2(1670.,920.))),length(p-clamp(p,vec2(-850.,432.),vec2(790.,486.)))),length(p-clamp(p,vec2(-850.,-254.),vec2(1670.,432.)))),length(p-clamp(p,vec2(170.,-298.),vec2(1670.,-254.)))),length(p-clamp(p,vec2(-850.,-1180.),vec2(1670.,-298.)))),length(p-clamp(p,vec2(-1158.,-154.),vec2(-976.,162.)))),length(p-clamp(p,vec2(-1770.,-470.),vec2(-1290.,450.)))); if(min(shore,0.)<0.) shore=0.; vec2 g=wv.xy; if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;
+    vec2 p=vP.xz; float amp=.35+1.1*par+.25*uRain,sh=shadowAt(vP,vec3(0,1,0)); vec4 wv=river(p,amp); float shore=min(min(min(min(min(min(length(p-clamp(p,vec2(-850.,486.),vec2(1670.,920.))),length(p-clamp(p,vec2(-850.,432.),vec2(790.,486.)))),length(p-clamp(p,vec2(-850.,-254.),vec2(1670.,432.)))),length(p-clamp(p,vec2(170.,-298.),vec2(1670.,-254.)))),length(p-clamp(p,vec2(-850.,-1180.),vec2(1670.,-298.)))),length(p-clamp(p,vec2(-1158.,-154.),vec2(-976.,162.)))),length(p-clamp(p,vec2(-1770.,-470.),vec2(-1290.,450.)))); 
+    shore=min(shore,length(p-clamp(p,vec2(-1040.,162.),vec2(-976.,414.))));
+    shore=min(shore,length(p-clamp(p,vec2(-976.,100.),vec2(-850.,414.))));
+    shore=min(shore,length(p-clamp(p,vec2(300.,920.),vec2(710.,1096.)))); vec2 g=wv.xy; if(uRain>.05&&fg<.12) g+=dropRings(p,.9,1.1)*.10*uRain;
     N=normalize(vec3(-g.x,1.,-g.y)); float nv=max(dot(N,V),.001),flat_=max(V.y,.001),F=.02+.98*pow(1.-max(nv,.06),5.); F*=1./(1.+wv.z*9.); vec3 R=reflect(-V,N); R.y=abs(R.y)+.02+wv.z*.6; R=normalize(R);
     vec3 body=alb*(uPal[8].rgb*.42+uSunCol*sh*.16*max(uSun.y,0.))*mix(.75,1.35,wv.w); vec3 c=body*(1.-F)+ENV(R,clamp(.12+wv.z*2.,0.,.6))*F;
     vec3 H=normalize(V+uSun); float a2=clamp(.0009+wv.z*1.1,.0009,.25); float ch=max(dot(N,H),1e-3),tn=(1.-ch*ch)/(ch*ch),D=exp(-tn/a2)/(PI*a2*ch*ch*ch*ch); c+=uSunCol*sh*min(D*.06,14.)*(.02+.98*pow(1.-max(dot(V,H),0.),5.))*max(uSun.y*2.,.12)/max(nv,.08);      // slopes inside the pixel widen the highlight, so the glitter path never sparkles
@@ -850,9 +863,15 @@ void shade(){
     if(uIndoor>.5) alb/=1.+2.2*max(max(alb.r,max(alb.g,alb.b))-.22,0.);      // under old tubes no dye glows
     if(k>0.){ vec4 gt=gr(uv/.05,G_CLOTH); alb*=mix(1.,gt.a+.02,.75*k); if(hi){ float f=textureLod(uNoise,uv*vec2(3.1,1.7),2.).r; N=bump(onto(N,gt.rg*(.45*k)),(1.-abs(f*2.-1.))*k,mix(.0035,.0006,par)); } }           // cloth
   } else if(id==16){ emi=alb*(em+1.5*uGain);             // neon, lamps
+    // Dedicated instance flags keep the street lamps and factory lights unchanged.
+    int lampMode=int(vCoat.w*255.+.5);
+    if(lampMode==224)emi*=.57+1.12*pow(max(0.,cos(4.4*vB.x-uTime*4.7)),3.);
+    if(lampMode==225)emi*=.73+.61*smoothstep(.35,1.,cos(15.*abs(vB.z)-uTime*2.7));
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     // The paint stays on the panel as it moves and crumples. Only the light should travel across it.
-    vec3 b=vB; bool flakes=(vId>>24&1)!=0; clear=1.; rough=max(rough,.305);
+    int garage=int(vCoat.w*255.+.5), finish=garage&7, decal=(garage>>3)&7;
+    bool cycle=(garage&192)==64;
+    vec3 b=vB; bool flakes=finish==0?(vId>>24&1)!=0:finish<=2; clear=1.; rough=max(rough,.305);
     alb=desat(alb,.965)*(.79+.013*ns(b.xz*.5+b.y*vec2(.13,.21)));
     float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.19); clear=1.-dust*.32;
     if(flakes){ alb*=mix(.82,1.19,pow(clamp(dot(N,V),0.,1.),1.4)); metal=.37; rough=max(.3,rough);
@@ -877,6 +896,173 @@ void shade(){
       float pearl=flakes?.11:.024;
       alb*=1.+(pearl*coat.b+.049*coat.a)*cover;
       rough=clamp(rough+cover*(coat.b*.048+coat.a*.063),.24,.94);
+    }
+    // Die-cut masks in undeformed panel space. The same outlines continue
+    // around the hood, over the doors and across the rear quarter. Smooth
+    // their edges over one pixel to keep the fine rules stable at speed.
+    if(garage!=0&&garage<255){
+      bool coach=(garage&192)==128, armoured=(garage&192)==192;
+      vec3 ink=pow(vCoat.rgb,vec3(2.2));
+      float a=clamp(dot(N,V),0.,1.), side=abs(b.z);
+      float width=clamp(.65*length(fwidth(b)),.001,.05);
+      float close=1.-smoothstep(.006,.036,width);
+      if(finish==1){metal=.56;rough*=.95;}
+      if(finish==2){
+        float edge=pow(1.-a,1.3);
+        alb=mix(alb,mix(ink,ink.gbr,.31*edge),.42*edge);
+        metal=.28;rough*=.84;
+      }
+      if(finish==3){rough=max(.54,rough);clear=.16;metal=.12;}
+      if(finish==4){rough*=.73;clear=1.;}
+      if(finish==5){
+        float cut=b.y-(cycle?.49:.735)+.053*b.x;
+        alb=mix(alb,ink*.86,smoothstep(-width,width,cut));
+        alb=mix(alb,vec3(.39,.38,.35),close*(1.-smoothstep(.003,.003+width,abs(cut+.014))));
+      }
+      if(finish==6){
+        // Milky oxide base with a cool, hard glaze and a warm grazing edge.
+        float glaze=pow(1.-a,2.);
+        alb=mix(alb*1.12,vec3(.60,.66,.72),.063+.20*glaze);
+        alb+=ink*(.16*glaze);
+        metal=.09;rough=max(.18,.67*rough);clear=1.;
+      }
+      if(decal>0){
+        // The tall doors on the Kestrel and Bastion have a separate
+        // lower ballistic plate. Run the strip above it across both doors.
+        float beltY=armoured?b.y-.48-.05*b.x:b.y;
+        float lane=beltY-.496+.074*b.x-.103*smoothstep(-.45,1.35,-b.x);
+        float axis=side-.182;
+        float belt=abs(lane), slash=b.x+.94*b.y, flash=0.;
+        float sd=min(belt-.048,abs(axis)-.024);
+        float fine=1.,stripe=0.;
+        if(decal==1&&coach){
+          // Idle's black lacquer and a tapered champagne needle. A long
+          // etched arc follows the outboard intake on the Vanta.
+          float q=b.y-.562+.085*b.x;
+          float span=.036+.034*smoothstep(-1.5,.1,b.x);
+          sd=max(abs(q)-span,abs(b.x+.25)-1.77);
+          sd=min(sd,abs(axis-.085)-.007);
+          float oval=length(vec2((b.x+.68)*.59,b.y-.617));
+          fine=max(abs(oval-.197)-.004,.745-side);
+          fine=min(fine,max(abs(q+.101)-.005,abs(b.x-.12)-1.16));
+          ink*=vec3(1.,.85,.78);metal=.68;rough*=.92;
+        }
+        if(decal==2){
+          float slope=beltY-.51+(armoured?.108:.218)*b.x;
+          sd=min(abs(slope)-.064,abs(slope-.112)-.009);
+          sd=max(sd,max(slash-1.42,-2.16-slash));
+          sd=min(sd,abs(axis-.135)-.054);
+          if(coach){
+            // Salvaged enamel: a cropped stencil, oxide and worn edges.
+            float q=b.y-.733+.13*b.x, slant=b.x-.82*q;
+            float ribs=abs(fract(slant*5.4)-.5);
+            float bars=max(abs(q)-.092,(ribs-.276)*.18);
+            sd=min(sd,max(max(bars,.8-side),abs(b.x+.18)-.72));
+            float rust=ns(b.xy*vec2(4.,2.)+b.z*.8);
+            float bite=smoothstep(.57,.84,rust)*smoothstep(.98,.36,b.y);
+            alb=mix(alb,vec3(.21,.067,.028),.53*bite);
+            sd+=.037*close*smoothstep(.65,.93,ns(b.xy*47.));
+            ink*=mix(.9,1.14,rust);
+          }
+        }
+        if(decal==3){
+          float bend=lane+.054*sin(b.x*2.15);
+          sd=min(min(abs(bend)-.034,abs(bend-.105)-.008),abs(side-.37)-.018);
+          if(coach){
+            // Halo's open eclipse and three parallel coach lines in gold.
+            vec2 crest=vec2(b.x-.17,b.y-.711);
+            float rad=length(crest);
+            float ring=min(abs(rad-.201)-.011,abs(rad-.173)-.004);
+            float blade=abs(crest.y+.027*crest.x)-.011;
+            ring=max(ring,.020-abs(crest.y));
+            sd=min(max(sd,.225-rad),max(.77-side,min(ring,max(blade,abs(crest.x)-.58))));
+            fine=max(.82-side,abs(bend+.064)-.004);
+            ink=mix(ink,vec3(1.,.72,.29),.39);
+            stripe=.72;
+          }
+        }
+        if(decal==4){
+          sd=min(min(belt-.034,abs(lane+.083)-.011),abs(axis)-.036);
+          flash=.07+.85*pow(max(0.,cos(b.x*3.55+uTime*4.4)),3.);
+          if(coach){
+            // Wick's swept tail vanes. Their negative space is punched
+            // out of the side ribbon rather than laid over the windows.
+            float spear=lane-.065;
+            float gate=abs(b.x+.24)-1.43;
+            float blade=max(abs(spear)-(.055-.022*b.x),gate);
+            float cut=fract((b.x-1.27*spear)*4.3);
+            float fins=max(.14-cut,cut-.77)*.233;
+            blade=max(blade,min(fins,-b.x-.24));
+            sd=min(sd,max(blade,.66-side));
+            fine=max(abs(lane-.166)-.006,abs(b.x+.41)-1.15);
+            flash*=.71+.28*smoothstep(-.03,.06,lane);
+          }
+        }
+        if(decal==5){
+          // Continuous per-trace motion instead of flashing random cells.
+          float q=(lane+.101)*27.,row=floor(q);
+          float seed=h21(vec2(row,21.));
+          float pos=fract(b.x*.78+seed+uTime*(.32+.17*seed));
+          float gap=min(pos,1.-pos);
+          float trace=max((.136-gap)*.64,(abs(fract(q)-.5)-.32)/27.);
+          sd=max(trace,belt-.101);
+          sd=min(sd,min(abs(lane-.133)-.008,abs(axis-.075)-.025));
+          float scan=pow(max(0.,cos((pos-.28)*6.28318)),6.);
+          flash=.12+.83*scan*close;
+          if(coach){
+            // Two traces meet in a pulsing optical bus on the door.
+            float arch=abs(b.x+.12);
+            float path=lane+.116+.088*smoothstep(.14,.37,arch);
+            fine=min(abs(path)-.007,abs(path+.033)-.004);
+            fine=max(fine,max(arch-1.,.714-side));
+            float node=length(vec2(arch-.111,lane+.116));
+            sd=min(sd,max(abs(node-.033)-.011,.715-side));
+            ink=mix(ink,vec3(.81,1.,1.),.43*scan);
+          }
+        }
+        if(decal==6){
+          float wave=sin(b.x*3.+side*5.-uTime*2.1)*.5+.5;
+          sd=min(min(abs(lane)-.082,abs(lane-.13)-.009),abs(axis-.091)-.074);
+          ink=mix(ink,vec3(1.,.32,.035),wave*.71);flash=.15+.58*wave;
+        }
+        if(decal==7){
+          float flow=b.x*.105+side*.24+.062*uTime+.30*(1.-a);
+          vec3 film=.54+.46*cos(6.28318*(flow+vec3(0.,.666,.333)));
+          ink=mix(ink,film,.76);
+          float sweep=lane-.021*sin(4.7*b.x);
+          sd=min(min(abs(sweep)-.062,abs(sweep+.101)-.009),abs(axis-.108)-.048);
+          fine=min(abs(sweep-.115)-.007,abs(side-.38)-.005);
+          stripe=.57;flash=.25;
+        }
+        if(cycle){
+          float ribbon=b.y-.528+.215*b.x+.036*sin(5.*b.x);
+          float wid=.012+.005*float(decal%3);
+          sd=max(min(abs(ribbon)-wid,abs(ribbon-.057)-.006),
+                 max(-b.x-.84,max(b.x-.48,.02-side)));
+          if(decal==2||decal==5)sd=max(sd,.22-abs(fract(b.x*9.+b.y*1.6)-.5));
+          sd=min(sd,abs(side-.036)-.007+.20*(1.-smoothstep(.54,.75,b.y)));
+          fine=max(abs(ribbon+.054)-.004,abs(b.x+.06)-.405);
+        }else{
+          // Cut the side vinyl into the wheel opening, where it belongs.
+          // Otherwise it reappears as stray strips on the nose and inside
+          // radiator vents. The bonnet lanes are a separate print area.
+          float endX=armoured?1.39:1.248;
+          float shoulder=b.y-(armoured?1.079:.655);
+          float flank=min(max(side-.63,shoulder),endX-b.x-.32*(beltY-.54));
+          float bonnet=min(.533-side,shoulder);
+          float margins=min(b.y-.273,max(flank,bonnet));
+          sd=max(sd,-margins);
+          fine=max(fine,-margins);
+        }
+        float detail=close*(1.-smoothstep(-width,width,fine));
+        float mask=max(1.-smoothstep(-width,width,sd),detail);
+        float key=1.-smoothstep(-width,width,sd-.008);
+        vec3 foil=mix(ink,vec3(.92,.94,.98),.22*detail);
+        alb=mix(mix(alb,vec3(.014,.019,.027),key),foil*.77,mask);
+        metal=mix(metal,.82,stripe*mask);
+        rough=mix(rough,.235,(.40+.60*stripe)*mask);
+        emi+=ink*(flash*mask*.43);
+      }
     }
     alb*=1.-vRecess*.77;
     clear*=1.-vRecess;
@@ -1551,7 +1737,7 @@ float smeared(sampler2D t,vec2 q,float z0,float j,inout vec3 c){ vec2 S=vec2(tex
 // Smoothing over time, at the size of the window whatever the size of the scene. Every picture is shifted by a part of a pixel; this gathers them, follows what
 // moves, and drops from the past whatever the neighbourhood of a pixel cannot explain. uTex comes squeezed (FS_COMP), so that one glint does not outweigh its neighbours.
 static const char *FS_TAA = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uHist,uNrm; uniform float uFresh;
+in vec2 q; out vec4 o; uniform sampler2D uTex,uHist,uNrm; uniform float uFresh,uClearLens;
 vec3 yc(vec3 c){ float t=(c.r+c.b)*.25,g=c.g*.5; return vec3(t+g,(c.r-c.b)*.5,g-t); }
 vec3 cy(vec3 y){ float t=y.x-y.z; vec3 c=max(vec3(t+y.y,y.x+y.z,t-y.y),0.); return c/max(1.-lum(c)*uExp,.015); }
 vec4 past(vec2 u){ vec2 p=u*uOut,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w12=w1+w2; vec2 a=(c-1.)/uOut,b=(c+w2/w12)/uOut,d=(c+2.)/uOut;
@@ -1570,6 +1756,9 @@ void main(){ ivec2 sz=textureSize(uTex,0),top=sz-1; vec2 s=(q+uJit.xy)*vec2(sz),
   float gm=mix(mix(mix(1.5,1.,smoothstep(1.,16.,mv)),.75,ob),.6,lost); vec3 bl=max(m1-sg*gm,lo),bh=min(m1+sg*gm,hi),mid=(bl+bh)*.5,ex=(bh-bl)*.5+1e-4,of=old-mid,un=abs(of/ex); float far_=max(un.x,max(un.y,un.z)); vec3 cl=far_>1.?mid+of/far_:old; old=mix(cl,old,still*(1.-lost)*.55*(1.-re));      // a wire that this picture missed is still there in the last one
   float df=abs(cur.x-old.x)/max(max(cur.x,old.x),.12),k=1.-df; a=mix(.13,.045,k*k); a=mix(a,max(a,.10),smoothstep(2.,24.,mv)); a*=mix(1.,wm,min((up-1.)*4.,1.)); a=max(a,max(ob*.27,max(lost*.62,max(re*.76,left*.9)))); // Tighter history for translucent edges in motion, no additional reads.
   a=max(a,smoothstep(.20,.68,df)*max(re,ob)*.46);
+  // Prefer fresh samples on the tool and moving faces. Static details
+  // still accumulate subpixel coverage normally.
+  a=max(a,uClearLens*.30*smoothstep(.35,2.4,mv));
   cur=mix(cur,m1,left*.32);
   o=vec4(cy(mix(old,cur,a)),zs); if(any(isnan(o))) o=vec4(cy(cur),z); }
 )GLSL";

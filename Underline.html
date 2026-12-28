@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Underline · Halcyon driver’s guide</title>
+<meta name="color-scheme" content="dark">
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:75px}html:focus-within{scroll-behavior:smooth}
+:root{--ink:#090d12;--paper:#eef3ed;--mint:#6ff4de;--hot:#ff6043;--dim:#a4b2bd;--line:#2c363d;--tone:#121a20;--type:Impact,"Arial Narrow","Arial Black",sans-serif;--mono:"Cascadia Mono",Consolas,monospace;--max:1340px}
+body{margin:0;background:var(--ink);color:var(--paper);font:16px/1.53 "Segoe UI",Arial,sans-serif}
+a{color:inherit;text-decoration:none}
+button,select{cursor:pointer;background:transparent;color:inherit;border:0;padding:0;font:inherit;text-align:inherit}
+:focus-visible{outline:3px solid #fff;outline-offset:4px}p,h1,h2,h3,figure{margin:0}
+img{display:block;width:100%;height:auto}button{transition:.18s color,.18s background}
+.wrap{width:min(92%,var(--max));margin:auto}
+.sans,small,label,kbd,.tag,.micro,nav a,.btn,select,.fig,summary,th,td,.strip button{font:700 13px/1.24 var(--mono);letter-spacing:.065em;text-transform:uppercase}
+small,.tag,label,.fig{color:var(--mint)}.muted,p{color:#c1cdd4}
+h1,h2,h3,.loud{font-family:var(--type);font-weight:500;line-height:1;text-transform:uppercase;letter-spacing:.008em}
+h2{font-size:clamp(43px,6.1vw,87px)}h3{font-size:clamp(29px,3vw,49px)}
+.plate{display:block;position:relative;overflow:hidden;padding:0;width:100%;cursor:zoom-in}
+.plate img{aspect-ratio:16/9;object-fit:cover}.plate:after{content:"↗";position:absolute;bottom:0;right:0;font:22px/1 var(--mono);color:#fff;background:#091017aa;padding:10px 13px}
+.plate:hover:after{background:var(--mint);color:var(--ink)}
+.top{background:#090d12f7;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:6}
+nav,.flex,.info{display:flex;align-items:center;justify-content:space-between;gap:19px}
+nav{height:65px}nav a{white-space:nowrap}nav .links{display:flex;gap:clamp(12px,2.1vw,38px);color:var(--dim)}
+nav a:hover,nav a.here{color:var(--mint)}.brand{font-family:var(--type);font-size:21px;letter-spacing:.05em;line-height:1;display:flex;align-items:center;gap:12px}
+.stripes{transform:skew(-22deg);width:32px;height:20px;display:inline-block;background:linear-gradient(90deg,var(--mint) 0 15%,transparent 15% 28%,var(--mint) 28% 43%,transparent 43% 56%,var(--mint) 56% 71%,transparent 71% 84%,var(--hot) 84%);margin:0 6px}
+.hero{min-height:clamp(565px,76vh,860px);position:relative;display:grid;align-items:end;isolation:isolate;border-bottom:1px solid #43505b}
+.hero>img{position:absolute;height:100%;object-fit:cover;object-position:center 55%;z-index:-3}
+.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#05090eeb,transparent 71%),linear-gradient(0deg,#070e15f2,transparent 51%);z-index:-1}
+.hero .wrap{padding-top:76px;padding-bottom:53px}
+.hero .tag{display:flex;align-items:center;gap:14px}.tag:before{content:"";display:inline-block;background:var(--hot);width:25px;height:4px;margin-right:8px;vertical-align:middle}
+h1{font-size:clamp(74px,12.6vw,197px);letter-spacing:-.02em;line-height:.96;transform:skew(-9deg);margin:29px 0 24px .023em;text-shadow:0 4px 28px #02050873;width:max-content}
+h1 span{display:block;font:800 .24em/1 "Arial Black",Arial,sans-serif;letter-spacing:.05em;color:var(--ink);padding:.02em .39em .07em;background:var(--mint);width:max-content;margin-left:.06em}
+.hero p{font-size:clamp(17px,1.6vw,23px);max-width:29em;color:#e4eaee}
+.hero .flex{margin-top:32px}.btn{display:inline-flex;align-items:center;justify-content:space-between;padding:18px 22px;gap:34px;background:var(--mint);color:#061715;clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%)}
+.btn:hover{background:#fff}.hero .fig{color:var(--paper);text-align:right}
+.alert{padding:18px 0;color:#e8c599;font-size:14px;border-bottom:1px solid var(--line)}.alert strong,.hot{color:#ff896f}.alert strong{margin-right:14px}
+section{padding:80px 0 18px}.head{display:grid;align-items:end;grid-template-columns:1.04fr 1fr;gap:35px;margin-bottom:32px}
+.head p{max-width:550px}.head small{display:block;margin-bottom:14px}
+.split{display:grid;grid-template-columns:1.47fr 1fr;gap:clamp(24px,4vw,70px);align-items:center}
+figcaption{padding:13px 0;font:13px/1.5 var(--mono);color:var(--dim)}
+.steps{counter-reset:step}.steps>div{border-top:1px solid var(--line);padding:19px 0 19px 48px;position:relative}
+.steps>div:before{counter-increment:step;content:"0" counter(step);position:absolute;left:1px;color:var(--mint);font:22px/1.1 var(--type)}
+b{color:#fff}.steps p{margin-top:5px;font-size:15px}
+kbd{padding:2px 6px;border:1px solid #52616a;border-radius:4px;color:#eef3ed;white-space:nowrap}
+.rules{display:grid;grid-template-columns:repeat(3,1fr);margin:26px 0 0;gap:24px}
+.rules article{border-top:2px solid #304248;padding:18px 3px 4px 0}.rules article:nth-child(2){border-color:var(--mint)}
+.rules h3{font-size:27px;margin-bottom:8px}.rules p{font-size:15px}
+.crew{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.crew button{text-align:left;overflow:hidden;position:relative;border-bottom:4px solid transparent;background:#172028;min-width:0}
+.crew img{aspect-ratio:1.53;object-fit:cover;opacity:.72;transition:.18s opacity}
+.crew b{display:flex;justify-content:space-between;align-items:center;font:26px/1 var(--type);text-transform:uppercase;padding:12px}
+.crew b span{font:13px/1 var(--mono);color:var(--dim)}
+.crew button[aria-pressed=true],.crew button:hover{border-color:var(--racer);background:var(--tone)}
+.crew button[aria-pressed=true] img,.crew button:hover img{opacity:1}.crew button[aria-pressed=true] b{color:var(--racer)}
+.build{display:grid;grid-template-columns:1.7fr 1fr;align-items:stretch;background:var(--tone);margin-top:14px}
+.compare{align-self:center;position:relative;overflow:hidden;--pct:34%;user-select:none;isolation:isolate;aspect-ratio:16/9}
+.compare img,.compare input{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.compare #stock{clip-path:inset(0 calc(100% - var(--pct)) 0 0)}
+.compare input{margin:0;opacity:0;z-index:4;cursor:ew-resize}
+.compare:focus-within{outline:3px solid var(--paper);outline-offset:3px}
+.handle{position:absolute;left:var(--pct);top:0;height:100%;border-left:2px solid var(--paper);filter:drop-shadow(0 0 3px #000)}
+.handle:before{content:"↔";position:absolute;top:50%;font:bold 23px/1 Arial;transform:translate(-50%,-50%);background:var(--paper);color:#070d12;border-radius:50%;padding:8px}
+.left,.right{position:absolute;bottom:13px;padding:8px 11px;background:#03090fd9;color:white;font:700 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.08em}.left{left:13px}.right{right:13px;color:var(--mint)}
+.dossier{display:flex;flex-direction:column;justify-content:center;gap:19px;padding:clamp(20px,3vw,48px)}
+.data{border-top:1px solid #475257;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:17px}
+.data strong{display:block;color:white;font-size:17px}.data small{font-size:11px;color:var(--dim)}
+.strip{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 13px}.strip button{padding:14px 16px;border:1px solid #34434c;color:#c4cbd0}
+.strip button:hover,.strip button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:var(--ink)}
+.circuit{display:grid;grid-template-columns:1.46fr 1fr;background:#111a21}
+.circuit .plate{align-self:center}
+.faces{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:30px}
+.faces b{display:block;font:24px/1.2 var(--type);text-transform:uppercase;padding:10px 0 4px}.faces p{font-size:14px}
+#locals{grid-template-columns:repeat(5,1fr)}#locals img{aspect-ratio:1.35;object-fit:cover}#locals b{font-size:21px}
+select{max-width:100%;background:#17252b;border:1px solid #425159;padding:12px 18px;font-size:14px;color:#fff}
+.tools{display:flex;justify-content:space-between;gap:13px;align-items:center;margin-bottom:15px;flex-wrap:wrap}.tools select{margin-left:7px}.tools label,.head>*{min-width:0}
+.board{display:grid;grid-template-columns:1fr 1.15fr;gap:20px;align-items:start}
+.roster{display:flex;flex-direction:column;max-height:545px;overflow:auto;scrollbar-color:#68cabc #17262c}
+.roster button{display:grid;align-items:center;grid-template-columns:42px 1.4fr 1fr;gap:6px;border-top:1px solid var(--line);padding:16px 13px}
+.roster button span:last-child{text-align:right;font-size:12px}
+.roster button[aria-pressed=true],.roster button:hover{background:#153231;color:var(--mint)}
+.route{padding:25px 31px;background:var(--tone);min-width:0}.route h3{font-size:34px}
+.route svg{width:100%;height:220px;display:block;margin:18px 0;background-image:linear-gradient(#29333d88 1px,transparent 1px),linear-gradient(90deg,#29333d88 1px,transparent 1px);background-size:27px 27px;background-color:#0a1219}
+.route p{margin-top:14px;font-size:14px}
+.gallery{background:#0d141b}.gallery img{aspect-ratio:32/9;object-fit:contain}
+.turn{background:#17232a;padding:14px 19px}.turn:hover{background:var(--mint);color:var(--ink)}
+footer{margin-top:85px;padding:32px 0;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
+dialog{background:transparent;color:var(--paper);padding:0;border:0;max-width:96vw;max-height:95vh}
+dialog::backdrop{background:#02040aee}dialog img{max-height:81vh;object-fit:contain}dialog .info{padding:18px 5px}
+@media(max-width:980px){
+.wrap{width:92%}.top{position:relative}.links{overflow-x:auto;padding:17px 0}.hero .fig{display:none}nav{gap:25px}
+nav .brand{font-size:17px}nav .links{gap:20px}.build,.board,.split,.circuit{grid-template-columns:1fr}.dossier{gap:12px}.route .data{grid-template-columns:1fr 1fr}.roster{max-height:251px}
+.data{grid-template-columns:repeat(4,1fr)}section{padding-top:56px}.split{gap:12px}.steps>div{padding-top:13px;padding-bottom:13px}
+.gallery img{aspect-ratio:16/9;object-fit:cover;object-position:left}.roster button{padding:13px 10px}
+}
+@media(max-width:660px){
+nav .brand{display:none}nav{gap:0;height:53px}nav .links{width:100%;justify-content:space-between;gap:8px}nav .links a{font-size:clamp(9px,2.52vw,11px);letter-spacing:0}.hero{min-height:525px}.hero>img{object-position:55% center}h1{font-size:17vw;margin-top:18px}.hero .wrap{padding-bottom:32px}.hero:before{background:linear-gradient(0deg,#030812fc 2%,#0308129e 50%,transparent 85%)}
+.head,.rules{grid-template-columns:1fr;gap:14px}.head{margin-bottom:20px}.rules article{padding-top:11px}.data{grid-template-columns:1fr 1fr;gap:10px}
+.sans,.tag,small,label,nav a,.micro,.strip button{font-size:11px}.crew{gap:4px}.crew img{aspect-ratio:.86}.crew b span{display:none}.crew b{font-size:clamp(14px,4.4vw,19px);justify-content:center;padding:11px 1px}
+.faces,#locals{grid-template-columns:repeat(2,1fr)}.faces img{aspect-ratio:1.35;object-fit:cover}
+.strip button{padding:10px}.route{padding:18px 13px}.tools label{display:block}.tools select{margin-left:0;margin-top:6px}
+.flex{flex-wrap:wrap}.route svg{height:165px}.roster button{grid-template-columns:24px 1.2fr 1fr;padding-left:4px}.alert strong{display:block}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style></head>
+
+<body id="top"><div class="top">
+<nav class="wrap" aria-label="Guide"><a class="brand" href="#top" aria-label="Halcyon Last Call"><span class="stripes"></span> Halcyon / Last Call</a>
+<div class="links"><a href="#join">Start</a><a href="#five">The Five</a><a href="#places">Meets</a><a href="#garage">Garage</a><a href="#longrun">Long Run</a><a href="#catalog">Motor pool</a></div></nav></div>
+<header class="hero"><img src="Preview/Underline/front15.jpg" alt="Wick’s coral Fathom IX under the streetlights" fetchpriority="high">
+<div class="wrap"><div class="tag">Halcyon &nbsp;/&nbsp; Driver’s guide &nbsp; / &nbsp; 1.1</div>
+<h1><span>THE</span>UNDERLINE</h1>
+<p>There’s a chair at the bottom of the ramp. The last driver home sits there until every set of headlights is back.</p>
+<div class="flex"><a class="btn" href="Underline.mp4">Play trailer &nbsp; ▶</a><a class="btn" href="#join">Get on the grid <span>↓</span></a><div class="fig">01 &nbsp; / &nbsp; Fathom IX<br>Lantern Row &nbsp; • &nbsp; Wick</div></div></div>
+</header>
+<div class="alert"><div class="wrap"><strong class="sans">Spoiler warning</strong>This guide reveals the five drivers, their prizes and what opens after the final race.</div></div>
+<noscript><div class="wrap alert">Enable JavaScript locally to browse the driver files, compare cars and view the race board.</div></noscript>
+<main class="wrap">
+<section id="join">
+<div class="head"><div><small>01 &nbsp; / &nbsp; Signal</small><h2>Spin’s invitation</h2></div>
+<p>Dex gets a shot at the night shift’s old test route. The Underline is an optional side story. Its progress stays separate from the 21 missions in Last Call.</p></div>
+<div class="split">
+<figure><button class="plate"><img src="Preview/Underline/intro.jpg" alt="Dex’s first night at The Pit" loading="lazy"></button>
+<figcaption>“Leave your headlights on. You’ll want to see this.” &nbsp; / &nbsp; Spin</figcaption></figure>
+<div class="steps">
+<div><b>Wait for a break between jobs.</b><p>When Spin texts, use <b>Open</b> or press <kbd>F2</kbd> and tap <b>The Underline</b>. <b>Last Call</b> has its own thread. Dismiss with <kbd>L</kbd> or <kbd>D-pad ↓</kbd> to keep this offer quiet until you choose it in your phone.</p></div>
+<div><b>Accept the invitation.</b><p>Choose <b>Travel to Pit / Start</b> on foot, or <b>Accept + Pin</b> for directions. At PARK 09, press <kbd>E</kbd> or <kbd>X</kbd> to enter. Spin’s thread opens the next race once you’ve met the crew.</p></div>
+<div><b>Beat the clock.</b><p>Find Spin at the race board. Torque lends you a Tern R-X for <b>Signal</b>. Follow the gates through Lowmarket to earn your first challenge and $500.</p></div>
+</div></div>
+<div class="split">
+<figure><button class="plate"><img src="Preview/Underline/inbox.jpg" alt="IFONE shows gold Last Call and teal Underline cards" loading="lazy"></button><figcaption>Two stories, two progress bars. Switch tabs with LB and RB on Xbox.</figcaption></figure>
+<figure><button class="plate"><img src="Preview/Underline/notification.jpg" alt="Spin’s SMS with Open, Accept and Dismiss" loading="lazy"></button><figcaption>Hold Left Alt to click. On Xbox use Up to open, Right to accept or Down to dismiss.</figcaption></figure>
+<figure><button class="plate"><img src="Preview/Underline/lastcall.jpg" alt="Last Call contact thread with start job and set route" loading="lazy"></button><figcaption>Last Call &nbsp; / &nbsp; Start the briefing on foot or set a route to the contact.</figcaption></figure>
+<figure><button class="plate"><img src="Preview/Underline/racing.jpg" alt="The Underline SMS inbox and the Five" loading="lazy"></button><figcaption>The Underline &nbsp; / &nbsp; Visit the crew, then enter races from Spin’s thread.</figcaption></figure>
+</div>
+<div class="faces" id="staff"></div>
+</section>
+<section id="five">
+<div class="head"><div><small>02 &nbsp; / &nbsp; The story ladder</small><h2>The Five</h2></div>
+<p>Each driver signs over their build if you win. Your own car stays safe through the story. Choose a driver and drag the white line across their car to compare it with the factory model.</p></div>
+<div id="bosses" class="crew" role="group" aria-label="Choose a driver"></div>
+<div class="build">
+<div class="compare" id="compare"><img id="tuned" alt="" loading="lazy"><img id="stock" alt="" loading="lazy">
+<span class="left">Stock</span><span class="right">Tuned</span><span class="handle"></span>
+<input id="slide" type="range" min="0" max="100" value="34" aria-label="Percentage of stock car visible"></div>
+<div class="dossier" id="driver" aria-live="polite"></div></div>
+<figcaption>Stock on the left, race trim on the right. Use the slider or the left and right arrow keys.</figcaption>
+</section>
+<section id="places">
+<div class="head"><div><small>03 &nbsp; / &nbsp; Seven stops</small><h2>Find the floor</h2></div>
+<p>Open <b>Garage → Shops &amp; meets</b> to set a waypoint. Inside, walk up to a driver, car or terminal to see what’s available. On keyboard use <kbd>Y</kbd> to switch view, <kbd>Tab</kbd> for hints and <kbd>F</kbd> to return to the street. On Xbox use <kbd>A</kbd> to interact and <kbd>Y</kbd> to leave.</p></div>
+<figure><button class="plate"><img src="Preview/Underline/travel.jpg" alt="Fast Travel showing the seven Underground destinations" loading="lazy"></button><figcaption>Open the map and press T (Xbox Y). Go left from Districts to Underground. Choose The Pit for a used car or Crown Motor House for a test drive. Confirm to travel to the entrance.</figcaption></figure>
+<div class="strip" id="sites" role="group" aria-label="Select location"></div>
+<div class="circuit"><button class="plate"><img id="sitePhoto" alt="" loading="lazy"></button><div class="dossier" id="siteText" aria-live="polite"></div></div>
+<div class="rules">
+<article><h3>Buy</h3><p>Browse Crown or The Pit’s used lot. Use <kbd>Space</kbd> or Xbox <kbd>Y</kbd> for a test drive. Dealers stop selling to you at 120 vehicles. The collection holds up to 144 including race prizes and cars held by rivals.</p></article>
+<article><h3>Keep</h3><p>Bring a new find home and use Keep. Each build has a registration number. If you already own a Vanta, Idle’s prize gets a separate number. Match that number before you sell or stake one.</p></article>
+<article><h3>Sell</h3><p>Use an indoor salvage counter or stop an eligible street car outside for appraisal. Sales are permanent. Finish the ladder before selling trophy cars.</p></article>
+</div>
+</section>
+<section id="garage">
+<div class="head"><div><small>04 &nbsp; / &nbsp; Torque’s workshop</small><h2>On the lift</h2></div>
+<p>Open <b>Garage → My collection</b> on your phone for a full 3D preview. Pick the registration you want to call, store or display. Visit Torque to change the build.</p></div>
+<div class="strip" id="apps" role="group" aria-label="Choose a garage screen"></div>
+<div class="circuit"><button class="plate"><img id="appPhoto" alt="" loading="lazy"></button><div class="dossier" id="appText" aria-live="polite"></div></div>
+<div class="rules"><article><h3>Delivery</h3><p>Step out of your vehicle between jobs. Call the build and follow its new pin. If the street is too crowded, walk around the corner and try again.</p></article>
+<article><h3>Display</h3><p>Cycle through eight home bays or leave the car in storage. Bays 05–08 also appear at The Pit. An occupied bay swaps assignments with the car you selected.</p></article>
+<article><h3>Night parts</h3><p>At either chop shop, highlight an owned car and press <kbd>Space</kbd> or Xbox <kbd>Y</kbd> for rotating night stock. Adjust the suggested build before confirming. Parts cost 25% less here.</p></article></div>
+</section>
+<section id="longrun">
+<div class="head"><div><small>05 &nbsp; / &nbsp; Line Champion</small><h2>The Long Run</h2></div>
+<p>Beat Idle to unlock 16 repeatable events. Choose a race and difficulty for the fee and purse. Rookie is free. Circuit distances include both laps.</p></div>
+<div class="alert" style="border-top:1px solid var(--line);margin-bottom:20px"><strong class="sans">Cash rematches</strong>Once you’re Line Champion, walk up to any of the Five at The Pit and choose <b>Challenge</b>. You can race them again for cash. Both drivers keep their cars.</div>
+<div class="tools"><div class="strip" id="filters" role="group" aria-label="Filter by event format"></div>
+<label>Difficulty <select id="difficulty"><option>Rookie</option><option>Street</option><option>Pro</option><option>Legend</option></select></label></div>
+<div class="board"><div id="events" class="roster" role="group" aria-label="Available races"></div><div class="route" id="route" aria-live="polite"></div></div>
+<div class="rules">
+<article><h3>Read the gate</h3><p>The arrow shows the next turn. Race cars keep power, steering and wheels through impacts. Crashes still cost speed. The next gate repairs the bodywork.</p></article>
+<article><h3 class="hot">Read the slip</h3><p>Only pink slips put your registered build at risk. Review both entries before signing. Win and the other driver’s car joins your garage. Lose and they take yours.</p></article>
+<article><h3>Win it back</h3><p>Challenge the same driver again in their pink-slip event. The recovery race lets you use a loaner without staking another car. A win returns the exact build they took.</p></article>
+</div>
+<div class="faces"><figure><button class="plate"><img src="Preview/Underline/gate.jpg" loading="lazy" alt="The direction cue as Dex approaches a checkpoint"></button><figcaption>Gate approach / 16:9</figcaption></figure>
+<figure><button class="plate"><img src="Preview/Underline/wide.jpg" loading="lazy" alt="Checkpoint direction and distance at a wide aspect ratio"></button><figcaption>Wide view / Racing HUD</figcaption></figure>
+<figure><button class="plate"><img src="Preview/Underline/five.jpg" loading="lazy" alt="Mole and the other drivers parked at the back wall"></button><figcaption>Post-race / The Pit</figcaption></figure></div>
+</section>
+<section id="catalog">
+<div class="head"><div><small>06 &nbsp; / &nbsp; Drivers and builds</small><h2>Motor pool</h2></div>
+<p>Meet the ten regulars and browse all 44 models in workshop trim. Select a driver’s portrait to find their original model below. A pink-slip win can change what they drive next.</p></div>
+<div class="faces" id="locals"></div>
+<div class="tools" id="chooser" style="margin-top:32px"><label>Vehicle <select id="models"></select></label>
+<div class="info"><button class="turn" id="prev" aria-label="Previous vehicle">←</button><span class="micro" id="idx"></span><button class="turn" id="next" aria-label="Next vehicle">→</button></div></div>
+<button class="plate gallery"><img id="vehicle" alt="" loading="lazy"></button>
+<figcaption>Open the full image for both angles. These are sample builds. Available parts vary by model.</figcaption>
+</section>
+</main>
+<footer><div class="wrap flex"><span>Halcyon / Last Call &nbsp; · &nbsp; All images captured in the game engine. Racing dialogue uses synthesized voices.</span><a class="tag" href="#top">Back to start ↑</a></div></footer>
+<dialog id="zoom"><img alt=""><div class="info"><span></span><button class="btn" id="close">Close ×</button></div></dialog>
+<script>
+
+
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0'), asset=n=>'Preview/Underline/'+n+'.jpg'
+const [cars,events]=[["Metro Cab","Crown N6","Chip","Vector GT","Vandal V8","Kestrel XL","Regent Lux","Patrol Unit","Relay Van","Atlas HD","MetroLink","Tern R-X","Lark Arc","Io Phase","Fathom SH-X","Fathom IX","Marlow E8","Finch K3","Katana XR","Wraith","Ciao Ion","Flux BMX","Pebble E2","Mica Zip","Dray S4","Tiller K9","Bastion C6","Wayfarer LX","Manticore X5","Requiem 71","Barge HF","Cistern TD","Revue 24","Kite NR","Sona Arc","Splice VT","Meridian 72","Cirren HX","Vanta 09","Oberon Guard","Quill RS","Coffin 12","Skip 55","Piston BMX"],[["Signal","TIME","Lowmarket",-1,[[-209,312],[320,312],[320,0]]],["Glass Teeth","SPRINT","Lantern Row",0,[[1110,-214],[690,-214],[690,119],[320,119],[320,312],[-68,312]]],["Patch Cable","SPRINT","Rookery",1,[[690,1002],[460,1002],[460,850],[-625,850],[-780,735],[-780,312],[-940,312],[-940,119]]],["Closed Loop","CIRCUIT","Glassworks",2,[[1610,-981],[1110,-981],[1110,-862],[975,-737],[860,-650],[690,-537],[579,-428],[460,-335],[460,0],[1610,0],[1610,-981]]],["On Credit","SPRINT","Spire Core",3,[[1110,-214],[1110,0],[-1540,0],[-1540,312]]],["Line Champion","SPRINT","Span",4,[[-1540,-214],[-1540,0],[-780,0],[-780,-981],[-625,-1098],[1460,-1098],[1610,-981],[1610,735],[1460,850],[320,850],[320,0],[-780,0]]],["Crane Shift","SPRINT","Blackwater",5,[[-780,645],[-381,645],[-209,521],[-68,395],[109,312],[109,119],[-488,119]]],["Ash Collector","CIRCUIT","Cinderfields",6,[[-1700,312],[-1370,312],[-1370,-110],[-1700,-110],[-1700,312]]],["Floodlights","SPRINT","Stacks",7,[[1610,212],[975,212],[975,0],[1110,0],[1110,-110],[1285,-214],[1460,-335],[1610,-428],[1610,-737]]],["Over Current","TIME","Current",-1,[[-209,-650],[-488,-650],[-488,-428],[-780,-428],[-780,0],[-381,0]]],["Old Copper","CIRCUIT","Old Town",8,[[-1020,395],[-1020,119],[-860,119],[-860,395],[-1020,395]]],["Low Water","SPRINT","Drowned Quarter",9,[[1110,645],[1610,645],[1610,212],[1110,212],[1110,0],[690,0]]],["Canopy Run","TIME","Greenhollow",-1,[[109,-862],[-625,-862],[-625,-537],[-488,-537],[-381,-650],[-209,-737],[-68,-862],[320,-862]]],["Two Phase","CIRCUIT","Glassworks",10,[[975,-537],[1610,-537],[1610,-981],[975,-981],[975,-537]]],["After Shift","SPRINT","Rustline",11,[[-381,119],[-780,119],[-780,395],[-381,395],[-381,645],[-209,521],[-68,395],[109,312]]],["Rope Burn","TIME","Rookery",-1,[[320,925],[690,925],[690,1076],[460,1076],[460,850],[109,850]]],["Marquee","SLIP","Lantern Row",12,[[860,-214],[320,-214],[320,-335],[211,-428],[109,-537],[-68,-650],[-209,-737],[-209,-981]]],["Glass Ceiling","SLIP","Spire Core",13,[[320,312],[320,-335],[460,-335],[579,-428],[690,-537],[860,-650],[975,-737],[1110,-862],[1110,-1098]]],["White Noise","SLIP","Lowmarket",14,[[109,312],[-68,395],[-209,521],[-381,645],[-381,735],[320,735],[320,212]]],["Last Toll","SLIP","Span",5,[[-1700,0],[320,0],[320,-650]]],["Furnace Door","SLIP","Cinderfields",7,[[-1370,395],[-1700,395],[-1700,-110],[-1370,-110],[-1370,0],[-488,0]]],["Night Ferry","SLIP","Blackwater",9,[[-625,645],[-381,645],[-209,521],[-68,395],[109,312],[690,312],[690,-110]]]]]
+const drivers=['Wick','Mole','Static','Halo','Idle','Brake','June','Shale','Metric','Pearl','Coil','Kestrel','Flea','Loop','Smudge','Torque','Spin','Cut']
+const builds=[15,28,37,39,38,34,12,40,33,16,18,35,42,11,24]
+const paints=['#ff765f','#b7d65d','#68eaff','#ffcb69','#ebad67']
+const stories=[
+['Metal flake / Slipstream','Wick’s sister has a say in the paint. Look for the cyan sides and chase lighting as he dives through Lantern Row. Beat him and Torque throws in a Tern R-X to practise on.'],
+['Satin / Voltage','Mole says his shocks came off a Rookery ambulance. The rally kit, high stance and amber optics suit the broken pavement on the way to Old Town. This win opens both satellite meets.'],
+['Pearl / Static','Static times every corner. Her white Cirren has adaptive lights and a wing. Beat her over two laps to unlock High output power units and Race boost at the workshop.'],
+['Clearcoat / Contour','Halo bought the car that used to take her to piano lessons. Give the heavy black-and-gold Oberon room when it switches lanes on the run to the Span.'],
+['Metal flake / Stripes','Idle drove these streets as a test driver. The brass on his Vanta came from the garage ticket machine. Save your brakes for the last turns of the longest route.']
+]
+const spots=[
+['The Pit','pit','Park 09 / After the invite','The old parking deck','Torque works on the left. Spin runs the board on the right. Head to the back wall for the Five, or inspect a parked build to challenge its driver. The used lot and vault are near the exit.'],
+['Home','vault','Lowmarket / Home','Your garage','Walk between your eight display bays, find Torque or open the collection terminal. Bring a new model here from the street to register it.'],
+['Crown','dealer','Crown / Showroom','Crown Motor House','Inspect a floor model or head to the sales counter for the full selection. Rare editions stay out of public stock. You can try the selected build before spending your cash.'],
+['Cut’s Yard','cut','The Rookery / Salvage','Cut’s Yard','Cut works the cash counter. Check the paint and registration number before approving a sale. For 25% off parts, highlight an owned car and open Night Parts instead.'],
+['Kiln','rustline','Rustline / Salvage','Kiln Salvage','Use the counter to sell a registered build. For an eligible street vehicle, roll to a stop beside the shutter and accept the appraisal prompt.'],
+['Lantern','lantern','Lantern Row / After Mole','Prism Lot','Look for the pink-lit bays along the window wall. The roster changes between visits. Walk up to a driver to check their build and find a challenge.'],
+['Spire','spire','Spire Core / After Mole','High Line','The violet deck has its own rotation of drivers. Check the board on the right or call a personal car outside to put it on the centre lift. Oversized rigs stay in their bays.']
+]
+const screens=[
+['Studio','studio','Workshop / Studio collection','Five looks on one build','Press up twice from Finish. Cycle through Ion storm, Blood orange, Porcelain, Night orchid and Black mint. Wrap back to Current to recover your own draft. Your powertrain stays in place.'],
+['Workshop','workshop','Modify vehicle / Preview','Build before you buy','Visit home or The Pit. Pick a category with up and down. Adjust with left and right or LB and RB. Orbit with the mouse or hold Y on Xbox. Beat Static to unlock High output and Race boost. Review the running total and confirm twice to fit your changes.'],
+['Collection','garage','Phone / Garage','Pick your registration','Every build has its own ID. Select one to call it, return the active ride to storage, change its display slot or pin the home garage.'],
+['Race entry','entry','Race board / Entry card','Check the stake','Choose a car with the arrows or D-pad. Check the rival, grade, entry price and purse. Review the second prompt before you race. A loaner works for ordinary events and recovery runs.']
+]
+const formats={SPRINT:'Sprint',CIRCUIT:'Circuit',TIME:'Time attack',SLIP:'Pink slip'}
+const cash=n=>'$'+n.toLocaleString('en-US')
+function len(e){
+ let d=0,p=e[4]
+ for(let j=1;j<p.length;j++)d+=Math.hypot(p[j][0]-p[j-1][0],p[j][1]-p[j-1][1])
+ return e[1]==='CIRCUIT'?2*d:d-64
+}
+const dist=e=>(len(e)/1000).toFixed(1)+' km'
+const data=a=>'<div class="data">'+a.map(([name,v])=>'<div><small>'+name+'</small><strong>'+v+'</strong></div>').join('')+'</div>'
+function panel(id,items,make,show,init=0){
+ const node=$(id)
+ node.innerHTML=items.map((item,k)=>'<button aria-pressed="false">'+make(item,k)+'</button>').join('')
+ const select=k=>{
+  Array.from(node.children).forEach((b,j)=>b.setAttribute('aria-pressed',j===k))
+  show(items[k],k)
+ }
+ Array.from(node.children).forEach((b,j)=>b.onclick=()=>select(j))
+ select(init)
+}
+function feature(id,prefix,list){
+ panel(id,list,s=>s[0],([label,shot,tag,title,body])=>{
+  const img=$(prefix+'Photo')
+  img.src=asset(shot);img.alt=title
+  $(prefix+'Text').innerHTML='<small>'+tag+'</small><h3>'+title+'</h3><p>'+body+'</p>'
+ })
+}
+feature('sites','site',spots)
+feature('apps','app',screens)
+$('slide').oninput=()=>{$('compare').style.setProperty('--pct',$('slide').value+'%')}
+panel('bosses',drivers.slice(0,5),(name,i)=>'<img loading="lazy" src="'+asset('actor-'+i)+'" alt=""><b>'+name+'<span>'+pad(i+1)+'</span></b>',(name,i)=>{
+ const k=builds[i],e=events[i+1]
+ $('stock').src=asset('stock'+k);$('tuned').src=asset('front'+k)
+ $('stock').alt='Stock '+cars[k];$('tuned').alt=name+'’s '+cars[k]
+ $('driver').innerHTML='<small style="color:'+paints[i]+'">'+pad(i+1)+' / '+name+' &nbsp; · &nbsp; '+e[0]+'</small><h3>'+cars[k]+'</h3><p>'+stories[i][1]+'</p><div class="micro">'+stories[i][0]+'</div>'+data([['District',e[2]],['Format',e[1]==='CIRCUIT'?'2 laps':'Sprint'],['Distance',dist(e)],['Win bonus',cash(500+375*(i+1))]])
+ if(+$('slide').value>85){$('slide').value=34;$('slide').oninput()}
+})
+Array.from($('bosses').children).forEach((b,i)=>b.style.setProperty('--racer',paints[i]))
+const portrait=i=>'<img alt="'+drivers[i]+'" loading="lazy" src="'+asset('actor-'+i)+'">'
+$('staff').innerHTML=[16,15,17].map((i,j)=>'<article><button class="plate">'+portrait(i)+'</button><b>'+drivers[i]+'</b><p>'+['Host, dispatcher and the voice of the race board.','Mechanic, workshop owner and keeper of the spare keys.','Salvage operator at the Rookery cash counter.'][j]+'</p></article>').join('')
+let chosen=6
+function diagram(e){
+ const pts=e[4],X=pts.map(q=>q[0]),Y=pts.map(q=>q[1])
+ const x=Math.min(...X),y=Math.min(...Y),dx=Math.max(...X)-x,dy=Math.max(...Y)-y,k=Math.min(440/dx,180/dy)
+ const points=pts.map(([a,b])=>[240+(a-x-dx/2)*k,110+(b-y-dy/2)*k])
+ return '<svg viewBox="0 0 480 220" role="img" aria-label="Course outline for '+e[0]+'. North is up."><polyline stroke="#68f7dd" stroke-width="4" fill="none" stroke-linejoin="round" points="'+points.map(a=>a.join(',')).join(' ')+'"/>'+points.map(([a,b],j)=>'<circle cx="'+a+'" cy="'+b+'" r="'+(j===0||j===points.length-1?6:3)+'" fill="'+(j===points.length-1?'#ff785f':'#eef3ed')+'"/>').join('')+'</svg>'
+}
+function route(){
+ const e=events[chosen],level=$('difficulty').selectedIndex,fee=e[1]==='SLIP'?0:100*level*level
+ const prize=fee+Math.min(5500,350+Math.floor(len(e)/6)+490*level)
+ const opp=e[3]<0?'Clock':drivers[e[3]],isSlip=e[1]==='SLIP'
+ const note=isSlip?'You stake the selected build. Beat '+opp+' to take their car or recover yours.':e[1]==='TIME'?'Beat '+Math.ceil(len(e)/[11.5,14,16.5,19][level]+4*(e[4].length-2)+5)+' seconds. Your car is safe.':e[1]==='CIRCUIT'?'Complete two laps. Your car is safe.':'Cross the last gate first. Your car is safe.'
+ $('route').innerHTML='<small>'+e[2]+' &nbsp; / &nbsp; '+formats[e[1]]+'</small><h3>'+e[0]+'</h3>'+diagram(e)+data([['Distance',dist(e)],['Rival',opp],['Entry',cash(fee)],['Purse',cash(prize)]])+'<p class="'+(isSlip?'hot':'')+'">'+note+'</p><p class="muted">Route outline · orange marks the finish</p>'
+}
+$('difficulty').onchange=route
+panel('filters',['ALL',...Object.keys(formats)],m=>formats[m]||'All 16',m=>{
+ const ids=events.map((_,i)=>i).filter(i=>i>=6&&(m==='ALL'||events[i][1]===m))
+ panel('events',ids,i=>'<small>'+pad(i-5)+'</small><b>'+events[i][0]+'</b><span class="micro '+(i>=16?'hot':'muted')+'">'+formats[events[i][1]]+'</span>',i=>{chosen=i;route()})
+ $('events').scrollTop=0
+})
+$('models').innerHTML=cars.map(v=>'<option>'+v+'</option>').join('')
+function selectCar(i){
+ i=(i+cars.length)%cars.length
+ $('models').selectedIndex=i
+ $('vehicle').src=asset('car'+pad(i));$('vehicle').alt=cars[i]+' in workshop trim'
+ $('idx').textContent=pad(i+1)+' / 44'
+}
+$('models').onchange=()=>selectCar($('models').selectedIndex)
+$('next').onclick=()=>selectCar($('models').selectedIndex+1)
+$('prev').onclick=()=>selectCar($('models').selectedIndex-1)
+$('locals').innerHTML=drivers.slice(5,15).map((n,j)=>'<button>'+portrait(j+5)+'<b>'+n+'</b><span class="muted">'+cars[builds[j+5]]+' ↘</span></button>').join('')
+Array.from($('locals').children).forEach((b,j)=>b.onclick=()=>{selectCar(builds[j+5]);$('chooser').scrollIntoView({block:'start'})})
+selectCar(34)
+document.querySelectorAll('.plate').forEach(button=>button.onclick=()=>{
+ const cover=button.querySelector('img'),frame=$('zoom').querySelector('img')
+ frame.src=cover.src;frame.alt=cover.alt;$('zoom').querySelector('span').textContent=cover.alt;$('zoom').showModal()
+})
+$('close').onclick=()=>$('zoom').close()
+$('zoom').onclick=e=>{if(e.target===$('zoom'))$('zoom').close()}
+const io=new IntersectionObserver(entries=>entries.forEach(e=>{
+ if(e.isIntersecting)document.querySelectorAll('.links a').forEach(a=>a.classList.toggle('here',a.hash==='#'+e.target.id))
+}),{rootMargin:'-20% 0px -65% 0px'})
+document.querySelectorAll('section').forEach(s=>io.observe(s))
+</script></body></html>

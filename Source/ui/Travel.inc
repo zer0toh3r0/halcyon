@@ -42,6 +42,14 @@ struct Chart {
   std::vector<Mark> marks;
   std::vector<Blip> fixed;  // names on the big map; places that are always on it
 
+  // A corner post can be less than ten metres from its front desk. Keep
+  // the two pins separate at street scale without stacking them when zoomed
+  // out. Only the station is a fast travel destination.
+  std::array<Blip,DS_COUNT> beats{};
+  bool showBeat(int i,float scale) const {
+    return scale*len(flat(beats[i].p-HCPD::station(i).p))>17.f &&
+        (!missions.race.registeredGrid || missions.race.over || missions.race.gate.empty());
+  }
   // ---- drawing it ----
   void put(vec2 p, vec2 q, float w, float least, float out, vec4 c) {
     V v{p.x, p.y, q.x, q.y, w, least, out, {Ink::b8(c.x), Ink::b8(c.y), Ink::b8(c.z), Ink::b8(c.w)}};
@@ -222,7 +230,7 @@ struct Chart {
     glBufferData(GL_ARRAY_BUFFER, vb.size() * sizeof(V), vb.data(), GL_STATIC_DRAW);
     arrays(rao, rbo);
     std::vector<V>().swap(vb);
-    for(int j=0;j<12;++j)marks.push_back({hLandmark[j],hHub[j]+vec2{47,-48},1});
+    for(int j=0;j<DS_COUNT;++j)marks.push_back({hLandmark[j],j==DS_OLD_TOWN?vec2{-900,235}:j==DS_ROOKERY?vec2{520,940}:hHub[j]+vec2{47,-48},1});
     for(int i=0;i<H_STOP_N;++i)fixed.push_back({hStopPoint(i)-vec3{3.2f,0,0},0x71ebd2,BI_SUBWAY,false,hStations[i].name});
     for (int law = 0; law < 2; law++) {
       std::vector<const void *> seen;
@@ -233,6 +241,7 @@ struct Chart {
         fixed.push_back({r.p, law ? 0x3d7bffu : 0xf4f1e8u, law ? BI_PRECINCT : BI_HOSPITAL, false, r.name});
       }
     }
+    for(int i=0;i<DS_COUNT;i++)beats[i]={HCPD::corner(i).p,0x68f7dd,BI_PRECINCT,false,"HCPD / Warden post"};
     for(auto &d:venues)fixed.push_back({d.foot(),clubList[&d-venues].accent,BI_VENUE,false,clubList[&d-venues].house});
     fixed.push_back({{-634,15,970},0x52e6ff,BI_STUNT,false,"QUAY 87   /   JETS"});
     fixed.push_back({transitPoint(), 0x37e1d0, BI_TRANSIT, false, transitLabel()});
@@ -334,7 +343,20 @@ struct Chart {
       wayAt = at;
       off = best;
     }
-    if (!job.valid() && (len(to - wayTo) > 4 || wayT > 1.6f || (off > 30 && wayT > .5f))) {
+    // The street GPS can snap a gate on the centre line to the opposing
+    // carriageway and suggest a detour around a block. Registered course
+    // legs were surveyed against the road centre lines. Follow the actual
+    // leg while the driver is in its corridor. Use normal GPS off course.
+    const Race &qRace=missions.race;
+    bool onLeg=false;
+    if(qRace.registeredGrid && !qRace.over && qRace.at>0 &&
+       qRace.at<=qRace.last() && gDash.goalOn && len2(qRace.g(qRace.at)-to)<.01f){
+      vec3 a=qRace.g(qRace.at-1),leg=flat(to-a);
+      vec3 pos=flat(from-a);
+      vec3 closest=leg*sat(dot(leg,pos)/std::max(.01f,len2(leg)));
+      onLeg=len2(pos-closest)<16.f*16.f;
+    }
+    if (!onLeg && !job.valid() && (len(to - wayTo) > 4 || wayT > 1.6f || (off > 30 && wayT > .5f))) {
       wayT = 0;
       wayAsk = to;
       job = std::async(std::launch::async, [from, to, head] {
@@ -351,7 +373,9 @@ struct Chart {
       });
     }
     std::vector<vec2> p;
-    if (len(flat(to - from)) > 14 && way.size() > 1) {
+    if(onLeg){
+      if(len2(flat(to-from))>4)p={{from.x,from.z},{to.x,to.z}};
+    }else if (len(flat(to - from)) > 14 && way.size() > 1) {
       for (size_t i = wayAt + 1; i < way.size(); i++) p.push_back({way[i].x, way[i].z});
       vec2 me{from.x, from.z};
       if (!p.empty() && len(p[0] - me) > 1) p.insert(p.begin(), me);
@@ -387,6 +411,21 @@ struct Chart {
     return k.x * .3f + k.y * .6f + k.z * .1f > .42f;
   }
   void blip(float x, float y, const Blip &b, float t, float sz, float dy = 0, float a = 1) {
+    if(b.icon==BI_PRECINCT){
+      // A split chevron on a pentagonal shield matches the facade seal.
+      const float u=sz*.63f;
+      auto shield=[&](float k,unsigned c){
+        float v=u*k;
+        ink.poly({{x-.86f*v,y-.91f*v},{x+.86f*v,y-.91f*v},{x+.77f*v,y+.34f*v},{x,y+1.04f*v},
+                  {x-.77f*v,y+.34f*v}},Ink::C(c,a));
+      };
+      bool post=b.col==0x68f7dd;
+      shield(1.13f,0x030a20);shield(1.f,post?0x68f7dd:0x89eaff);shield(.84f,post?0x075952:0x133d91);
+      if(post)ink.line({x-.48f*u,y-.47f*u},{x+.48f*u,y-.47f*u},.18f*u,Ink::C(0xeaffff,a));
+      for(float f:{-1.f,1.f})
+        ink.line({x+u*.48f*f,y-.24f*u},{x,y+.24f*u},.23f*u,Ink::C(0xeaffff,a));
+      return;
+    }
     if (b.icon == BI_COP) {
       bool r = fmodf(t, .5f) < .25f;
       ink.disc(x, y, sz * .42f, Ink::C(r ? 0xff3b2a : 0x3d7bff, a), sz * .12f, Ink::C(Ink::NIGHT));
@@ -474,7 +513,8 @@ struct Chart {
       blip(q.x, q.y, b, t, sz * (L > R_ ? .88f : 1), L > R_ ? 0 : b.p.y - s.pos.y);
     };
     for (auto &b : fixed)
-      if (len(flat(b.p - s.pos)) < zoom * 1.5f) show(b, b.edge, 15);
+      if (len(flat(b.p - s.pos)) < zoom * 1.5f && (b.icon!=BI_PRECINCT || !missions.race.registeredGrid || missions.race.over || missions.race.gate.empty()))
+        show(b, b.edge, 15);
     for (auto &b : gDash.blips)
       if (b.icon != BI_COP) show(b, b.edge, b.icon == BI_DOT ? 13 : 16);
     for (auto &b : gDash.blips)
@@ -572,6 +612,7 @@ struct Chart {
           }
         };
         for (auto &b : fixed) near(b);
+        for(int i=0;i<DS_COUNT;i++)if(showBeat(i,mag))near(beats[i]);
         for (auto &b : gDash.blips)
           if (b.icon != BI_COP) near(b);
         p.y = std::max(0.f, W.ground(p.x, p.z, 200).y);
@@ -651,11 +692,12 @@ struct Chart {
       vec2 q = eye.to({b.p.x, b.p.z});
       used.push_back({q.x - 11, q.y - 11, 22, 22});
     }
-    // names: places, then districts, then streets where there is room
+    // Give district names first claim on the overview. Streets and smaller
+    // destinations have room when the player zooms in.
+    for(int j=0;j<DS_COUNT;++j)name(FN_MARK,clampf(24*sqrtf(k/.5f),16,34),hHub[j]+vec2{0,j==DS_ROOKERY?-64.f:52.f},Ink::C(hKey[j],.96f),DS_NAME[j],0,.06f,5);
     for (int tier = 0; tier < (k > .7f ? 2 : 1); tier++)
       for (auto &m : marks)
         if (m.tier == tier) name(FN_CAPS, tier ? 11.5f : 13, m.p, Ink::C(tier ? 0xf0dcb4 : 0xffe2a0), m.name, 0, .02f, 4);
-    for(int j=0;j<12;++j)name(FN_MARK,clampf(24*sqrtf(k/.5f),16,34),hHub[j]+vec2{0,52},Ink::C(hKey[j],.96f),DS_NAME[j],0,.06f,5);
     name(FN_DIN,22,{-1095,-370},Ink::C(0x87bccc,.85f),"TIDAL BAY",0,.28f,4);
     const float fs = clampf(10.5f * sqrtf(k / .45f), 9.6f, 15);
     auto road = [&](vec2 at, const std::string &s_, float hw, float rot, float tr) {
@@ -690,6 +732,7 @@ struct Chart {
       }
     };
     for (auto &b : fixed) show(b, 18);
+    for(int i=0;i<DS_COUNT;i++)if(showBeat(i,mag))show(beats[i],12);
     for (auto &b : gDash.blips) show(b, 18);
     if (gDash.goalOn) show({gDash.goal, 0xffc531, BI_GOAL, true, nullptr}, 21);
     if (gDash.pinOn) {
@@ -809,10 +852,14 @@ static const char *localBlock(bool doors=false){
   }
   return "Stand on foot to continue";
 }
+// Leases are declared by world/Map. The live unlocks follow the save record,
+// which is initialized after the travel UI in this edition.
+namespace Bay { static bool access(int site); }
+namespace UL { static bool onTrial(); }
 struct CityTravel {
-  struct Stop{std::string title,detail; vec3 p; unsigned col;int group,icon,door=-1;};
-  enum {DISTRICTS,INSIDE,PLAY,SHOPS,LINE,CREWS,GROUPS};
-  const char* tabs[GROUPS]={"Districts","Venues","Activities","Services","Subway","Turf"};
+  struct Stop{std::string title,detail; vec3 p; unsigned col;int group,icon,door=-1,bay=-1,precinct=-1;};
+  enum {DISTRICTS,INSIDE,PLAY,SHOPS,LINE,CREWS,UNDERGROUND,POLICE,GROUPS};
+  const char* tabs[GROUPS]={"Districts","Venues","Activities","Services","Subway","Turf","Underground","Police"};
   std::vector<Stop> all;
   std::vector<int> list;
   int group=0,pick=0;
@@ -825,11 +872,26 @@ struct CityTravel {
     for(auto &q:all)if(q.group==g && len2(flat(q.p-p))<4)return;
     all.push_back({name,detail?detail:DS_NAME[districtAt(p)],p,c,g,icon,door});
   }
+  static bool leaseMarker(const Blip &b){
+    if(!b.name)return false;
+    for(int i=0;i<Bay::count;++i)
+      if(len2(b.p-Bay::door(i))<.01f&&!strcmp(b.name,Bay::title(i)))return true;
+    return false;
+  }
+  static const char *lock(const Stop &q){
+    if(q.bay<0||Bay::access(q.bay))return nullptr;
+    return !Bay::access(0)?"Accept Spin's invitation":"Beat Mole in Patch Cable";
+  }
+  static const char *blocked(const Stop &q){
+    if(NW::active())return q.group==POLICE?NW::travelBlock():"On duty   /   Use the Police tab";
+    if(auto why=lock(q))return why;
+    if(q.bay>=0&&UL::onTrial())return "Return the test car first";
+    return localBlock();
+  }
   void build(){
     all.clear();
-    int stop[]={12,10,0,3,13,8,7,2,6,5,4,15};
-    for(int d=0;d<12;d++){
-      vec3 p=hStopPoint(stop[d])-vec3{3.2f,0,0};
+    for(int d=0;d<DS_COUNT;d++){
+      vec3 p=districtArrival(d);
       add(DISTRICTS,DS_NAME[d],p,hKey[d],BI_TRANSIT,cityUse[d]);
     }
     for(int i=0;i<venueCount;i++){
@@ -840,6 +902,8 @@ struct CityTravel {
     add(PLAY,"THE PIT",LAP_AT,0xfba32c,BI_JOB,"Time trial");
     for(auto &q:SPOTS)add(PLAY,q.name,q.p,0xff83c4,BI_SKATE,"Skate spot");
     if(missions.done&2)for(auto &q:RACES)add(PLAY,q.name,q.gate[0],0xff916d,BI_JOB,"Street race");
+    for(int k=0;k<ChromeArt::count;++k)
+      add(SHOPS,ChromeArt::name(k),ChromeArt::point(k),ChromeArt::accent(k),BI_HOSPITAL,"PATCH   /   Chrome clinic");
     add(SHOPS,"SAFEHOUSE",SAFE.p,0x71ffb4,BI_FRIEND);
     add(SHOPS,"GARAGE",HX_Garage.p,0x65eaff,BI_CAR);
     add(SHOPS,"NIGHT MARKET",HX_Market.p,0xffdb4d,BI_MARKET);
@@ -848,7 +912,23 @@ struct CityTravel {
       if(b.icon==BI_SUBWAY)add(LINE,b.name,b.p,b.col,b.icon);
       if(b.icon==BI_HOSPITAL||b.icon==BI_PRECINCT)add(SHOPS,b.name,b.p,b.col,b.icon);
     }
+    // Registry, not transient HUD blips. Locked stops stay discoverable.
+    static constexpr const char *roles[]={
+      "Race board, workshop & used cars","Personal collection & workshop",
+      "Dealer & test drives","Sell cars & buy night parts","Salvage & night parts",
+      "Street meet & rival challenges","Show meet & rival challenges"
+    };
+    static_assert(std::size(roles)==Bay::count);
+    for(int i=0;i<Bay::count;++i)
+      all.push_back({Bay::title(i),roles[i],Bay::door(i),Bay::sites[i].colour,UNDERGROUND,
+                     i==0||i>=5?BI_JOB:i==1||i==2?BI_CAR:BI_MONEY,-1,i});
+    for(int i=0;i<14;i++){
+      bool goal=i==NW::dutyDestination();
+      auto detail=goal?(NW::joining?"Recruitment entrance":"Current assignment"):i==1?"Career intake":"Station entrance";
+      all.push_back({NW::houseName(i),detail,NW::door(i),goal?0xffcc48u:0x64dcffu,POLICE,BI_PRECINCT,-1,-1,i});
+    }
     for(auto &b:gDash.blips){
+      if(leaseMarker(b))continue;
       if(b.icon==BI_LAST||b.icon==BI_JOB||b.icon==BI_MISSION||b.icon==BI_DEAL||b.icon==BI_STUNT)
         add(PLAY,b.name,b.p,b.col,b.icon,b.icon==BI_LAST?"Last Call":b.icon==BI_MISSION?"Neighborhood":nullptr);
       if(b.icon==BI_SPRAY||b.icon==BI_GUN||b.icon==BI_MARKET||b.icon==BI_CAR)add(SHOPS,b.name,b.p,b.col,b.icon);
@@ -862,6 +942,11 @@ struct CityTravel {
   }
   void open(){
     active=true;t=0;build();filter(DISTRICTS);
+    if(NW::active()||NW::joining){
+      filter(POLICE);pick=NW::dutyDestination();
+      if(pick<0)pick=std::clamp(int(districtAt(hero.p)),0,13);
+      return;
+    }
     int target=-1;float best=19;
     auto e=chart.view();
     for(int i=0;i<(int)all.size();i++){
@@ -879,6 +964,35 @@ struct CityTravel {
       for(auto &n:life.npc)if(n.on&&len2(n.p-a)<1.1f)return true;
       return false;
     };
+    if(q.group==POLICE){
+      for(float z:{2.2f,2.7f,1.68f,3.15f})for(float x:{0.f,.85f,-.85f,1.54f,-1.54f}){
+        auto a=q.p+vec3{x,0,z};a.y=W.ground(a.x,a.z,1.55f).y;
+        if(fabsf(a.y-CURB)>.22f||occupied(a)||!Player::roomAt(a))continue;
+        bool free=true;
+        for(auto &c:cars.v)if(c.on&&fabsf(c.p.y-a.y)<2.9f){
+          auto d=flat(a-c.p);
+          if(fabsf(dot(d,c.fwd()))<c.s().half.x+.52f&&fabsf(dot(d,c.right()))<c.s().half.z+.52f){free=false;break;}
+        }
+        if(free){at=a;yaw=radiansTo(a,q.p);return true;}
+      }
+      return false;
+    }
+    if(q.bay>=0){
+      // These shutters face south. Keep Dex facing the entrance, within
+      // Bay::find range and on the walking surface, even on a busy street.
+      for(float z:{0.f,.54f,-.41f,1.08f,1.6f})for(float x:{0.f,.7f,-.7f,1.32f,-1.32f,1.93f,-1.93f}){
+        vec3 a=Bay::door(q.bay)+vec3{x,0,z};
+        a.y=W.ground(a.x,a.z,1.4f).y;
+        if(fabsf(a.y-CURB)>.14f||occupied(a)||!Player::roomAt(a))continue;
+        bool clear=true;
+        for(auto &v:cars.v)if(v.on&&fabsf(v.p.y-a.y)<2.9f){
+          auto d=flat(a-v.p),h=v.s().half;
+          if(fabsf(dot(d,v.fwd()))<h.x+.52f&&fabsf(dot(d,v.right()))<h.z+.52f){clear=false;break;}
+        }
+        if(clear){at=a;yaw=radiansTo(a,Bay::wall(q.bay));return true;}
+      }
+      return false;
+    }
     if(q.door>=0){
       auto &d=venues[q.door];
       yaw=d.facing();
@@ -890,6 +1004,16 @@ struct CityTravel {
         if((allowCrowd||!occupied(a))&&Player::roomAt(a)){at=a;return true;}
       }
       return false;
+    }
+    if(q.group==SHOPS)for(int j=0;j<ChromeArt::count;++j){
+      if(len2(q.p-ChromeArt::point(j))>.01f)continue;
+      for(float z:{.35f,.86f,1.35f,1.77f})for(float x:{0.f,.72f,-.72f,1.18f,-1.18f}){
+        vec3 a=q.p+vec3{x,0,z};
+        float y=W.ground(a.x,a.z,1.4f).y;
+        if(fabsf(y-CURB)>.14f)continue;
+        a.y=y;
+        if(!occupied(a)&&Player::roomAt(a)){at=a;yaw=-PI*.5f;return true;}
+      }
     }
     bool found=false;float score=1e6f;
     const bool deck=q.p.y>10&&q.p.z>944&&q.p.x<-575&&q.p.x>-780;
@@ -906,6 +1030,7 @@ struct CityTravel {
       }
     }
     yaw=deck?PI:radiansTo(at,q.p);
+    if(q.group==DISTRICTS&&districtAt(q.p)>=DS_OLD_TOWN)yaw=-PI*.5f;
     return found;
   }
   static float radiansTo(vec3 from,vec3 p){
@@ -913,11 +1038,16 @@ struct CityTravel {
     return len2(d)>.1f?atan2f(d.z,d.x):0.f;
   }
   bool travel(){
-    if(list.empty()||localBlock())return false;
+    if(list.empty()||blocked(all[list[pick]]))return false;
     Stop q=all[list[pick]];vec3 p;float yaw=0;
     if(!landing(q,p,yaw)){
       W.stream(hero.p,hero.v,true);
       retry=t+2;return false;
+    }
+    if(NW::active()){
+      NW::travelPrecinct(q.precinct,p,yaw);
+      active=false;chart.drag=false;arrived=true;chart.wayT=9;
+      snd.play(SX_TAPE,.38f,0,1.27f);return true;
     }
     if(hero.riding()){
       Vehicle &c=cars.v[hero.veh];c.in=VehCtl();c.in.hand=true;c.driver=DR_NONE;
@@ -931,7 +1061,9 @@ struct CityTravel {
     return true;
   }
   float wide()const{return std::min(376.f,ink.W*.404f);}
-  int visible()const{return std::max(1,std::min(int(list.size()),int((ink.H-237)/40)));}
+  static constexpr float rowsY=183;
+  float stride()const{return group==UNDERGROUND||group==POLICE?57.f:40.f;}
+  int visible()const{return std::max(1,std::min(int(list.size()),int((ink.H-rowsY-81)/stride())));}
   int top()const{return std::max(0,std::min(pick-visible()/2,(int)list.size()-visible()));}
   static bool button(vec2 p){return p.x>=32&&p.x<=256&&p.y>=154&&p.y<199;}
   bool input(Input &in,float dt,int dx,int dy,float wh,bool click,vec2 mouse){
@@ -948,8 +1080,10 @@ struct CityTravel {
     float w=wide();
     if(click&&mouse.x>=16&&mouse.x<w+16&&mouse.y>=76&&mouse.y<144){
       filter(int((mouse.x-16)*3/w)+3*int((mouse.y-76)/34));tick();
-    }else if(click && mouse.x>=16&&mouse.x<w+16&&mouse.y>=156&&mouse.y<156+visible()*40){
-      pick=top()+int((mouse.y-156)/40);tick();
+    }else if(click&&mouse.x>=16&&mouse.x<w+16&&mouse.y>=144&&mouse.y<175){
+      filter(mouse.x<16+w*.5f?UNDERGROUND:POLICE);tick();
+    }else if(click&&mouse.x>=16&&mouse.x<w+16&&mouse.y>=rowsY&&mouse.y<rowsY+visible()*stride()){
+      pick=top()+int((mouse.y-rowsY)/stride());tick();
     }else if(click&&mouse.x>=w+16){
       float best=19;
       for(int i=0;i<(int)list.size();i++){
@@ -975,43 +1109,83 @@ struct CityTravel {
     auto C=[](unsigned x,float a=1){return Ink::C(x,a);};
     auto &s=all[list[pick]];auto dark=C(0x071525),aqua=C(0x5cffe3),white=C(0xf4fcff);
     map.at={70,-146};map.k=std::min((u-l-76)/3660,(h-193)/2450);map.mid={cx,h*.5f-12};
+    if(group==UNDERGROUND){
+      // Frame the actual seven doorways, leaving room for the label rails.
+      map.at={50,330};map.mid={cx,h*.5f};
+      map.k=std::min((u-l-120)/1440,(h-250)/1230);
+    }
     ink.box(0,0,u,h,0,C(0x061325));chart.render(map,0);
     ink.grad(0,0,u,166,C(0x040d18,.93f),C(0x040d18,0));
     ink.grad(0,h-155,u,155,C(0x040d18,0),C(0x040d18,.94f));
     auto to=[&](vec3 p){return map.to({p.x,p.z});};
     auto from=to(hero.p),at=to(s.p);
-    for(int i=0;i<32;i+=2)ink.line(from+(at-from)*(i/32.f),from+(at-from)*((i+1)/32.f),1.85f,C(0x95ffe5,.84f));
-    ink.disc(from.x,from.y,7,aqua,2,dark);
+    bool route=group!=UNDERGROUND||(from.x>l&&from.x<u-16&&from.y>98&&from.y<h-96);
+    if(route&&!lock(s))for(int i=0;i<32;i+=2)ink.line(from+(at-from)*(i/32.f),from+(at-from)*((i+1)/32.f),1.85f,C(0x95ffe5,.84f));
+    if(route)ink.disc(from.x,from.y,7,aqua,2,dark);
     for(int id:list)if(id!=list[pick]){
       auto &q=all[id];vec2 b=to(q.p);
-      ink.disc(b.x,b.y,6,C(q.col),1.7f,dark);
+      if(group==UNDERGROUND||group==POLICE)chart.blip(b.x,b.y,{q.p,lock(q)?0x788ca3:q.col,q.icon,false,nullptr},t,16);
+      else ink.disc(b.x,b.y,6,C(q.col),1.7f,dark);
     }
     ink.ring(at.x,at.y,20+2*sinf(t*5),2,C(s.col,.9f));
     chart.blip(at.x,at.y,{s.p,s.col,s.icon,false,nullptr},t,23);
-    int d=districtAt(s.p);
+    if(group==UNDERGROUND){
+      float d=at.x<cx?1.f:-1.f;
+      vec2 stem{at.x+35*d,at.y+(at.y<map.mid.y?-29.f:29.f)};
+      auto colour=lock(s)?C(0xffbb7a):C(s.col);
+      ink.line(at+(stem-at)*.54f,stem,1.8f,colour);
+      ink.line(stem,stem+vec2{d*95,0},1.8f,colour);
+      float x=stem.x+(d<0?-95:0),y=stem.y+(stem.y<at.y?-24:1);
+      ink.box(x,y,95,23,2,C(0x071525,.97f));
+      ink.fit(FN_CAPS,13,x+47.5f,y+11.5f,colour,lock(s)?"LOCKED":Bay::sites[s.bay].sign,87,0);
+    }
+    int d=s.precinct>=0?s.precinct:districtAt(s.p);
     ink.text(FN_CAPS,14,l+16,33,C(s.col),fmt("HALCYON   /   %s",DS_NAME[d]));
     ink.fit(FN_STEN,32,l+16,66,white,s.title,u-l-55);
     ink.fit(FN_CAPS,15,l+16,h-65,white,s.detail,u-l-48);
-    ink.fit(FN_BODY,15,l+16,h-37,C(0xbce5ea),fmt("%.2f KM     /     %s",len(flat(s.p-hero.p))*.001f,hero.riding()?"Vehicle stays here":"Arrive on foot"),u-l-48);
+    ink.fit(FN_BODY,15,l+16,h-37,C(0xbce5ea),fmt("%.2f KM     /     %s",len(flat(s.p-hero.p))*.001f,lock(s)?lock(s):group==POLICE&&NW::active()?(NW::dutyDestination()==s.precinct?"Restart at this assignment":NW::dutyDestination()>=0?"Pause call and start free patrol":"Start at station entrance"):hero.riding()?"Vehicle stays here":s.bay>=0?"Arrive at the entrance":"Arrive on foot"),u-l-48);
     ink.box(16,16,w,h-32,10,C(0x081629,.98f),C(0x101a2b,.97f),1,C(0x29556d));
     ink.text(FN_STEN,26,32,46,white,"FAST TRAVEL");
     ink.text(FN_CAPS,13,w-2,46,aqua,fmt("%02d / %02d",pick+1,int(list.size())),1);
-    for(int i=0;i<GROUPS;i++){
+    for(int i=0;i<UNDERGROUND;i++){
       float x=16+(i%3)*w/3, y=76+i/3*34;
       ink.box(x+3,y,w/3-6,29,4,i==group?aqua:C(0x1b3149));
       ink.fit(FN_CAPS,13,x+w/6,y+14.5f,i==group?dark:white,tabs[i],w/3-10,0);
     }
+    bool night=group==UNDERGROUND;
+    for(int tab:{UNDERGROUND,POLICE}){
+      float start=19+(tab==POLICE?w*.5f:0),width=w*.5f-6;
+      bool hot=group==tab;
+      auto accent=tab==POLICE?C(0x79dafb):aqua;
+      ink.box(start,144,width,31,4,hot?accent:C(tab==POLICE?0x123859:0x10333e));
+      if(tab==POLICE)ink.icon(IC_SHIELD,start+width*.19f,159.5f,18,hot?dark:accent);
+      ink.fit(FN_CAPS,15,start+width*(tab==POLICE?.56f:.5f),159.5f,hot?dark:accent,tabs[tab],width-12,0);
+    }
     int start=top();
     for(int i=start;i<std::min((int)list.size(),start+visible());i++){
-      auto &q=all[list[i]];float y=156+(i-start)*40.f;
-      bool over=mouse.x>=16&&mouse.x<w+16&&mouse.y>=y&&mouse.y<y+40;
+      auto &q=all[list[i]];float y=rowsY+(i-start)*stride();
+      bool over=mouse.x>=16&&mouse.x<w+16&&mouse.y>=y&&mouse.y<y+stride();
+      if(night||group==POLICE){
+        bool chosen=i==pick,sealed=lock(q);
+        unsigned col=sealed?0x788ca3:q.col;
+        ink.box(24,y+1,w-16,52,4,C(col,chosen?.22f:over?.12f:.05f));
+        ink.box(25,y+5,3,44,1,C(col));
+        chart.blip(50,y+27,{q.p,col,q.icon,false,nullptr},t,21);
+        ink.fit(FN_CAPS,17,72,y+17,sealed?C(0xb9c6d6):white,q.title,w-145);
+        std::string info=DS_NAME[q.precinct>=0?q.precinct:districtAt(q.p)];
+        info+="  /  ";info+=q.detail;
+        ink.fit(FN_BODY,13,72,y+37,C(0xb5cddd),info,w-85);
+        if(sealed)ink.text(FN_CAPS,11,w-9,y+17,C(0xffbb7a),"LOCKED",1);
+        else if(chosen)ink.icon(IC_CHEV,w-7,y+17,13,aqua,{},PI*.5f);
+        continue;
+      }
       if(pick==i||over)ink.box(24,y,w-16,39,4,C(q.col,pick==i?.24f:.09f));
       ink.box(27,y+4,3,32,1,C(q.col));
       ink.fit(FN_CAPS,14,40,y+12,white,q.title,w-92);
       ink.fit(FN_BODY,12.5f,40,y+29,C(0xa6cee2),q.group==DISTRICTS||q.detail==DS_NAME[districtAt(q.p)]?q.detail:std::string(DS_NAME[districtAt(q.p)])+"   /   "+q.detail,w-62);
       if(pick==i)ink.icon(IC_CHEV,w-7,y+20,13,aqua,{},PI*.5f);
     }
-    const char* reason=retry>t?"No clear landing. Try again":localBlock();
+    const char* reason=retry>t?"No clear landing. Try again":blocked(s);
     ink.box(28,h-78,w-24,42,5,reason?C(0x512436):C(0xffcc48));
     ink.fit(FN_CAPS,16,16+w*.5f,h-57,reason?white:dark,reason?reason:Gamepad::connected?"A     /     TRAVEL":"ENTER     /     TRAVEL",w-40,0);
     ink.fit(FN_BODY,12,16+w*.5f,h-25,C(0xbed0dd),Gamepad::connected?"LB / RB  Category       D-PAD  Select       B  Back":ink.mark("A")+" / D  Category      "+ink.mark("W")+" / S  Select      Esc  Back",w-30,0);

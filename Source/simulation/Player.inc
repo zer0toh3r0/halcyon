@@ -6,13 +6,15 @@
 // ============================================================================
 
 static Look crewOf(const Vehicle &c) {
-  if (c.s().cls == VC_CAR) return CarArt::crewLook(c.gen, c.driver);
   VehS o;
   o.gen = c.gen;
   o.kind = (int16_t)c.kind;
   o.driver = (int8_t)c.driver;
   o.col = c.col;
-  return driverLook(o);
+  auto l=c.s().cls==VC_CAR?CarArt::crewLook(c.gen,c.driver):driverLook(o);
+  if(c.s().cls==VC_CAR&&roadCrew(o)>=0)l=crewColours(l,roadCrew(o));
+  l.lcSeated=false;
+  return l;
 }  // the person seen at the controls, for when he is pulled out
 namespace under {
 struct GunSpec {
@@ -85,7 +87,7 @@ struct Player {
     float t = 0;
   } alarm;
   int nearVeh = -1;  // nearVeh: something he could get into from here, for the HUD. sitD: how long climbing in takes
-  int lockNpc = -1, lockCar = -1;
+  int lockNpc = -1, lockCar = -1, lockUnit = -1;
   vec3 aimDir{1, 0, 0}, aimAt, camEye, camHub;
   bool aiming = false, byMouse = false, sighting = false, lookBack = false;  // byMouse: the last shot came from the mouse, or while it was aiming. sighting: he
                                                                               // looks along the gun, with the mouse or at whom he holds with Q
@@ -153,6 +155,9 @@ struct Player {
   }
   void mode(PMode m) {
     railCharge = 0;
+    Chrome::rig.fold();
+    idleClip = -1;
+    idleT = 0;
     hero.mode = m;
     sinceMode = 0;
     deckBuf = 0;
@@ -738,7 +743,7 @@ struct Player {
     arms(in, dt);
     if (hero.mode != PM_FOOT) return;
     mouseT = in.mx != 0 || in.my != 0 ? 3 : mouseT - dt;
-    turn = aiming && in.down[K_Q] && lockNpc < 0 && lockCar < 0 && mouseT < 0 ? axis(in, K_RIGHT, K_LEFT) : 0;
+    turn = aiming && in.down[K_Q] && lockNpc < 0 && lockCar < 0 && lockUnit < 0 && mouseT < 0 ? axis(in, K_RIGHT, K_LEFT) : 0;
     if (turn != 0) {
       vec3 c = norm(flat(hero.look));
       w = c * dot(w, c);
@@ -747,7 +752,7 @@ struct Player {
     sneaking = in.down[K_X] && ground;
     bool sprint = in.down[K_MANUAL] && wl > .1f && !aiming && windedT <= 0;
     if (sprint) {
-      hero.stamina -= dt / 14;
+      hero.stamina -= dt / (Chrome::rig.active(Chrome::TENDON)?24:14);
       if (hero.stamina <= 0) {
         hero.stamina = 0;
         windedT = 2.5f;
@@ -755,7 +760,9 @@ struct Player {
     } else
       hero.stamina = std::min(1.f, hero.stamina + dt / 9);
     windedT -= dt;
-    float top = sneaking ? 1.6f : aiming ? 2.3f : sprint ? 7.1f : 4.0f;
+    const bool boost=Chrome::rig.active(Chrome::TENDON);
+    float top = sneaking ? 1.6f : aiming ? 2.3f : sprint ? (boost?9.25f:7.1f) : 4.0f;
+    if(Chrome::rig.slow>0)top*=1.46f;
     if (slope.y < .9f) top *= lerpM(.55f, 1.f, sat((slope.y - .6f) / .3f));
     if(act!=A_HIT || hero.weapon==WP_SAW || feel.stop<=0)actT+=dt;
     if (act == A_ROLL) {
@@ -776,7 +783,8 @@ struct Player {
         startClimb(l);
         return;
       }
-      vy = sprint ? 4.9f : 4.55f;
+      vy = (sprint ? 4.9f : 4.55f)*(boost?1.26f:1.f);
+      if(boost){Chrome::rig.spring=.34f;snd.play(SX_SPRING,.36f,0,sprint?1.07f:.93f);}
       ground = false;
       airT = 0;
       airTop = hero.p.y;
@@ -808,15 +816,15 @@ struct Player {
       return;
     }
     idleT = gait > .1f || aiming || act != A_MOVE || holdT > 0 || sneaking || heavy() ? 0 : idleT + dt;  // nobody stretches with a running saw in his hand
-    if (idleT > 9 && idleClip < 0) {
+    if (hero.weapon != WP_FISTS && idleT > 9 && idleClip < 0) {
       idleClip = r.i(3);
       actT = 0;
       blend(.25f);
     }
-    if (idleClip >= 0 && (idleT == 0 || actT > idler().len())) {
+    if (idleClip >= 0 && (hero.weapon == WP_FISTS || idleT == 0 || actT > idler().len())) {
       idleClip = -1;
       idleT = 0;
-      blend(.25f);
+      if (act == A_MOVE) blend(.25f);
     }
   }
   const Clip &idler() const {
@@ -962,8 +970,25 @@ struct Player {
     return n.p + vec3{0, n.rag >= 0 ? .25f : 1.15f, 0};
   }
   bool gunOut() const { return isGun(hero.weapon); }
-  // The person or vehicle nearest to a direction, preferring people. Returns false when there is nobody.
-  bool pick(vec3 o, vec3 d, float range, float cone, int &npc, int &car) const {
+  // Match Police::trace without ever mixing a tactical ID into the
+  // pedestrian pool. Manual aim and optic rays retain their exact hit point.
+  bool enforcementAim(int id,vec3 &at)const {
+    if(NW::active())return NW::fieldAim(id,at);
+    if(id<0||id>=20||police.suppressed())return false;
+    if(id<8){
+      const MachineS &m=id<5?(const MachineS&)police.warden[id]:
+         id<7?(const MachineS&)police.watcher[id-5]:(const MachineS&)police.heli;
+      if(!m.on||m.dead||(id<5&&!m.angry)||(id==7&&police.heli.down))return false;
+      at=m.p+vec3{0,id<5?2.1f:0.f,0};
+    }else{
+      const auto &n=police.team[id-8];
+      if(!n.on||n.out)return false;
+      at=n.p+vec3{0,1.15f-n.crouch*.48f,0};
+    }
+    return true;
+  }
+  // The person or vehicle nearest to a direction, preferring people.
+  bool pick(vec3 o, vec3 d, float range, float cone, int &npc, int &car, int *unit=nullptr) const {
     float best = 1e9f;
     npc = car = -1;
     for (int i = 0; i < NPC_ALL; i++) {
@@ -979,6 +1004,20 @@ struct Player {
         best = s;
         npc = i;
       }
+    }
+    if(unit){
+      *unit=-1;
+      if(gunOut()&&(police.tier>=2||NW::active()))for(int i=NW::active()?20:0;i<(NW::active()?24:20);++i){
+        vec3 p;
+        if(!enforcementAim(i,p))continue;
+        float l=len(p-o);
+        if(l<.1f||l>range)continue;
+        float c=dot((p-o)/l,d);
+        float score=l*.04f+(1-c)*4-(NW::active()?1.5f:0.f);
+        if(c<cone||score>=best||!W.clear(o,p))continue;
+        best=score;npc=-1;*unit=i;
+      }
+      if(*unit>=0)return true;
     }
     if (npc < 0)
       for (auto &c : cars.v) {
@@ -1018,6 +1057,7 @@ struct Player {
     float t = wall;
     for (int i = 0; i < NPC_ALL; i++)
       if (life.npc[i].on) t = std::min(t, bodyOf(i, o, f));
+    police.trace(o,f,t);
     const vec3 at = o + f * t;
     return t == wall && dot(at - eye, f) < 1 ? eye + f * 20 : at;
   }
@@ -1042,7 +1082,7 @@ struct Player {
     feel.step(dt,hero.weapon);
     braced=in.down[K_AIM] || in.down[K_Q];
     loading(dt);
-    fireT -= dt;
+    fireT -= dt*(Chrome::rig.slow>0?1.62f:1.f);
     holdT = std::max(0.f, holdT - dt);
     flashT = std::max(0.f, flashT - dt);
     kick = damp(kick, 0, 14, dt);
@@ -1050,8 +1090,8 @@ struct Player {
     vec3 eye = optics.live ? optics.eye() : hero.p + vec3{0, 1.45f, 0};
     if (in.hit[K_Q]) {
       int n0 = lockNpc;
-      if (!pick(eye, norm(flat(hero.look)), 42, .55f, lockNpc, lockCar)) pick(eye, yawDir(hero.yaw), 42, .2f, lockNpc, lockCar);
-      if (lockNpc >= 0 && lockNpc == n0) pick(eye, yawDir(hero.yaw), 42, .55f, lockNpc, lockCar);
+      if (!pick(eye, norm(flat(hero.look)), 42, .55f, lockNpc, lockCar,&lockUnit)) pick(eye, yawDir(hero.yaw), 42, .2f, lockNpc, lockCar,&lockUnit);
+      if (lockNpc >= 0 && lockNpc == n0) pick(eye, yawDir(hero.yaw), 42, .55f, lockNpc, lockCar,&lockUnit);
     }
     const bool tube = hero.weapon == WP_RPG, saw = hero.weapon == WP_SAW, bore = saw && sawT > .8f && (in.down[K_KICK] || in.down[K_FIRE]);
     // A gun that was fired with the mouse goes on pointing where he looks for as long as it is up. The keys leave it on what they had picked.
@@ -1080,6 +1120,8 @@ struct Player {
     } else railCharge = 0;
     if (fire) byMouse = click;
     bool q = in.down[K_Q], mouse = (optics.live && !q && gunOut() && (fire || wantT > 0)) || in.down[K_AIM] || (click && (gunOut() || saw)) || (byMouse && gunOut() && (holdT > 0 || wantT > 0));
+    vec3 lockedAt{};
+    if(!q||!gunOut()||!enforcementAim(lockUnit,lockedAt)||len(lockedAt-eye)>55)lockUnit=-1;
     if (!q || (lockNpc >= 0 && (!life.npc[lockNpc].on || len(chestOf(lockNpc) - eye) > 55)) || (lockCar >= 0 && !cars.v[lockCar].on)) lockNpc = lockCar = -1;
     if (int a, b; lockNpc >= NPC_N && life.npc[lockNpc].rag >= 0 && pick(eye, aimDir, 42, .55f, a, b) && a >= NPC_N)
       lockNpc = a;  // one policeman down: on to the next
@@ -1090,7 +1132,8 @@ struct Player {
     sighting = q || in.down[K_AIM] || (mouse && gunOut());
     if (aiming) {
       vec3 at;
-      if (lockNpc >= 0)
+      if (lockUnit >= 0)at=lockedAt;
+      else if (lockNpc >= 0)
         at = chestOf(lockNpc);
       else if (lockCar >= 0)
         at = cars.v[lockCar].at({0, cars.v[lockCar].s().cy, 0});
@@ -1103,11 +1146,13 @@ struct Player {
         at = camEye + hero.look * (t + 2.2f);
         if (dot(at - eye, hero.look) < 2) at = eye + hero.look * 20;
       } else {
-        int n, c;
+        int n, c, unit;
         vec3 f = q ? norm(flat(hero.look)) : yawDir(hero.yaw);
         at = eye + f * 30 - vec3{0, .1f, 0};
-        if (fire && pick(eye, f, 30, .91f, n, c))
-          at = n >= 0 ? chestOf(n) : cars.v[c].at({0, cars.v[c].s().cy, 0});
+        if (fire && pick(eye, f, 30, .91f, n, c,&unit)) {
+          if(unit>=0)enforcementAim(unit,at);
+          else at = n >= 0 ? chestOf(n) : cars.v[c].at({0, cars.v[c].s().cy, 0});
+        }
         else if (tube && !q)
           at = eye + norm(flat(hero.look)) * 40;
         else if (holdT > 0 && !q)
@@ -1141,7 +1186,7 @@ struct Player {
         struck = true;
         blow();
       }
-      if (actT > actD * .72f && queued && clip != &CL_KICK) {
+      if (actT > actD * ((hero.weapon==WP_FISTS&&Chrome::blades())?.84f:.72f) && queued && clip != &CL_KICK) {
         queued = false;
         swing(false);
       } else if (actT > actD) {
@@ -1183,6 +1228,14 @@ struct Player {
       clipHit = at[combo % 3];
       combo++;
     }
+    if(!leg && hero.weapon==WP_FISTS && Chrome::blades()){
+      const bool finisher=clip==&CL_HOOK;
+      clipHit=finisher?.22f:.16f;
+      go(A_HIT,finisher?.62f:.48f,Chrome::rig.sleeve<.15f?.096f:.058f);
+      struck=false;
+      snd.play(finisher?SX_EDGE_RISE:SX_EDGE_CUT,finisher?.84f:.76f,clip==&CL_JAB?-.24f:.24f);
+      return;
+    }
     go(A_HIT, clip->len(), .07f);
     struck = false;
     snd.play(SX_SWING, .4f, 0, leg ? .8f : hero.weapon == WP_BAT ? .7f : 1.1f);
@@ -1190,7 +1243,9 @@ struct Player {
   void blow() {  // the moment a fist, boot or bat arrives
     bool bat = clip == &CL_BAT, leg = clip == &CL_KICK;
     vec3 f = yawDir(hero.yaw), o = hero.p + vec3{0, leg ? .95f : 1.3f, 0};
-    float reach = bat ? 1.55f : leg ? 1.25f : 1.05f;
+    const bool edge=!bat&&!leg&&hero.weapon==WP_FISTS&&Chrome::blades();
+    float reach = edge ? 1.84f : bat ? 1.55f : leg ? 1.25f : 1.05f;
+    if(edge)Chrome::rig.stress(10);
     int bi = -1;
     float bd = reach + .2f;
     for (int i = 0; i < NPC_ALL; i++) {
@@ -1199,17 +1254,28 @@ struct Player {
       vec3 d = n.p - hero.p;
       float l = len(flat(d));
       if (l < bd && fabsf(d.y) < 1.2f && dot(norm(flat(d)), f) > .3f) {
+        if(edge && W.ray(o,norm(flat(d)),l,true)<l-.16f)continue;
         bd = l;
         bi = i;
       }
+    }
+    float reachTo=W.ray(o,f,bd,true);
+    int hcpd=police.trace(o,f,reachTo);
+    if(hcpd>=0){
+      police.strike(hcpd,o+f*reachTo,f,edge?1.2f:bat?.48f:leg?.3f:.16f,DR_PLAYER);
+      feel.contact(.94f);shake=std::max(shake,.1f);
+      snd.play(edge?SX_EDGE_BODY:SX_PUNCH,.72f);
+      return;
     }
     if (bi >= 0) {
       bool down = life.npc[bi].rag >= 0;
       vec3 at = down ? chestOf(bi) : life.npc[bi].p + vec3{0, leg ? 1.0f : 1.4f, 0};
       float k = bat ? 5.5f : leg ? 4.4f : clip == &CL_HOOK ? 4.2f : 1.6f;
-      life.hit(bi, at, f * k + vec3{0, k * .22f, 0}, bat ? .5f : leg ? .3f : .15f);
+      if(edge){k=6.7f;feel.contact(1.13f);snd.play(SX_EDGE_BODY,.87f,clip==&CL_JAB?.16f:-.16f,clip==&CL_HOOK?.89f:1.f);shake=std::max(shake,.088f);}
+      life.hit(bi, at, f * k + vec3{0, k * .22f, 0}, edge?1.16f:bat ? .5f : leg ? .3f : .15f);
       gEvents.push(EV_PUNCH, at, k, bi, 0);
       gEvents.push(EV_PED_HIT, at, k, bi, 0);
+      if(edge)return;
       if(hero.weapon==WP_SAW) {
         snd.play(SX_PUNCH,.8f,0,bat?.8f:1);
         shake=std::max(shake,.10f);
@@ -1224,16 +1290,18 @@ struct Player {
     int c = -1;
     float t = carsRay(o, f, reach, &c);
     if (c >= 0) {
-      cars.hurt(c, o + f * t, f, bat ? .03f : .008f, 0);
-      snd.play(SX_THUD, .7f, 0, bat ? 1.2f : 1);
-      if(hero.weapon!=WP_SAW){feel.contact(bat?1:.6f);snd.play(SX_BATSTONE,bat?.62f:.29f,0,.85f);}
+      cars.hurt(c, o + f * t, f, edge?.067f:bat ? .03f : .008f, 0);
+      if(edge){feel.contact(.95f);snd.play(SX_EDGE_SOLID,.8f,0,.91f);}
+      else snd.play(SX_THUD, .7f, 0, bat ? 1.2f : 1);
+      if(!edge&&hero.weapon!=WP_SAW){feel.contact(bat?1:.6f);snd.play(SX_BATSTONE,bat?.62f:.29f,0,.85f);}
       gEvents.push(EV_PUNCH, o + f * t, 1, -1, 0);
       shake = std::max(shake, .08f);
       return;
     }
     if (W.ray(o, f, reach, true) < reach) {
-      snd.play(SX_THUD, .4f, 0, 1.4f);
-      if(hero.weapon!=WP_SAW){feel.contact(bat?.92f:.53f);snd.play(SX_BATSTONE,bat?.59f:.24f);}
+      if(edge){feel.contact(.82f);snd.play(SX_EDGE_SOLID,.69f,0,1.08f);}
+      else snd.play(SX_THUD, .4f, 0, 1.4f);
+      if(!edge&&hero.weapon!=WP_SAW){feel.contact(bat?.92f:.53f);snd.play(SX_BATSTONE,bat?.59f:.24f);}
       gEvents.push(EV_PUNCH, o, .5f, -1, 0);
     }
   }
@@ -1362,6 +1430,13 @@ struct Player {
     const bool beat = sawTick > .11f;
     if (beat) sawTick = 0;
     const vec3 f = norm(flat(aimDir) + yawDir(hero.yaw) * .01f), o = hero.p + vec3{0, 1.05f, 0};
+    float reachTo=W.ray(o,f,1.35f,true);
+    int unit=police.trace(o,f,reachTo);
+    if(unit>=0){
+      bite=1;
+      if(beat)police.strike(unit,o+f*reachTo,f,.29f,DR_PLAYER);
+      return;
+    }
     // people. Whatever it is made of, the filling comes out in fluff
     for (int i = 0; i < NPC_ALL; i++) {
       const auto &n = life.npc[i];
@@ -1694,6 +1769,8 @@ struct Player {
         car = -1;
       }
     }
+    int extra=by==DR_COP?-1:police.trace(o,d,t);
+    if(extra>=0){npc=car=sol=-1;}
     if (pierced) *pierced = npc;
     if (falloff) dmg *= lerpM(1.f, falloff->low, smooth(falloff->full, falloff->none, t));
     const bool sameCrew = by == DR_GANG && self >= NPC_N && self < NPC_ALL && LCCrew::friendly(police.a[self - NPC_N]);
@@ -1711,6 +1788,10 @@ struct Player {
       if (t + .1f < range) fx.sparks(at, d * -2, 8);
     } else fx.add(o + d * .6f, d * 260, std::min(L / 260, .3f), .0045f, .003f, {8, 6, 3}, .9f, Fx::SPARK, 0);
     if (me) return t;
+    if(extra>=0){
+      police.strike(extra,at,d,dmg,by);
+      return t;
+    }
     if (npc >= 0) {
       if(by==DR_PLAYER && (hero.weapon==WP_PISTOL||hero.weapon==WP_SMG)) {
         const auto &p=gunplay::tune(hero.weapon);
@@ -1760,8 +1841,8 @@ struct Player {
     int best = -1;
     float bd = 1e9f;
     for (auto &c : cars.v) {
-      if (!carNear(c, hero.p, 4)) continue;
-      if ((c.up().y < .35f && !twoWheels(c)) || c.wrecked || len(c.v) > 7.5f || (c.driver > 0 && c.kind == VK_BUS && len(c.v) > 5.5f)) continue;
+      if (!carNear(c, hero.p, 4) || police.secureTransport(c)) continue;
+      if ((c.up().y < .35f && !twoWheels(c)) || c.wrecked || len(c.v) > 7.5f || (c.driver > 0 && coachBus(c.kind) && len(c.v) > 5.5f)) continue;
       vec3 l = c.local(hero.p + vec3{0, .5f, 0}), h = c.s().half;
       float d = len(vec3{std::max(0.f, fabsf(l.x) - h.x), std::max(0.f, fabsf(l.y - c.s().cy) - h.y), std::max(0.f, fabsf(l.z) - h.z)});
       if (d > (c.driver > 0 ? 3.2f : 3.6f)) continue;
@@ -1858,6 +1939,7 @@ struct Player {
     o.driver = 0;
     o.spinF = c.spin[0];
     o.spinR = c.spin[2];
+    if(NW::active() && NW::fieldDriving(c.id))return carSkel(o,look,0,1);
     return riderSkel(o, look, 0);
   }
   static PoseKey mirrored(PoseKey k) {
@@ -2082,7 +2164,7 @@ struct Player {
   // Whoever else was on board does not stay for the ride: the fare of a cab, some of the people on a bus.
   void emptyOut(const Vehicle &c, float sd) {
     static const float X[] = {3.6f, 2.7f, -1.6f, -2.6f};
-    const bool bus = c.kind == VK_BUS;
+    const bool bus = coachBus(c.kind);
     for (int n = bus ? 4 : c.kind == VK_CAB && !(c.lights & VL_TAXI) ? 1 : 0; n-- > 0;) {
       vec3 q = c.at({bus ? X[n] : -.9f, 0, sd * (c.s().half.z + .55f + .3f * (n & 1))});
       q.y = floorAt(q, c.p.y + .7f);
@@ -2343,15 +2425,19 @@ struct Player {
     {HX_Hospital3.p, HX_Hospital3.yaw, "DOCKSIDE GENERAL"},
     {HX_Hospital4.p, HX_Hospital4.yaw, "CINDERFIELDS CLINIC"}
 };
-    static const Refuge P[] = {
-    {HX_Station1.p, HX_Station1.yaw, "AUTHORITY CENTRAL"},
-    {HX_Station2.p, HX_Station2.yaw, "LOWMARKET WATCH"},
-    {HX_Station3.p, HX_Station3.yaw, "COMB PATROL"},
-    {HX_Station4.p, HX_Station4.yaw, "CINDERFIELDS WATCH"}
-};
-    const Refuge *t = law ? P : H;
+    // Release into the public forecourt of the nearest actual precinct.
+    // Keep hospitals and all historic mission coordinates unchanged.
+    static const auto P = []{
+      std::array<Refuge,DS_COUNT> a{};
+      for(int i=0;i<DS_COUNT;i++){
+        auto site=HCPD::station(i);
+        a[i]={site.p,atan2f(site.dir.z,site.dir.x),site.name};
+      }
+      return a;
+    }();
+    const Refuge *t = law ? P.data() : H;
     int b = 0;
-    for (int i = 1; i < 4; i++)
+    for (int i = 1; i < (law?DS_COUNT:4); i++)
       if (len(t[i].p - p) < len(t[b].p - p)) b = i;
     return t[b];
   }
@@ -2413,8 +2499,11 @@ struct Player {
         Vehicle &c = cars.v[hero.veh];
         const float jolt = e.mag * (c.s().mass > 4000 ? .55f : 1);
         shake = std::max(shake, sat(jolt / 16));
-        if (jolt > 8) hero.hurt((jolt - 8) * .008f);
-        if (hero.mode == PM_CAR && jolt > 27 && dot(c.local(e.p), vec3{1, 0, 0}) > 0) {
+        // The racing harness holds the driver through a front impact.
+        // Leave the camera kick, lost speed and ordinary street behaviour.
+        const bool harness=hero.mode==PM_CAR&&raceChassis(c);
+        if (jolt > 8) hero.hurt(harness?std::min(.025f,(jolt-8)*.001f):(jolt-8)*.008f);
+        if (!harness && hero.mode == PM_CAR && jolt > 27 && dot(c.local(e.p), vec3{1, 0, 0}) > 0) {
           c.broken |= 1u << VP_GLASS_F;
           sk = headFirst(seated(c, look), c.right());
           fx.shards(c.at({c.s().half.x * .3f, c.s().cy + c.s().half.y * .6f, 0}), c.fwd() * 6, 40);
@@ -2589,7 +2678,72 @@ struct Player {
       driving(k, dt);
     else if (hero.mode == PM_RAGDOLL)
       limp(k, dt);
+    updateRazors(dt);
     if (hero.mode != PM_BOARD) pose(dt);
+  }
+
+  // Advance in combat time, after interpreting input and before solving the arms.
+  // Power makes a slash available. Only a slash or deliberate guard draws steel.
+  void updateRazors(float dt) {
+    auto &rig = Chrome::rig;
+    if (hero.mode != PM_FOOT || hero.weapon != WP_FISTS || hero.dead || hero.busted || !Chrome::blades()) {
+      rig.fold();
+      return;
+    }
+    const bool cut = act == A_HIT && clip && clip != &CL_KICK && clip != &CL_BAT;
+    const bool guard = act == A_MOVE && aiming && sighting;
+    if (!cut && act != A_MOVE) {
+      rig.fold();
+      return;
+    }
+    // Leave room for another input after the follow-through, never cycle
+    // the motors between queued cuts. Moving off ends the grace period.
+    rig.bladeHold = cut ? .26f : len(hv) > .6f ? 0.f : std::max(0.f,rig.bladeHold-dt);
+    const bool draw = guard || rig.bladeHold > 0;
+    const float before = rig.sleeve;
+    if (draw != rig.armed) {
+      if (draw && before < .34f) snd.play(SX_EDGE_OUT,cut?.34f:.53f,-.28f);
+      if (!draw && before >= .34f) snd.play(SX_EDGE_IN,.32f,.12f);
+      rig.armed = draw;
+    }
+    // A cold draw is fully extended at 100 ms, before first contact at 160 ms.
+    rig.sleeve = sat(before + dt*(draw ? (cut ? 10.5f : 5.6f) : -3.55f));
+    if (before < .34f && rig.sleeve >= .34f) snd.play(SX_EDGE_OUT,cut?.21f:.33f,.39f,1.13f);
+  }
+
+  // Quiet, asymmetric street stance. Work in body space before solving the
+  // limbs, leaving the planted foot targets and stair corrections to moveBody.
+  void streetIdle(BodyIn &o, float w) const {
+    if (w <= 0) return;
+    const vec3 f = yawDir(hero.yaw), u{0,1,0}, r = cross(f,u);
+    float t = clock;
+    float breath = sinf(1.54f*t + .29f*sinf(.72f*t));
+    float load = sinf(.82f*t + .56f*sinf(.39f*t) - .85f);
+    load *= 1.33f-.33f*load*load;  // linger over the loaded leg
+    // The eyes lead each glance, the collar follows a little later.
+    auto glance = [](float sec) {
+      float a = fmodf(sec,17.6f);
+      return .45f*smooth(1.8f,2.44f,a)*smooth(4.33f,3.37f,a)
+            -.54f*smooth(8.5f,9.25f,a)*smooth(11.9f,10.76f,a)
+            -.16f*smooth(12.04f,12.42f,a)*smooth(13.45f,12.76f,a);
+    };
+    float watch = glance(t), turn = glance(t-.22f);
+    float settle = .5f-.5f*load*load;
+    o.pelvis += (r*(.035f*load) - u*(.013f+.018f*settle-.0045f*breath) - f*(.012f+.008f*load))*w;
+    o.hipR = norm(o.hipR + (u*(.043f*load) - f*(.104f+.038f*load))*w);
+    o.spine = norm(o.spine + (r*(-.044f*load) + f*(.021f-.028f*breath))*w);
+    o.shR = norm(o.shR + (f*(.078f-.26f*turn+.034f*load) - u*(.026f+.046f*load))*w);
+    o.look = norm(o.look + (r*(watch+.036f*load) + u*(.021f*breath+.083f*turn-.018f-.048f*settle))*w);
+    for (int q=0; q<2; ++q) {
+      float side = q ? 1.f : -1.f;
+      vec3 &hand = q ? o.haR : o.haL, &elbow = q ? o.elbR : o.elbL;
+      float lag = sinf(1.54f*t-.58f+.16f*side);
+      vec3 offset = r*(side*(.078f+.006f*breath)+.011f*load)
+                  + f*(.050f-.017f*side+.015f*lag-.019f*side*load)
+                  - u*(.517f+.006f*side-.006f*lag+.004f*side*load);
+      hand = lerpM(hand,shoulderAt(o,q)+offset,w);
+      elbow = lerpM(elbow,-f+r*(side*(.46f+.10f*load))-u*.31f,w);
+    }
   }
 
   // ---- the picture of him ----
@@ -2641,6 +2795,8 @@ struct Player {
       return o;
     }
     if (act == A_HIT && clip) {
+      if(hero.weapon==WP_FISTS && clip!=&CL_KICK && clip!=&CL_BAT && (Chrome::blades()||Chrome::rig.sleeve>.03f))
+        return Razor::Arc(clip,actT,clipHit,actD).body(b,hero.yaw,look);
       BodyIn o = poseBody(b, hero.yaw, keyAt(*clip, actT), look, 1);
       if (clip == &CL_BAT) {
         vec3 rt = cross(F, U);
@@ -2673,8 +2829,10 @@ struct Player {
         aimPose(o, aimDir, hero.weapon == WP_SMG, aimW, bodyKick());
       return o;
     }
-    if (idleClip >= 0 && act == A_MOVE) return poseBody(b, hero.yaw, keyAt(idler(), actT), look, grip);
+    if (idleClip >= 0 && act == A_MOVE && hero.weapon != WP_FISTS) return poseBody(b, hero.yaw, keyAt(idler(), actT), look, grip);
     BodyIn o = moveBody(b, hero.yaw, m, look, clock);
+    if (hero.mode==PM_FOOT && ground && act==A_MOVE && hero.weapon==WP_FISTS && !hero.dead && !hero.busted)
+      streetIdle(o,smooth(.83f,.045f,m.speed)*smooth(.45f,0,m.crouch)*(1-std::max(aimW,Chrome::rig.sleeve)));
     float gl = 0, gr = 0;
     if (ground && plat < 0) {
       auto at = [&](vec3 q) { return clampf(W.ground(q.x, q.z, hero.p.y + .36f).y - hero.p.y, -.30f, .36f); };
@@ -2719,6 +2877,20 @@ struct Player {
         o.pmL = e.pmL;
         o.pmR = e.pmR;
         o.look = norm(aimDir);
+      }
+    }
+    if(hero.weapon==WP_FISTS && Chrome::rig.sleeve>0 && Chrome::blades() && !hero.busted){
+      const float w=smooth(.04f,.93f,Chrome::rig.sleeve);
+      for(int q=0;q<2;++q){
+        float side=q?1.f:-1.f;
+        vec3 &hand=q?o.haR:o.haL,away=cross(F,U)*side,sh=shoulderAt(o,q);
+        float swing=.24f*dot(hand-sh,F);
+        hand=lerpM(hand,sh+F*(.295f+swing)+away*.124f-U*(.249f-.115f*aimW-swing*.6f),w);
+        vec3 &elbow=q?o.elbR:o.elbL, &palm=q?o.pmR:o.pmL;
+        elbow=lerpM(elbow,away*.8f-F*.6f-U,w);
+        // Roll the wrist through a neutral angle as the fingers close.
+        if (len(palm)<.01f) palm=restPalm(norm(hand-sh+F*.07f),cross(o.spine,o.shR),o.spine,q)*.07f;
+        palm=norm(lerpM(norm(palm),norm(away+U*.36f),w)+F*(2*w*(1-w)))*lerpM(len(palm),.104f,w);
       }
     }
     if (hero.busted) {
@@ -2856,7 +3028,7 @@ struct Player {
   // ---- sex: the whole scene, from collar-grab to coming on her. Nothing here is ever saved.
   void pose(float dt) {
     const bool busy =
-        hero.mode != PM_FOOT || act == A_CLIMB || act == A_FENCE || act == A_ROLL || act == A_HIT || hero.weapon == WP_SMG || heavy() || hero.busted || aimW > .2f;
+        hero.mode != PM_FOOT || act == A_CLIMB || act == A_FENCE || act == A_ROLL || act == A_HIT || (hero.weapon==WP_FISTS&&Chrome::blades()) || hero.weapon == WP_SMG || heavy() || hero.busted || aimW > .2f;
     stowT = busy && !(hero.mode == PM_ENTER && stage == S_WALK) ? .8f : stowT - dt;
     stow = damp(stow, stowT > 0 ? 1 : 0, 11, dt);
     if (hero.mode == PM_RAGDOLL) {
@@ -2947,7 +3119,20 @@ struct Player {
     n = norm(projPlane(-f, a));
     vec3 p1 = j[J_CHEST] - f * .155f - up * (hero.mode == PM_SWIM ? .20f : .05f);
     float w = smooth(0, 1, stow);
-    p = lerpM(p0, p1, w) - (rt + f * .5f) * (.20f * sinf(PI * w));
+    if (Chrome::rig.owned & (1 << Chrome::SINK)) {
+      // Cold Loop moves the mount to the left scapula. Build a square frame
+      // even when one shoulder lifts, so the deck cannot lean into the spine.
+      // The 105 mm half truck sits clear of the 65 mm cooler and its bezel.
+      vec3 right = norm(cross(f, up));
+      a = norm(up - right * .045f);
+      n = -f;
+      p1 = j[J_CHEST] - right * .204f - f * .161f - up * (hero.mode == PM_SWIM ? .20f : .119f);
+      // Keep the original hand socket. Swing around the elbow and settle
+      // parallel to the back, including in the swimming and climbing poses.
+      p = lerpM(p0, p1, w) - (right * .157f + f * .124f) * sinf(PI * w);
+    } else {
+      p = lerpM(p0, p1, w) - (rt + f * .5f) * (.20f * sinf(PI * w));
+    }
     q = qlerp(q0, qbasis(a, n), w);
     return true;
   }
@@ -3046,7 +3231,40 @@ struct Player {
     dressed.lcClock = s.t;
     dressed.lcSeated = s.mode == PM_CAR || s.mode == PM_BIKE || s.mode == PM_SWIM;
     drawPerson(b, s.sk, dressed, 0, speechBus::expression("DEX",s.t));
-    drawItem(s.sk, s.item, s.aim);
+    if ((Chrome::rig.owned & (1 << Chrome::SINK)) && (s.flags & SNF_BOARD) &&
+        s.mode != PM_BOARD && !LC::scene && !v.streetEyes && len(s.boardP - v.eye) > .62f) {
+      // Use the interpolated board axes, not the current simulation's stow
+      // timer. The two retaining bands then follow the deck in replays too.
+      vec3 spine = norm(s.sk.j[J_CHEST] - s.sk.j[J_PELVIS]);
+      float lock = smooth(.963f, .997f, dot(spine, qrot(s.boardQ, {1, 0, 0})));
+      if (lock > .01f) {
+        MB mount = b;
+        mount.X = mTrans(s.boardP) * mQuat(s.boardQ);
+        for (float x : {-.104f, .116f}) {
+          // Pull the webbing tight over the concave grip and hook it
+          // around the inner rail. The buckle sits clear of the cooler.
+          float y = DECK_Y + .010f - .026f * (1 - lock);
+          mount.st = S(0x32383e, M_CLOTH, .71f);
+          mount.box({x,y,0}, {.015f,.004f,.108f});
+          for (float z : {-.105f,.105f})
+            mount.box({x,.068f,z}, {.015f,.047f * lock,.004f});
+          // Close the loop against the underside of the deck, then bridge
+          // from its inner edge to the inset leather panel on the coat.
+          mount.box({x,.024f,0}, {.015f,.004f,.108f * lock});
+          mount.st = S(0x202633, M_METAL, .34f, 0, .66f);
+          mount.roundBox({x,.013f,.096f}, {.024f,.027f * lock,.014f}, .004f * lock);
+          mount.st = S(0x343d49, M_METAL, .35f, 0, .59f);
+          mount.box({x,.006f-.040f*lock,.100f}, {.016f,.040f*lock,.009f});
+          mount.st = S(0x171d24, M_RUBBER, .56f);
+          mount.box({x,.006f-.066f*lock,.101f}, {.023f,.015f*lock,.017f});
+          mount.st = S(0x819199, M_METAL, .26f, 0, .79f);
+          mount.box({x,y+.004f,.061f}, {.020f,.003f,.023f});
+          mount.st = S(0x151b20, M_RUBBER, .58f);
+          mount.box({x,y+.008f,.061f}, {.012f,.002f,.015f});
+        }
+      }
+    }
+    if(!NW::active()||!NW::fieldTool(b,s))drawItem(s.sk, s.item, s.aim);
     if (mat4 X; (s.item & 15) == WP_SAW && len2(s.pos - v.eye) < 26 * 26 && fist(s.sk, WP_SAW, s.aim, X)) {  // the chain
       const float gap = Arms::loop() / Arms::LINKS, off = fmodf(s.chain, gap * 2);
       for (int i = 0; i < Arms::LINKS; i++) R.inst(&havoc.link[i & 1], X * Arms::onBar(fmodf(i * gap + off, Arms::loop())));
@@ -3055,7 +3273,7 @@ struct Player {
   }
   // Cross hairs, or brackets round whoever is locked on. Drawn over the finished picture.
   void sight(const View &v, float a = 1) const {
-    if (v.streetEyes && gunOut() && lockNpc < 0 && lockCar < 0 && (hero.weapon != WP_RPG || aimW < .3f)) {
+    if (v.streetEyes && gunOut() && lockNpc < 0 && lockCar < 0 && lockUnit < 0 && (hero.weapon != WP_RPG || aimW < .3f)) {
       float x = ui.W * .5f, y = ui.H * .5f;
       ui.rect(x-2.2f,y-2.2f,4.4f,4.4f,{0,0,0,.68f*a});
       ui.rect(x-1.2f,y-1.2f,2.4f,2.4f,{.52f,1,1,a});
@@ -3074,7 +3292,7 @@ struct Player {
     if (z < .3f) return;
     float x = ui.W * .5f + dot(d, rt) / z * k, y = ui.H * .5f - dot(d, up) / z * k;
     a *= smooth(.3f, .9f, aimW);
-    bool lock = lockNpc >= 0 || lockCar >= 0;
+    bool lock = lockNpc >= 0 || lockCar >= 0 || lockUnit >= 0;
     vec4 c = lock ? vec4{1, .30f, .22f, .95f * a} : vec4{1, 1, 1, .9f * a}, sh{0, 0, 0, .45f * a};
     float g = lock ? clampf(k * (lockCar >= 0 ? 1.1f : .42f) / z, 11, 70) : 6 + 9 * kick, L = lock ? 9 : 8;
     if (hero.weapon == WP_RPG && !lock) {  // the marks in the glass: a chevron, and steps for the drop
@@ -3129,6 +3347,7 @@ struct Player {
     s.chain = chain;
     s.boardP = hero.p;
     if (carried(s.boardP, s.boardQ)) s.flags |= SNF_BOARD;
+    if(NW::active()&&hero.mode==PM_FOOT){NW::fieldPose(s);NW::Stop::pose(s);}
     if (hero.mode == PM_CAR && hero.veh >= 0) s.sk = seated(cars.v[hero.veh], look);
     if (hero.mode == PM_BIKE) {
       const Vehicle &c = cars.v[hero.veh];

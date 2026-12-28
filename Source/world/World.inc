@@ -1292,6 +1292,8 @@ struct World {
     paintPlaces();
     under::stationPaint(gAtlas);
     under::trainPaint();
+    Kit::nightPrint();
+    CarSigns::paintPack();
     gAtlas.finish();
     show(.56f);
     cell.resize(GX * GZ);
@@ -1451,6 +1453,10 @@ struct World {
         if (propMesh[q.kind].n) R.inst(&propMesh[q.kind], X);
         if (propGlass[q.kind].n) R.inst(&propGlass[q.kind], X);
         R.show = Renderer::SEEN;
+        if ((q.kind == PR_HOTDOG || q.kind == PR_CART) && L < 38) {
+          const bool tea=q.kind==PR_CART;
+          R.light(xform(X,{0,1.91f,tea?-.68f:.49f}),rgb(tea?0xb7ffe9:0xffba70)*(2.65f*smooth(38,30,L)),4.9f);
+        }
         if (q.kind == PR_LAMP && gEnv.lamps() && !lampOut(q.p)) R.lamp(xform(X, {2.32f, 7.7f, 0}));
       }
     }

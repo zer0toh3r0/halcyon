@@ -81,6 +81,7 @@ void BustMaker::hair() {
   const CutDef &D = CUTS[cut];
   const bool hat = L.hatT > 0 && L.hatT != 5, hood = L.hatT == 5;
   if (cut == CT_BALD || cut == CT_BUZZ || hood) return;
+  const bool watchHair=!hat&&L.lcRole>=C_WREN&&L.lcRole<C_ROLES;
   const float back = cut == CT_BALDING ? 1.6f : .35f * sat(f.age), brimY = L.hatT == 1 ? .036f : L.hatT == 4 ? .046f : .040f;
   const vec3 whorl{-.058f, .112f, .004f}, tie{-.112f, .046f, 0};
   const bool pulled = cut == CT_PONY || cut == CT_BUN, longish = cut == CT_LONG || cut == CT_WAVY || cut == CT_BOB || cut == CT_SHAG || cut == CT_DREADS;
@@ -93,12 +94,12 @@ void BustMaker::hair() {
   };
   auto shade = [&](float k) {
     vec3 c = f.hair * k;
-    if (f.grey > .05f && f.grey < .95f && rn.f() < f.grey * .55f) c = lerpM(c, vec3{.62f, .61f, .60f}, .20f);
+    if (f.grey > .05f && f.grey < .95f && rn.f() < f.grey * .55f) c = lerpM(c, vec3{.62f, .61f, .60f}, watchHair?.046f:.20f);
     return c;
   };
   // a closed layer hides the scalp
   if (D.cap > 0 && cut != CT_ROWS) {
-    const int rows = q ? 12 : 7, step = q ? 2 : 4, cols = 2 * C_BACK / step;
+    const int rows = watchHair?(q?23:12):q ? 12 : 7, step = watchHair?(q?1:2):q ? 2 : 4, cols = 2 * C_BACK / step;
     const uint32_t b = (uint32_t)o.v.size();
     std::vector<vec3> pt((rows + 1) * (cols + 1));
     std::vector<int> tie_(pt.size());
@@ -190,9 +191,11 @@ void BustMaker::hair() {
     return;
   }
   // the roots: evenly over the scalp
-  const int want = q ? D.n : D.n / 4;
-  const float wide = q ? 1 : 2.1f;
-  const int seg = q ? D.seg : std::max(3, D.seg / 2);
+  // A broad ribbon with one silver colour reads as a strip of foil. Split
+  // the same area among narrower locks and keep coverage over the sideburn.
+  const int want = watchHair?(q?int(D.n*(pulled?2.16f:1.55f)):D.n/2):q ? D.n : D.n / 4;
+  const float wide = watchHair?(q?(pulled?.477f:.69f):1.21f):q ? 1 : 2.1f;
+  const int seg = watchHair?(q?std::min(19,D.seg+3):std::max(5,D.seg*2/3)):q ? D.seg : std::max(3, D.seg / 2);
   double area = 0;
   auto cell = [&](int r, int c) {
     const vec3 a = P(r, c), b = P(r + 1, c), d = P(r, c + 1), e = P(r + 1, c + 1);
@@ -284,11 +287,19 @@ void BustMaker::hair() {
         tube(pt, r, m, q ? cut == CT_TWISTS ? 5 : 6 : 3, shade(tone * 1.1f), at, .5f);
         continue;
       }
-      const vec3 c = shade(tone), tips = cut == CT_SPIKES && tp > .5f ? lerpM(f.hair, vec3{.88f, .74f, .42f}, .75f) : c * (longish ? 1.12f : 1.10f);
+      vec3 c=shade(tone);
+      if(watchHair&&(L.lcRole==C_WREN||L.lcRole==C_MARLOW)){
+        float silver=smooth(.038f,.066f,fabsf(p.z))*smooth(.137f,.072f,p.y)*smooth(-.062f,.005f,p.x);
+        if(L.lcRole==C_MARLOW) silver=std::max(silver,smooth(.025f,.010f,fabsf(p.z-.039f))*smooth(-.045f,.018f,p.x));
+        const float thread=.5f+.5f*sinf(3251*p.x+4032*p.y);
+        float frost=(.08f+.245f*powf(thread,4.f))*silver;
+        c=lerpM(c,rgb(0xa6acba),frost);
+      }
+      const vec3 tips = cut == CT_SPIKES && tp > .5f ? lerpM(f.hair, vec3{.88f, .74f, .42f}, .75f) : c * (longish ? 1.12f : 1.10f);
       const float thick = rn.r(.8f, 1.2f), kind = floorf(rn.f() * 60);
-      ribbon(pt, nn, m, D.w0 * wide * thick, D.w1 * wide, c, tips, kind, at, false, .58f);
+      ribbon(pt, nn, m, D.w0 * wide * thick, D.w1 * wide*(watchHair?.58f:1.f), c, tips, kind, at, false, .58f);
     }
-  if (q && !hat && (longish || cut == CT_PART || cut == CT_SLICK || cut == CT_QUIFF || cut == CT_PIXIE) && cut != CT_DREADS) {  // the first fine hairs, so that the hair does not begin at a line
+  if (q && !hat && ((watchHair&&pulled) || longish || cut == CT_PART || cut == CT_SLICK || cut == CT_QUIFF || cut == CT_PIXIE) && cut != CT_DREADS) {  // the first fine hairs, so that the hair does not begin at a line
     const int n = 400;
     for (int i = 0; i < n; i++) {
       const float cc = lerpM(-(float)C_CHEEK - 1, (float)C_CHEEK + 1, (i + rn.f()) / n);

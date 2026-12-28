@@ -24,18 +24,45 @@ enum VehKind {
   VK_NSX,        
   VK_PRELUDE,    
   VK_PRELUDE_R,  // the same shell, lowered, with a carbon hood
+  VK_BROUGHAM,
+  VK_KEI,
   VK_SPORTBIKE,
   VK_CHOPPER,
   VK_SCOOTER,
   VK_BMX,
+  VK_PEBBLE, VK_MICA, VK_DRAY, VK_TILLER,
+  VK_BASTION, VK_WAYFARER, VK_MANTICORE, VK_REQUIEM,
+  VK_BARGE, VK_CISTERN, VK_REVUE, VK_KITE,
+  VK_SONORA, VK_SPLICE, VK_MERIDIAN, VK_CIRRUS,
+  VK_VANTA, VK_OBERON, VK_NEEDLE, VK_COFFIN,
+  VK_SKIP, VK_PISTON,
   VK_N
 };
+inline constexpr bool packCar(int k) { return k>=VK_PEBBLE && k<=VK_OBERON; }
+inline constexpr bool roadCar(int k) { return (k>=0 && k<VK_SPORTBIKE) || packCar(k); }
+inline constexpr int bikeFamily(int k) { return k>=VK_NEEDLE && k<VK_N ? k-VK_NEEDLE+VK_SPORTBIKE : k; }
+inline constexpr bool twoWheeler(int k) { return bikeFamily(k)>=VK_SPORTBIKE && bikeFamily(k)<=VK_BMX; }
+inline constexpr bool pedalBike(int k) { return bikeFamily(k)==VK_BMX; }
+inline constexpr bool workTruck(int k) { return k==VK_TRUCK || k==VK_BARGE || k==VK_CISTERN; }
+inline constexpr bool coachBus(int k) { return k==VK_BUS || k==VK_REVUE; }
+inline constexpr bool pickupCab(int k) { return k==VK_KEI || k==VK_DRAY || k==VK_TILLER || k==VK_MANTICORE; }
+inline constexpr int roadCount=VK_SPORTBIKE+VK_OBERON-VK_PEBBLE+1;
+static_assert(VK_SPORTBIKE==18 && VK_PEBBLE==22 && VK_N==44 && roadCount==36 && VK_N<=64);
+inline constexpr unsigned dispatchPaint[]={0x566774,0xdfedf2,0x50395f,0x385865,0x9e744f};
 inline const unsigned HONDA_RED = 0xc8160c;  
 inline bool honda(int k) { return k >= VK_CIVIC && k <= VK_PRELUDE_R; }
 inline bool quick(int k) { return k == VK_SPORT || k == VK_MUSCLE || honda(k); }  // what turns up at a street race
 // Kinds as they are written in saved games. The Hondas came later: their numbers follow the bicycle's, so that old files still mean what they did.
-inline int codeOf(int k) { return k < VK_CIVIC ? k : k >= VK_SPORTBIKE ? k - 5 : k + 4; }
-inline int kindOf(int c) { return c < 11 ? c : c < 15 ? c + 5 : c - 4; }
+// Disk codes append after all previously shipped cars AND bikes.
+inline constexpr int codeOf(int k) { return k >= VK_PEBBLE || k < VK_CIVIC ? k : k >= VK_SPORTBIKE ? k - VK_SPORTBIKE + 11 : k + 4; }
+inline constexpr int kindOf(int c) { return c >= VK_PEBBLE ? c : c < 11 ? c : c < 15 ? c + VK_SPORTBIKE - 11 : c - 4; }
+static_assert([]{
+  constexpr int disk[]={VK_CAB,VK_SEDAN,VK_COMPACT,VK_SPORT,VK_MUSCLE,VK_SUV,VK_LIMO,VK_POLICE,VK_VAN,VK_TRUCK,VK_BUS,
+                        VK_SPORTBIKE,VK_CHOPPER,VK_SCOOTER,VK_BMX,VK_CIVIC,VK_S2000,VK_NSX,VK_PRELUDE,VK_PRELUDE_R,VK_BROUGHAM,VK_KEI,
+                        VK_PEBBLE,VK_MICA,VK_DRAY,VK_TILLER,VK_BASTION,VK_WAYFARER,VK_MANTICORE,VK_REQUIEM,VK_BARGE,VK_CISTERN,VK_REVUE,VK_KITE,VK_SONORA,VK_SPLICE,VK_MERIDIAN,VK_CIRRUS,VK_VANTA,VK_OBERON,VK_NEEDLE,VK_COFFIN,VK_SKIP,VK_PISTON};
+  for(int i=0;i<VK_N;i++) if(kindOf(i)!=disk[i] || codeOf(disk[i])!=i) return false;
+  return true;
+}(), "garage and collection codes must survive between editions");
 enum VehClass { VC_CAR, VC_MOTO, VC_BICYCLE };
 struct VehSpec {
   const char *name;
@@ -158,6 +185,10 @@ inline const VehSpec VEH[VK_N] = {
      {-.13f, .46f, -.36f}, {.05f, 0, -1.45f}, 23000},
     {"Fathom IX", VC_CAR, {2.261f, .585f, .876f}, .70f, .312f, .236f, 1.304f, -1.281f, .752f, 1290, 214, 71, 1.24f, 1.18f, .62f, .39f, 1, 4,
      {-.13f, .415f, -.36f}, {.05f, 0, -1.45f}, 38000},
+    {"Marlow E8", VC_CAR, {2.52f,.705f,.985f}, .885f,.351f,.213f,1.56f,-1.45f,.824f,
+     1825,172,46,1.03f,1.01f,.62f,.46f,.30f,5, {.06f,.66f,-.385f},{.16f,0,-1.56f},36000},
+    {"Finch K3", VC_CAR, {1.86f,.86f,.802f}, 1.035f,.267f,.172f,1.105f,-1.096f,.683f,
+     1090,69,38,.995f,.93f,.69f,.568f,.42f,2, {.855f,.755f,-.352f},{.94f,0,-1.37f},7900},
     {"Katana XR",  VC_MOTO, {1.02f, .46f, .33f}, .62f, .31f, .16f, .70f, -.72f, 0, 285, 98, 78, 1.18f, 1.15f, .55f, .55f, 0, 2, {-.12f, .82f, 0},
      {-.1f, 0, -.75f}, 11000},
     {"Wraith",   VC_MOTO, {1.22f, .50f, .42f}, .62f, .33f, .17f, .95f, -.72f, 0, 390, 62, 54, 1.02f, .90f, .50f, .48f, 0, 2, {-.30f, .70f, 0},
@@ -165,7 +196,11 @@ inline const VehSpec VEH[VK_N] = {
     {"Ciao Ion", VC_MOTO,          {.88f, .48f, .32f}, .58f, .23f, .12f, .62f, -.60f, 0, 185, 9, 29, 1.0f, .85f, .60f, .48f, 0,
      2,          {-.22f, .76f, 0}, {-.15f, 0, -.7f},   2400},
     {"Flux BMX", VC_BICYCLE,       {.80f, .40f, .30f}, .52f, .25f, .05f, .48f, -.46f, 0, 92, 1.1f, 13.5f, 1.05f, .85f, .75f, .85f, 0,
-     1,     {-.18f, .78f, 0}, {-.1f, 0, -.65f},   300}};
+     1,     {-.18f, .78f, 0}, {-.1f, 0, -.65f},   300},
+#include "vehicles/FoundrySpecs.inc"
+#include "vehicles/VelocitySpecs.inc"
+#include "vehicles/RiderSpecs.inc"
+};
 
 
 } // namespace HAL

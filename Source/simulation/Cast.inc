@@ -4,16 +4,20 @@
 //      the cast, talking scenes, mission cars, computer rivals and races.
 // ============================================================================
 
-static const char *CAST_NAME[C_ROLES] = {"DEX", "MINA", "MURRAY", "LORRAINE", "MO", "VIC LAZLO", "CHIP", "PRESTON LOTT", "BEA", "DOT", "FAY", "FARE", "SLEDGE", "VALE", "KILO", "SABLE", "MOTH", "WRENCH", "AURELIA", "HOUR"};
+#include "underline/Paddock.inc"
+static const char *CAST_NAME[C_ROLES] = {"DEX", "MINA", "MURRAY", "LORRAINE", "MO", "VIC LAZLO", "CHIP", "PRESTON LOTT", "BEA", "DOT", "FAY", "FARE", "SLEDGE", "VALE", "KILO", "SABLE", "MOTH", "WRENCH", "AURELIA", "HOUR", "WICK", "MOLE", "STATIC", "HALO", "IDLE", "TORQUE", "SPIN", "WREN", "MARLOW", "OSEI", "NAND", "TRASK", "RENN", "SOREL"};
 static Look castLook(int who, uint32_t seed = 0) {
   if (who==C_DEX) return skaterLook();
-  if (who>=C_SLEDGE && who<C_ROLES) return lcLook(who,seed);
+  if (who>=C_WREN && who<C_ROLES)return watchOfficer(who);
+  if (who>=C_WICK && who<C_WREN)return Bay::look(who<=C_IDLE?who-C_WICK:who==C_TORQUE?Bay::TORQUE:Bay::SPIN);
+  if (who>=C_SLEDGE && who<=C_HOUR) return lcLook(who,seed);
   Rng r(100 + who);
   if (who == C_FARE) {
     Rng q(seed);
-    return randomLook(q);
+    Look guest=randomLook(q); guest.skinID=SK_CAST; return guest;
   }
   Look l = citizenLook(r);
+  l.skinID=SK_CAST;
   l.bag = l.hold = l.hatT = l.beard = l.wear = 0;
   l.phones = l.open = l.stripes = l.skirt = l.capBack = l.glasses = l.fem = false;
   l.longS = true;
@@ -164,6 +168,31 @@ static Look castLook(int who, uint32_t seed = 0) {
 // head tracking and breathing. Keep the arms free when an actor starts moving.
 static void lcPose(Skel &k, const Look &l, float speed) {
   const int role=l.lcRole;
+  if(role>=C_WREN && role<C_ROLES && speed<.82f && !l.lcSeated) {
+    auto j=k.j;
+    const vec3 up=norm(j[J_CHEST]-j[J_PELVIS]),r=norm(j[J_SHR]-j[J_SHL]),f=norm(cross(up,r));
+    auto palm=[&](int side,vec3 p,vec3 dir,float st){
+      int a=side?J_SHR:J_SHL,pm=side?J_PMR:J_PML;
+      float o=side?1.f:-1.f;
+      float w=smooth(.82f,.02f,speed);
+      j[a+2]=lerpM(j[a+2],p,w);
+      j[a+1]=ik2(j[a],j[a+2],UARM*l.scale,FARM*l.scale,norm(r*o*.64f-up*.83f-f*.39f));
+      j[pm]=j[a+2]+norm(dir)*st;
+    };
+    float tap=powf(sat(.5f+.5f*sinf(l.lcClock*14)),3.f)*smooth(.0f,.65f,sinf(l.lcClock*2.7f));
+    if(role==C_WREN){
+      palm(0,j[J_PELVIS]+f*.211f-r*.15f+up*(l.hold==2?.172f:.078f+.011f*tap),r*.83f-up*.6f,l.hold==2?.11f:.076f);
+    }else if(role==C_SOREL&&l.hold==3){
+      palm(0,j[J_PELVIS]+f*.16f-r*.243f+up*.032f,-up,.108f);
+    }else if(role==C_RENN||role==C_MARLOW){
+      for(int q=0;q<2;q++)palm(q,j[J_PELVIS]-f*.233f+r*(q?.059f:-.062f)+up*(q?.050f:.098f),q?f:-f,.078f);
+    }else if(role==C_OSEI||role==C_TRASK) {
+      palm(1,j[J_PELVIS]+f*.155f+r*.195f+up*.119f,-f,.075f);
+    }else if(role==C_NAND){
+      palm(0,j[J_PELVIS]+f*.24f-r*.06f+up*.17f,up,.066f);
+    }
+    return;
+  }
   if ((role!=C_BROKER && role!=C_SABLE && role!=C_VALE && role!=C_WRENCH) || speed>.95f) return;
   vec3 *j=k.j;
   const vec3 up=norm(j[J_CHEST]-j[J_PELVIS]), r=norm(j[J_SHR]-j[J_SHL]), f=norm(cross(up,r));
@@ -196,7 +225,7 @@ static void lcPerform(MB &b,const Snap &s,const NpcS &n,Look l,float d,bool outd
   if(d>150.f)return;
   l.lcClock=s.t; l.lcMotion=sat(n.speed*.155f);
   Skel sk=npcSkel(n,l,s);
-  lcPose(sk,l,n.speed);
+  if(l.lcRole<C_WREN || (!n.pose && n.speed<.82f))lcPose(sk,l,n.speed);
   Mood mood=moodOf(n);
   mood.lcClock=s.t;
   if(LC::scene&&n.talk>0&&l.lcRole>=0&&l.lcRole<C_ROLES&&speechBus::speaks(CAST_NAME[l.lcRole]))
@@ -214,6 +243,9 @@ static void lcPerform(MB &b,const Snap &s,const NpcS &n,Look l,float d,bool outd
     sk.j[J_HEAD]+=shift;
     sk.j[J_LOOK]=sk.j[J_HEAD]+gaze*.2f;
   }
+  if(l.lcRole==C_WREN){mood.smile=.065f+.21f*n.talk*sinf(s.t*1.63f);mood.brow=-.17f+.12f*sinf(s.t*1.97f);}
+  if(l.lcRole==C_RENN||l.lcRole==C_MARLOW)mood.brow=-.26f,mood.smile=-.06f;
+  if(l.lcRole==C_OSEI)mood.brow=.08f,mood.smile=.167f;
   if(l.lcRole==C_BROKER || l.lcRole==C_VALE) mood.smile=.06f, mood.brow=-.16f;
   if(l.lcRole==C_SLEDGE) mood.brow=-.42f, mood.smile=.2f;
   if(l.lcRole==C_MOTH) mood.smile=.48f, mood.brow=.21f;

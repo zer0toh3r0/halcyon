@@ -1,12 +1,56 @@
-int Renderer::defRows() { return sweepRow(VK_SPORTBIKE); }
+int Renderer::defRows() { return sweepRow(VK_NEEDLE); }
 int vehicleSweepRow(int k) { return Renderer::sweepRow(k); }
 void wheelLathe(MB &m, vec3 c, vec3 d, const std::vector<vec2> &p, int seg) {
   Kit::lathe(m,c,d,p,seg);
 }
+static int roadCrew(const VehS &o);
+static Look crewSeat(int gang, uint32_t gen);
+// Keep the actual driver's body, grip, posture and original seed. Only the
+// colourway and visual pattern change with affiliation.
+static Look crewColours(Look l, int gang) {
+  l.ndCrew=gang;
+  l.skinID=SK_UNIT;
+  l.lcSeated=true;
+  l.trim=l.sole=rgb(GANG_COL[gang]);
+  l.top=lerpM(rgb(0x101125),l.trim,.58f);
+  l.top2=l.trim*.85f;
+  l.hat=lerpM(l.top,rgb(0x141329),.6f);
+  l.pants=rgb(gang==3?0x25183d:0x15192c);
+  return l;
+}
 struct CarArt {
 // Late Shift. A separate pair of LODs for the stolen hauler. Retain the Atlas cab,
 // axles, undercarriage and lights. Only the body above the load rails is replaced.
-GpuMesh engineTruck[2];
+GpuMesh engineTruck[2], serviceRig;
+// The same courier van carries surplus water pipe on the flood routes.
+// Rig follows the existing bend row and is shed with the burnt shell.
+static Mesh waterRig(){
+  Mesh m;
+  MB b(&m);
+  Finish steel=S(0x41494b,M_METAL,.43f,0,.62f), web=S(0xe4a24f,M_CLOTH,.65f),
+    clamp=S(0x94948b,M_METAL,.33f,0,.64f), liner=S(0x182122,M_PLAIN,.80f);
+  for(float x:{-1.959f,-.89f,.212f}){
+    b.st=steel;
+    b.cyl({x,2.351f,-.824f},{x,2.351f,.824f},.027f,.027f,9);
+    for(float side:{-1.f,1.f}){
+      b.roundBox({x,2.187f,.742f*side},{.07f,.174f,.035f},.014f);
+      b.cyl({x,2.353f,.807f*side},{x,2.55f,.81f*side},.025f,.019f,8);
+    }
+  }
+  for(int j=0;j<5;j++){
+    float z=.207f*(j-2),start=-2.56f+.13f*(j%3),end=.827f-.061f*(j%2);
+    b.st=j<3?S(0x315674,M_PLAIN,.51f):clamp;
+    b.cyl({start,2.47f,z},{end,2.47f,z},.095f,.095f,12);
+    b.st=liner;
+    b.cyl({start-.006f,2.47f,z},{end+.006f,2.47f,z},.077f,.077f,12);
+  }
+  b.st=web;
+  for(float x:{-1.959f,.212f}){
+    b.roundBox({x,2.571f,0},{.03f,.006f,.47f},.004f);
+    for(float s:{-1.f,1.f})b.cyl({x,2.57f,s*.463f},{x,2.352f,s*.566f},.022f,.021f,6);
+  }
+  return m;
+}
 static Mesh makeHauler(const Mesh &atlas,bool detail) {
   Mesh cargo;
   cargo.v=atlas.v;
@@ -124,7 +168,7 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
   GpuMesh club[VK_N][2][VP_N+1];
   Lod lod[VK_N][2];
   GpuMesh far[VK_N], mids[VK_N], guts[VK_N], lit[VK_N][LT_N], wheel[VK_N][3][3], stop[VK_N][2], helm, plate[CarSigns::PLATES], livery[VK_N][4], crack[VK_N][8], shard[VK_N][8],
-      sitter[2][CREW], crew;
+      sitter[2][CREW], escort[2][6][3], crew;
   Mesh shape[VK_N];  // mids: the middle version with glass and wheels baked in, one draw per car. sitter[0] holds a steering wheel, [1] rides along; crack,
                      // shard: windscreen, rear, left, right, then the four door windows
   vec3 pivot[VK_N][VP_N], mid[VK_N][VP_N],
@@ -135,6 +179,7 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
     mat4 plate[2];
     int plateOn[2];
   } info[VK_N];
+  float seatTop[2]={}; // Measured from the shared posed meshes, including hats and hair.
   int wheels[VK_N] = {};  // wheels: how many designs a kind comes with
   using Out = VehicleMeshes;
   static void make(int k, Out &q) { makeVehicle(k,q); }
@@ -238,9 +283,14 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
     info[k] = {m.helm, m.head, m.tail, m.helmR, m.helmTilt, m.floorY, m.roofY, {m.plate[0], m.plate[1]}, {m.plateOn[0], m.plateOn[1]}};
   }
   void init() {
-    std::vector<Out> out(VK_SPORTBIKE);
-    World::parallel(VK_SPORTBIKE, [&](int k) { make(k, out[k]); });
-    for (int k = 0; k < VK_SPORTBIKE; k++) take(k, out[k]);
+    serviceRig.upload(waterRig());
+    // Bound transient CPU staging while still baking every model before play.
+    for(int base : {0, int(VK_PEBBLE)}) for(int offset=0;offset<VK_SPORTBIKE;offset+=9) {
+      const int first=base+offset, count=std::min(9,int(VK_SPORTBIKE)-offset);
+      std::vector<Out> out(count);
+      World::parallel(count, [&](int j) { make(first+j, out[j]); });
+      for(int j=0;j<count;++j) take(first+j,out[j]);
+    }
     {
       Mesh m;
       MB b(&m);
@@ -274,8 +324,23 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
         MB b(&m);
         drawPerson(b, sit(info[VK_CAB], VEH[VK_CAB].seat, 0, e), crewLook(c * 31 + 5, c == CREW - 1 ? DR_COP : DR_CIVIL), 2);
         for (auto &v : m.v) v.p -= VEH[VK_CAB].seat;
+        for(const auto &v:m.v)seatTop[e]=std::max(seatTop[e],v.p.y);
         sitter[e][c].upload(m);
       }
+    // Distant occupied crew cars keep the right uniform on both seat rows.
+    // These are shared palette entries rather than separate meshes per car.
+    for(int g=0;g<6;g++)for(int variant=0;variant<3;variant++){
+      uint32_t gen=301u+g*43u;
+      Look l=crewSeat(g,gen);
+      for(int tries=0;l.style%3!=variant&&tries<128;tries++)l=crewSeat(g,++gen);
+      for(int e=0;e<2;e++){
+        Mesh m; MB b(&m);
+        drawPerson(b,sit(info[VK_CAB],VEH[VK_CAB].seat,0,e),l,2);
+        for(auto &v:m.v)v.p-=VEH[VK_CAB].seat;
+        for(const auto &v:m.v)seatTop[e]=std::max(seatTop[e],v.p.y);
+        escort[e][g][variant].upload(m);
+      }
+    }
     for (int i = 0; i < CarSigns::PLATES; i++) {
       Mesh m;
       MB b(&m);
@@ -326,9 +391,12 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
   }  // grime thrown up along the sills
   // Joints of someone sitting in a car, in body axes. steer: angle of the steering wheel; ride: a passenger, hands in the lap.
   static Skel sit(const Info &f, vec3 hip, float steer, bool ride) {
+    // Head centre sits another .285 m above the chest. Allow for hair,
+    // a cap and the slope of the headliner at the outside seat.
+    constexpr float crown=.285f+.260f;
     float rec = .30f;
-    while (rec < .54f && hip.y + .36f * cosf(rec) + .45f > f.roofY) rec += .04f;
-    hip.y = std::min(hip.y, f.roofY - .36f * cosf(rec) - .45f);
+    while (rec < .54f && hip.y + .36f * cosf(rec) + crown > f.roofY) rec += .04f;
+    hip.y = std::min(hip.y, f.roofY - .36f * cosf(rec) - crown);
     BodyIn b;
     b.up = norm(vec3{-.25f, 1, 0});
     b.hipR = b.shR = {0, 0, 1};
@@ -361,6 +429,8 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
   static Look crewLook(uint32_t gen, int driver) {  // who drives this one: nothing that would not fit under a roof
     Rng r(gen * 7 + 3);
     Look l = randomLook(r);
+    l.skinID=driver==DR_COP?uint8_t(RL_COP):uint8_t(SK_ROAD);
+    l.lcSeated=true;
     l.bag = l.hold = 0;
     l.skirt = false;
     if (l.topT == 3) l.topT = 2;
@@ -393,6 +463,7 @@ static Mesh makeHauler(const Mesh &atlas,bool detail) {
   static vec3 hub(int k, int i, float susp) { return wheelHub(k, i, susp, nullptr); }
 };
 static CarArt carArt;
+#include "underline/Fittings.inc"
 
 // Two shared silhouettes for the back rows. Sample the same panels as the close models, keeping the lights and wheels at every distance.
 inline void LotCar::init() {
@@ -403,3 +474,7 @@ inline void LotCar::init() {
   }
 }
 // Joints of a car's driver in the world, from the snapshot alone.
+
+static Look crewSeat(int gang, uint32_t gen) {
+  return crewColours(CarArt::crewLook(gen,DR_GANG),gang);
+}

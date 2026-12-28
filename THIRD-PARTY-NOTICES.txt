@@ -2806,3 +2806,14 @@ The Debian packaging is:
     Copyright © 2010-2024 Stephen Kitt <skitt@debian.org>
 
 and is licensed under the GPL version 3 or later, see above.
+
+
+HALCYON NPC REBUILD  /  ART AND CAPTURES
+
+The Halcyon-specific street wardrobe, face, hand and infected additions are
+original procedural geometry in Source/actors and Source/metro. They use
+the game's existing skeletons, face lattice, material shaders and animations.
+The images under Preview/NPCs are renders of the earlier City Identity and
+current Modular editions. No new external meshes, texture packs, fonts,
+music, likenesses or external libraries are distributed in this pass.
+Existing project licence terms and dependency notices continue to apply.

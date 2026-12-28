@@ -1,3 +1,5 @@
+#include "PortraitMould.inc"
+#include "PortraitHardware.inc"
 // ---- faces in motion ----
 struct Mood {  // expression and gestures
   float talk = 0, smile = 0, brow = 0, shut = 0;  // speaking; mouth corners up (or down); brows up (or down); eyes closed
@@ -71,7 +73,11 @@ struct Shelf {                  // heads that were in use lately, close ones and
     bool ready() const { return !state.load(std::memory_order_acquire); }
     void make() {
       b.f = whoIs(look);
-      BustMaker(b, look, b.q).make();
+      if (npcBenchmark(look)&&!paddockLook(look)) BustMaker(b, look, b.q).make();
+      else {
+        NeonPortrait::author(b, look);
+        NeonPortrait::hardware(b, look);
+      }
       b.split();
     }
   };
@@ -82,6 +88,10 @@ struct Shelf {                  // heads that were in use lately, close ones and
   static uint32_t keyOf(const Look &L, int q) {
     uint32_t key = faceMix(faceMix(faceMix(faceHash(L), (uint32_t)L.hatT), (uint32_t)(q * 7 + L.cut * 31 + L.mane * 131)), L.eyes);
     for (float x : {L.top.x, L.top.y, L.trim.x}) key = faceMix(key, (uint32_t)(x * 255));
+    if (!npcBenchmark(L)||paddockLook(L)) {
+      key = faceMix(faceMix(key, npcKey(L)), (L.glasses | (L.capBack<<1) | (L.phones<<2)));
+      for (float x : {L.hat.x,L.hat.y,L.hat.z,L.trim.y,L.trim.z,L.top.z}) key=faceMix(key,(uint32_t)(x*255));
+    }
     return key;
   }
   // Two helpers that stay: starting a thread for every head would cost the picture as much as a small head does.
@@ -188,7 +198,7 @@ static void placeHead(const Bust &b, const mat4 &X) {
   }
   R.inst(&b.fixed, X);
 }
-static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const Mood &md, int seed, mat4 *later) {
+static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const Mood &md, int seed, mat4 *later, bool street=false, bool watchFace=false) {
   static thread_local std::vector<vec3> D;
   static thread_local std::vector<uint8_t> hot;
   const FaceBasis &B = faces();
@@ -265,6 +275,7 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
   const vec3 ex{X.m[0], X.m[1], X.m[2]}, ey{X.m[4], X.m[5], X.m[6]}, ez{X.m[8], X.m[9], X.m[10]};
   const float sc = std::max(1e-3f, len(ex));
   vec3 look{1, 0, 0};
+  float vergence=street?-.006f:.055f;
   {
     const float n = floorf(t / 1.7f), k = smooth(0, .06f, t / 1.7f - n), h0 = hash1(n + seed * 3.7f), h1 = hash1(n + 1 + seed * 3.7f);
     auto dart = [](float h) { return h < .45f ? vec3{1, -.03f, 0} : vec3{1, -.10f + .16f * hash1(h * 91), .55f * (hash1(h * 37) - .5f)}; };
@@ -274,14 +285,26 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
       const vec3 q{dot(w0, ex), dot(w0, ey), dot(w0, ez)}, a = norm(q);
       const float on = smooth(3.6f, 2.8f, l) * smooth(.70f, .82f, a.x) * (hash1(floorf(t / 4.3f) + seed) < .8f);
       look = norm(lerpM(look, a, on));
+      // Both pupils track the same point when a pedestrian meets the
+      // player's gaze. Use half the local pupil span and distance to focus.
+      if(street && !md.still)vergence=lerpM(vergence,-b.eye[1].z*sc/l,on);
+    }
+    if(watchFace){
+      // A dialogue shot sets gWatch to the lens. The performer has already
+      // turned toward the listener. Don't roll both irises after the camera.
+      // Centre vertically on the resting opening of the lids, not the globe.
+      float follow=md.lcClock>=0?.16f:.55f;
+      look=norm(vec3{1,clampf(-.05f+follow*look.y,-.122f,.018f),
+                       clampf(follow*look.z,-.207f,.207f)});
+      vergence=clampf(vergence,-.033f,-.008f);
     }
     if (md.still) look = {1, 0, 0};
   }
   const vec3 look0 = look;
   for (int sd = 0; sd < 2; sd++) {
-    const float out_ = .055f * (sd ? 1.f : -1.f);
+    const float out_ = vergence * (sd ? 1.f : -1.f);
     const vec3 look = norm(look0 + vec3{-look0.z, 0, look0.x} * out_), gu = norm(projPlane({0, 1, 0}, look)), gr = cross(look, gu);
-    const int nu = b.q ? 14 : 5, nv = b.q ? 10 : 3;
+    const int nu = watchFace?(b.q?30:10):b.q ? (street?20:14) : 5, nv = watchFace?(b.q?14:6):b.q ? 10 : 3;
     const uint32_t e0 = (uint32_t)o.v.size();
     const vec3 e = b.eye[sd];
     for (int j = 0; j <= nv; j++)
@@ -299,11 +322,18 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
         x.p = xform(X, e + dq * Sculpt::BALL);
         x.n = xdir(X, dq);
         x.uv = {dot(dq, gr), dot(dq, gu)};
+        if(street){
+          const float iris=watchFace?.89f:.922f+.048f*((seed&7)/7.f);
+          x.uv={x.uv.x*iris,x.uv.y*iris};
+        }
         x.c[0] = MB::b8(b.f.iris.x);
         x.c[1] = MB::b8(b.f.iris.y);
         x.c[2] = MB::b8(b.f.iris.z);
-        const float ao = smooth(1.02f, .50f, s) * .70f + .30f;
-        x.c[3] = MB::b8(ao * smooth(-.15f, .15f, s) * smooth(.02f, .20f, tq) * smooth(1.0f, .86f, tq));
+        const float ao = street?smooth(1.02f,.37f,s)*.53f+.47f:smooth(1.02f, .50f, s) * .70f + .30f;
+        // The eye shader uses this channel for both the lid shadow and the
+        // reflected softbox. A full-strength highlight masks the pupil under
+        // the additional lights in precincts.
+        x.c[3] = MB::b8((watchFace?.47f:1.f)*ao * smooth(-.15f, .15f, s) * smooth(.02f, .20f, tq) * smooth(1.0f, .86f, tq));
         x.m[0] = M_EYE;
         x.m[1] = 40;
         x.m[2] = 0;
@@ -317,7 +347,7 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
         m.tri(k, k + nu + 2, k + nu + 1);
       }
   }
-  if (b.q) {  // the inside of the mouth, and the upper teeth behind parted lips
+  if (b.q && !gUnseen) {  // the inside of the mouth. Night Loop bakes its own jaw liner.
     const uint32_t e0 = (uint32_t)o.v.size();
     auto add = [&](vec3 p, vec3 c, float rough, Mat mt = M_SKIN, vec3 nn = {1, 0, 0}) {
       Vtx x{};

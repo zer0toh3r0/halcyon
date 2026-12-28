@@ -149,12 +149,37 @@ inline const MotorSpec MOTOR[VK_N] = {
      5200, 1.0f},
     {4,    {0, .25f, .5f, .75f}, 0, .15f, 1000, 8200, 5.6f, .64f, 250, 1900, 1150, 5000, 118, .95f, 420, .68f, .03f, 2600, .012f, 10.2f, .022f, 2.4f, .92f,
      5400, .70f},  // tuned: a wide pipe and no patience
+    {1, {0}, 0, 0, 740, 7200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .65f},  // dedicated electric drive below
+    {3, {0,.333f,.666f}, 0,.116f,850,6500, 4.7f,.37f,172,981,752,2130,173,.61f,336,.43f,.044f,1840,.010f,8.2f,.011f,1.27f,.87f},
     {4,   {0, .25f, .5f, .75f}, 0, .17f, 1250, 11500, 3.1f, .60f, 420, 3400, 1500, 7800, 250, .4f, 640, 1.0f, .03f, 3600, .030f, 7.9f, .010f, 2.8f,
      .92f},  // sport bike
     {2,  {0, .4375f}, 0,   .20f, 820,  5600, 8.8f,  .66f,  240,   1250, 900,  3100,
      74, 1.2f,        180, .40f, .16f, 2300, .006f, 11.2f, .045f, 2.6f, 1.45f},  // chopper: potato, potato
     {2, {0, .5f}, 0, .05f, 1300, 8200, 2.7f, .70f, 520, 2300, 1700, 4600, 310, .5f, 540, .50f, .30f, 3100, .040f, 5.3f, .020f, 2.6f, 1.00f},
-    {0, {}, 0, 0, 0, 1, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0}};
+    {0, {}, 0, 0, 0, 1, 1, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0},
+    {1, {0}, 0, 0, 740, 7600, 0.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.68f}, // PEBBLE
+    {1, {0}, 0, 0, 740, 6800, 0.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.64f}, // MICA
+    {4, {0, .25f, .5f, .75f}, 0, .15f, 820, 6450, 6.23f, .50f, 230, 1100, 900, 2700, 143, .7f, 363, .50f, .05f, 2600, .014f, 10.28f, .008f, 1.5f, 0.93f}, // DRAY
+    {3, {0,.333f,.666f}, 0, .116f, 850, 5950, 5.25f, .37f, 172, 981, 752, 2130, 163, .61f, 333, .43f, .044f, 1840, .010f, 7.46f, .011f, 1.27f, 0.86f}, // TILLER
+    {8, {0, .125f, .25f, .375f, .5f, .625f, .75f, .875f}, 0x96, .24f, 760, 5100, 9.2f, .62f, 210, 1050, 760, 2900, 87, 1.2f, 216, .55f, .03f, 1700, .008f, 7.37f, .030f, 2.0f, 0.91f}, // BASTION
+    {8, {0, .125f, .25f, .375f, .5f, .625f, .75f, .875f}, 0x96, .13f, 650, 5250, 7.85f, .46f, 160, 720, 560, 1700, 105, 1.0f, 202, .42f, .03f, 1700, .010f, 7.83f, .008f, 1.3f, 1.0f}, // WAYFARER
+    {8, {0, .125f, .25f, .375f, .5f, .625f, .75f, .875f}, 0x96, .24f, 760, 6200, 6.14f, .62f, 210, 1050, 760, 2900, 98, 1.2f, 231, .55f, .03f, 1700, .008f, 7.37f, .030f, 2.0f, 1.03f}, // MANTICORE
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0, .06f, 700, 4950, 9.88f, .40f, 170, 700, 640, 1900, 90, .6f, 255, .30f, .02f, 2100, .008f, 8.37f, .005f, 1.0f, 0.8f}, // REQUIEM
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0, .20f, 620, 3800, 10.43f, .50f, 130, 520, 420, 1300, 76, 1.3f, 138, .38f, .85f, 1350, .024f, 12.83f, .010f, 1.5f, 1.17f}, // BARGE
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0, .14f, 580, 3150, 12.88f, .48f, 115, 430, 360, 1050, 65, 1.5f, 124, .34f, .60f, 1150, .030f, 15.74f, .008f, 1.4f, 1.22f}, // CISTERN
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0, .14f, 580, 3050, 11.96f, .48f, 115, 430, 360, 1050, 68, 1.5f, 129, .34f, .60f, 1150, .030f, 15.74f, .008f, 1.4f, 1.13f}, // REVUE
+    {4, {0, .25f, .5f, .75f}, 0, .10f, 900, 8100, 4.12f, .55f, 260, 1700, 1150, 3900, 181, .55f, 483, .62f, .03f, 2900, .014f, 9.65f, .010f, 1.9f, 0.83f, 5800, .75f}, // KITE
+    {1, {0}, 0, 0, 740, 9800, 0.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.83f}, // SONORA
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0x2A, .08f, 820, 7850, 4.93f, .58f, 270, 1900, 1150, 4700, 139, .65f, 474, .75f, .02f, 2700, .018f, 10.74f, .006f, 2.1f, 0.84f, 5800, .60f}, // SPLICE
+    {8, {0, .125f, .25f, .375f, .5f, .625f, .75f, .875f}, 0x96, .24f, 760, 6650, 7.12f, .62f, 210, 1050, 760, 2900, 104, 1.2f, 185, .55f, .03f, 1700, .008f, 7.37f, .030f, 2.0f, 0.87f}, // MERIDIAN
+    {6, {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0x2A, .12f, 900, 9200, 3.98f, .56f, 300, 2300, 1300, 5600, 166, .6f, 477, .95f, .02f, 3000, .022f, 12.47f, .006f, 2.4f, 0.82f}, // CIRRUS
+    {2, {0, .5f}, 0, .08f, 880, 9350, 3.47f, .58f, 270, 1900, 1520, 4030, 211, .60f, 477, .62f, .03f, 3100, .042f, 11.28f, .008f, 2.0f, 0.81f, 5850, .75f}, // VANTA
+    {8, {0, .125f, .25f, .375f, .5f, .625f, .75f, .875f}, 0x96, .24f, 760, 5500, 9.26f, .62f, 210, 1050, 760, 2900, 90, 1.2f, 208, .55f, .03f, 1700, .008f, 7.37f, .030f, 2.0f, 0.77f}, // OBERON
+    {4, {0, .25f, .5f, .75f}, 0, .17f, 1250, 11500, 2.88f, .60f, 420, 3400, 1500, 7800, 265, .4f, 658, 1.0f, .03f, 3600, .030f, 7.19f, .010f, 2.8f, 0.84f}, // NEEDLE
+    {2, {0, .4375f}, 0, .20f, 820, 5600, 9.76f, .66f, 240, 1250, 900, 3100, 67, 1.2f, 192, .40f, .16f, 2300, .006f, 10.19f, .045f, 2.6f, 1.14f}, // COFFIN
+    {2, {0, .5f}, 0, .05f, 1300, 8000, 3.23f, .70f, 520, 2300, 1700, 4600, 286, .5f, 595, .50f, .30f, 3100, .040f, 4.82f, .020f, 2.6f, 0.88f}, // SKIP
+    {0, {}, 0, 0, 0, 1, 1.0f, 0, 100, 100, 100, 100, 100, 0, 100, 0, 0, 100, 0, 1, 0, 1, 0.0f}, // PISTON
+};
 struct Motor {
   enum { CAP = 1024 };
   float ph = 0, carry[2] = {}, p1[2] = {}, p2[2] = {}, ret[2] = {}, line[2][CAP] = {}, tilt[8] = {}, env = 0, kn = 0, s1 = 0, s2 = 0, dc = 0, walk = 0, wob = 0;
@@ -172,6 +197,20 @@ struct Motor {
   void run(const MotorSpec &m, float *o, int n, float r0, float r1, float load, float g0, float g1, float dop) {
     if (!m.cyl) return;
     const float SR = 44100, inv = 1.f / n;
+    if (&m == &MOTOR[VK_BROUGHAM] || &m == &MOTOR[VK_PEBBLE] || &m == &MOTOR[VK_MICA] || &m == &MOTOR[VK_SONORA]) {
+      const float reduction=&m==&MOTOR[VK_PEBBLE]?.029f:&m==&MOTOR[VK_MICA]?.033f:&m==&MOTOR[VK_SONORA]?.022f:.026f;
+      // Motor rotation and reduction gear under a low-passed ventilation bed. No exhaust impulses.
+      for (int i=0; i<n; ++i) {
+        const float u=i*inv, rpm=lerpM(r0,r1,u), rev=sat(rpm/m.red);
+        ph+=(31.f+rpm*reduction)/SR;
+        ph-=floorf(ph);
+        s1+=.051f*(nz()-s1);
+        s2+=.081f*(s1-s2);
+        float drive=(osc(ph)+.39f*osc(2*ph)+.10f*osc(4*ph))*(.012f+.024f*rev+.045f*load);
+        o[i]+=lerpM(g0,g1,u)*m.gain*(drive+s2*(.07f+.12f*rev));
+      }
+      return;
+    }
     const float rev = clampf((r1 - m.idle) / (m.red - m.idle), 0, 1.15f), calm = sat(1 - rev * 4);
     walk = walk * .996f + nz() * .05f;
     wob += n / SR * (r1 / 120) * .5f;
@@ -249,8 +288,32 @@ inline const HornSpec HORN[VK_N] = {{{404, 511, 0, 0}, 2300, 90, .9f},       {{3
                                     {{294, 370, 440, 0}, 1900, 60, .9f},     {{392, 494, 0, 0}, 2400, 100, .95f}, {{370, 466, 0, 0}, 2000, 90, .85f},
                                     {{147, 185, 220, 294}, 1500, 16, 1.25f}, {{233, 294, 0, 0}, 1500, 30, 1.1f},  {{440, 523, 0, 0}, 2600, 110, .8f},
                                     {{415, 523, 0, 0}, 2600, 110, .85f},     {{392, 494, 587, 0}, 2600, 100, .9f}, {{370, 466, 0, 0}, 2400, 100, .9f},
-                                    {{370, 466, 0, 0}, 2400, 100, .9f},      {{523, 0, 0, 0}, 3000, 130, .6f},
-                                    {{415, 0, 0, 0}, 2200, 100, .8f},        {{622, 0, 0, 0}, 3400, 140, .5f},    {{2480, 0, 0, 0}, 9000, 400, 0}};
+                                    {{370, 466, 0, 0}, 2400, 100, .9f},      {{292, 369, 0, 0}, 1640, 62, .83f},   {{523, 0, 0, 0}, 1960, 90, .77f},
+                                    {{523, 0, 0, 0}, 3000, 130, .6f},
+                                    {{415, 0, 0, 0}, 2200, 100, .8f},        {{622, 0, 0, 0}, 3400, 140, .5f},    {{2480, 0, 0, 0}, 9000, 400, 0},
+    {{457,571,0,0},1800,88,0.79f},
+    {{568,0,0,0},1968,90,0.79f},
+    {{362,452,0,0},2136,92,0.79f},
+    {{464,580,0,0},2304,94,0.79f},
+    {{315,394,0,0},2472,96,0.79f},
+    {{369,461,0,0},2640,98,0.79f},
+    {{298,372,0,0},1800,100,0.79f},
+    {{325,406,0,0},1968,102,0.79f},
+    {{255,319,0,0},2136,104,0.96f},
+    {{214,268,0,0},2304,106,0.96f},
+    {{268,335,0,0},2472,108,0.96f},
+    {{405,506,0,0},2640,110,0.79f},
+    {{436,545,0,0},1800,112,0.79f},
+    {{421,526,0,0},1968,114,0.79f},
+    {{350,438,0,0},2136,116,0.79f},
+    {{468,585,0,0},2304,118,0.79f},
+    {{478,598,0,0},2472,120,0.79f},
+    {{327,409,0,0},2640,122,0.79f},
+    {{554,0,0,0},1800,124,0.54f},
+    {{391,0,0,0},1968,126,0.54f},
+    {{641,0,0,0},2136,128,0.54f},
+    {{2480,0,0,0},2304,130,0.00f},
+};
 
 // What the audio thread is told about one vehicle, every frame.
 struct RideIn {
@@ -260,6 +323,7 @@ struct RideIn {
   float rpm = 0, load = 0, speed = 0, slip = 0, scrape = 0, pedal = 0, spray = 0, soft = 0, deck = 0;
   bool horn = false, beep = false;
   float gain = 0, pan = 0, dop = 1, dull = 0;
+  uint8_t motor=0,induction=0;
 };  // key: which vehicle, 0 = none. soft: wheels on grass or earth, deck: on the steel of the bridge. dull: 0 clear .. 1 behind walls
 // One vehicle as heard. Everything is smoothed here, since news arrives once a picture and the ear hears every step.
 struct Ride {
@@ -314,11 +378,22 @@ struct Ride {
     };
     const RideIn t = in.key == key ? in : RideIn{key, in.kind};
     const int kind = std::max(0, std::min((int)VK_N - 1, t.kind));
-    const MotorSpec &m = MOTOR[kind];
-    const bool two = VEH[kind].cls != VC_CAR, heavy = kind == VK_TRUCK || kind == VK_BUS;
+    // The donor only supplies the engine. A swap never changes the
+    // road sound, horn, shift events or damage feedback of the chassis.
+    const bool electric=kind==VK_PEBBLE||kind==VK_MICA||kind==VK_BROUGHAM||kind==VK_SONORA||kind==VK_CIRRUS||pedalBike(kind)||bikeFamily(kind)==VK_SCOOTER;
+    int donor=kind;
+    if(t.motor){
+      if(electric)donor=t.motor==1?VK_MICA:VK_SONORA;
+      else if(twoWheeler(kind))donor=t.motor==1?VK_NEEDLE:VK_COFFIN;
+      else if(workTruck(kind)||coachBus(kind))donor=t.motor==1?VK_MANTICORE:VK_CISTERN;
+      else donor=t.motor==1?VK_S2000:VK_MUSCLE;
+    }
+    const MotorSpec &m = MOTOR[donor];
+    const bool two = VEH[kind].cls != VC_CAR, heavy = workTruck(kind) || coachBus(kind);
     e(gain, in.key == key ? t.gain : 0, 14);
     e(dop, t.dop, 12);
-    float r0 = e(rpm, t.engine ? std::max(t.rpm, m.idle * .92f) : 0, t.own ? 26 : 12), run0 = e(run, t.engine ? 1.f : 0.f, 9),
+    float motorPitch=t.motor==1?1.11f:t.motor==2?.901f:1.f;
+    float r0 = e(rpm, t.engine ? std::max(t.rpm*motorPitch, m.idle * .92f) : 0, t.own ? 26 : 12), run0 = e(run, t.engine ? 1.f : 0.f, 9),
           h0 = e(hornE, t.horn ? 1.f : 0.f, t.horn ? HORN[kind].attack : 60);
     e(load, t.engine ? t.load : 0, t.own ? 22 : 7);
     e(speed, t.speed, 12);
@@ -338,7 +413,7 @@ struct Ride {
     // lifting off at high revs: unburnt fuel goes bang in the pipe. Lorries sigh instead.
     if (t.engine && wasLoad > .72f && load < .5f && rev > .5f) {
       wasLoad = 0;
-      if (quick(kind) || kind == VK_SPORTBIKE || kind == VK_CHOPPER) {
+      if (quick(kind) || bikeFamily(kind) == VK_SPORTBIKE || bikeFamily(kind) == VK_CHOPPER || kind==VK_KITE || kind==VK_SPLICE || kind==VK_CIRRUS) {
         pops = 1 + (int)(3 * fabsf(nz()));
         popT = .07f;
       } else if (heavy)
@@ -354,10 +429,14 @@ struct Ride {
       stopped = false;
     else if (!stopped && speed < .5f) {
       stopped = true;
-      if (heavy) cue(Cue{SX_AIRBRAKE, .34f, kind == VK_BUS ? .92f : 1.08f});
+      if (heavy) cue(Cue{SX_AIRBRAKE, .34f, coachBus(kind) ? .92f : 1.08f});
     }
-    // turbo
-    if (heavy) {
+    // A broad intake rush follows load with a modest spool-down.
+    if(t.induction){
+      e(boost,load*smooth(.06f,.68f,rev),load>boost?3.5f:5.8f);
+      tw.set((520.f+830.f*boost)*dop,.76f);
+      if(boost>.02f)for(int i=0;i<n;++i)o[i]+=tw.bp(nz())*boost*(t.induction==2?.062f:.04f);
+    }else if (heavy) {
       e(boost, load * smooth(.1f, .7f, rev), load > boost ? 1.6f : 4);
       const float f = (1400 + 5200 * boost) * dop;
       tw.set(f, 7);
@@ -471,7 +550,7 @@ struct Ride {
       }
     } else
       hornT = 0;
-    if (t.beep && kind >= VK_VAN && kind <= VK_BUS) {
+    if (t.beep && (kind == VK_VAN || heavy || kind==VK_TILLER)) {
       beepT += dt;
       if (beepT > 1) beepT -= 1;
       float on = beepT < .5f ? .10f : 0;
@@ -488,7 +567,7 @@ struct Ride {
         beepP -= floorf(beepP);
         o[i] += tanhf(2.5f * osc(beepP)) * held;
       }
-    if (kind == VK_BMX && speed > .4f) {
+    if (pedalBike(kind) && speed > .4f) {
       float hz = t.pedal > .1f ? 5 + speed * 3.3f : speed * 17;
       tick += hz * dt;
       if (tick > 1) {

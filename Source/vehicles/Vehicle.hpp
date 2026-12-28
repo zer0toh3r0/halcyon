@@ -1,5 +1,6 @@
 #pragma once
 #include "vehicles/Specs.hpp"
+#include "underline/Tune.hpp"
 namespace HAL {
 inline const int LX = 7, LY = 3, LZ = 4, LN = LX * LY * LZ;  // soft-body lattice: nodes along the length, height and width of a vehicle
 // ---- the soft body: LX x LY x LZ nodes spread over the body box; d is how far each has moved, in the body frame ----
@@ -45,7 +46,9 @@ inline vec3 latticeAt(const VehSpec &s, const vec3 *d, vec3 p) {  // displacemen
 // use this, so a bent axle looks and steers alike.
 inline const float SUSP_REST = .42f;
 inline float suspTravel(int kind) {
-  static const float t[VK_N] = {.25f, .23f, .20f, .13f, .20f, .29f, .27f, .20f, .27f, .29f, .30f, .16f, .14f, .13f, .17f, .11f, .13f, .13f, .11f, .06f};
+  static const float t[VK_N] = {.25f, .23f, .20f, .13f, .20f, .29f, .27f, .20f, .27f, .29f, .30f, .16f, .14f, .13f, .17f, .11f, .225f, .205f, .13f, .13f, .11f, .06f,
+    .175f,.158f,.226f,.169f,.288f,.312f,.345f,.208f,.304f,.336f,.311f,
+    .132f,.145f,.128f,.178f,.118f,.116f,.218f,.132f,.119f,.100f,.067f};
   return t[kind];
 }
 // Tyres and half track of one axle: some of the Hondas stand on wider, taller wheels at the back.
@@ -161,7 +164,15 @@ struct Vehicle {  // PARKED and RAIL cars turn into SIM ones when something hits
     health = std::max(0.f, health - amount);
     if (health == 0) fatalBy = by;
   }
-  const VehSpec &s() const { return VEH[kind]; }
+  Tune tune{};
+  mutable uint32_t tuneKey=0;
+  mutable VehSpec variant{};
+  const VehSpec &s() const {
+    uint32_t key=UL::driveKey(kind,tune);
+    if(!key)return VEH[kind];
+    if(key!=tuneKey){variant=UL::tunedSpec(kind,tune);tuneKey=key;}
+    return variant;
+  }
   vec3 dir(vec3 a) const { return qrot(q, a); }
   vec3 at(vec3 a) const { return p + qrot(q, a); }
   vec3 fwd() const { return qrot(q, {1, 0, 0}); }

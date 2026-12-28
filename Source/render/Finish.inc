@@ -44,7 +44,7 @@ void main(){
 }
 )GLSL";
 static const char *FS_POST = R"GLSL(
-in vec2 q; flat in float vEye; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uHeadroom,uSharp,uTone,uFilm,uFrame;
+in vec2 q; flat in float vEye; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uHeadroom,uSharp,uTone,uFilm,uFrame,uClearLens;
 float lin(vec2 u){ ivec2 sz=textureSize(uDepth,0); float z=texelFetch(uDepth,clamp(ivec2((u+uJit.xy)*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 scene(vec2 u){ return textureLod(uTex,u,0.).rgb; }
 vec3 right_,left_,over_,under_;      // the neighbours that keen() has read
@@ -67,7 +67,7 @@ void main(){ vec2 u=q; float t=uTime;
   vec4 mid_=textureLod(uTex,u,0.); vec3 c=mid_.rgb; float way=0.;
   if(uDof>.01){ float z=lin(u),coc=clamp((z-uFocus)/z*uDof,-1.,1.); float mr=.012; vec3 s=vec3(0); float w=0.; float ph=h21(gl_FragCoord.xy)*6.28; for(int i=0;i<36;i++){ float r=sqrt((float(i)+.5)/36.),a=float(i)*2.39996+ph; vec2 v=u+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*mr; float zz=texture(uZ,v).r; float cc=clamp((zz-uFocus)/zz*uDof,-1.,1.); if(zz>z+.3) cc=min(abs(cc),abs(coc)); float k=smoothstep(r-.15,r+.15,abs(cc))+.004; s+=min(scene(v),vec3(12.))*k; w+=k; } c=mix(mid_.rgb*keen(u,mid_.rgb),s/w,smoothstep(.02,.10,max(abs(coc),.0)+.02)); }
   else { if(uShut>0.) way=smeared(uTex,u,abs(mid_.a),ign(gl_FragCoord.xy,uFrame),c); if(way<5.) c*=mix(keen(u,mid_.rgb),1.,smoothstep(1.2,5.,way)); }      // what is drawn out has nothing left to sharpen
-  if(way<5.&&uVhs<.01&&uSharp*uFilm>0.){ vec2 ce=(q-.5)*dot(q-.5,q-.5)*.00225*uSharp,p=ce*vec2(textureSize(uTex,0)),n=abs(p); float r,b; if(max(n.x,n.y)<1.){ vec3 m=mid_.rgb,x0=p.x>0.?left_:right_,x1=p.x>0.?right_:left_,y0=p.y>0.?under_:over_,y1=p.y>0.?over_:under_; r=m.r+(x0.r-m.r)*n.x+(y0.r-m.r)*n.y; b=m.b+(x1.b-m.b)*n.x+(y1.b-m.b)*n.y; } else { r=scene(u-ce).r; b=scene(u+ce).b; }
+  if(uClearLens<.5&&way<5.&&uVhs<.01&&uSharp*uFilm>0.){ vec2 ce=(q-.5)*dot(q-.5,q-.5)*.00225*uSharp,p=ce*vec2(textureSize(uTex,0)),n=abs(p); float r,b; if(max(n.x,n.y)<1.){ vec3 m=mid_.rgb,x0=p.x>0.?left_:right_,x1=p.x>0.?right_:left_,y0=p.y>0.?under_:over_,y1=p.y>0.?over_:under_; r=m.r+(x0.r-m.r)*n.x+(y0.r-m.r)*n.y; b=m.b+(x1.b-m.b)*n.x+(y1.b-m.b)*n.y; } else { r=scene(u-ce).r; b=scene(u+ce).b; }
     float dull=1./max(way,1.); c.r*=mix(1.,clamp(r/max(mid_.r,1e-4),.5,2.),dull); c.b*=mix(1.,clamp(b/max(mid_.b,1e-4),.5,2.),dull); }      // a trace of colour at the rim, as any lens has: less than a pixel lies between neighbours that are known. An edge that is drawn out has less of it
   if(uVhs>.01){ vec2 e=vec2(.0015*uVhs,0.); c.r=mix(c.r,scene(u+e).r,.8); c.b=mix(c.b,scene(u-e).b,.8); }
   if(uFilm>0.){
@@ -75,7 +75,7 @@ void main(){ vec2 u=q; float t=uTime;
     float Y=lum(bl)*uExp;
     c+=bl*(.062+.038*uNight)*(1.+.55*uVhs)*uFilm;
     // A trace of lens contamination appears only over strong moving lights.
-    if(Y>1.1) c+=bl*smoothstep(.48,.82,nsl(q*vec2(uRes.x/uRes.y,1.)*.9,2.)*.6+nsl(q*3.1+.3,1.)*.4)*smoothstep(1.1,7.,Y)*.032*uFilm;
+    if(uClearLens<.5&&Y>1.1) c+=bl*smoothstep(.48,.82,nsl(q*vec2(uRes.x/uRes.y,1.)*.9,2.)*.6+nsl(q*3.1+.3,1.)*.4)*smoothstep(1.1,7.,Y)*.032*uFilm;
   }
   if(uSunS.z>0.) c+=min(uSunCol*vec3(.35,.34,.31),vec3(1.))*texture(uAO,u).g*.29*uSunS.z;
   vec3 exposed=c*uExp*vEye*(1.+.16*uVhs);
@@ -94,7 +94,7 @@ void main(){ vec2 u=q; float t=uTime;
   float edge=dot(vq,vq);
   c*=1.-edge*(.26+.54*edge+.20*uVhs);
   if(uVhs>.01){ float ln=.5+.5*sin(q.y*uRes.y*PI*.5); c*=1.-.05*uVhs*ln; c=mix(c,c*vec3(1.03,1.,.95)+vec3(.012,.010,.022),uVhs); c+=(h21(gl_FragCoord.xy+floor(t*30.)*7.)-.5)*.045*uVhs; }
-  c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*mix(.003,.009,uFilm);
+  c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*mix(.003,.009,uFilm*(1.-uClearLens));
   c=clamp(c,0.,1.);
   if(uHeadroom>1.){
     // One bounded multiplier for the graded RGB triplet. Keep the SDR hue

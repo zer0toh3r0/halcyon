@@ -479,7 +479,7 @@ struct Replay {
     if (dot(m, m) > R * R + 4) return false;
     quat c = qconj(o.q);
     const vec3 A = qrot(c, e - o.p) - vec3{0, q.cy, 0}, d = qrot(c, p - e);
-    bool tall = q.cls != VC_CAR || o.kind == VK_BUS || o.kind == VK_TRUCK || o.kind == VK_VAN;
+    bool tall = q.cls != VC_CAR || coachBus(o.kind) || workTruck(o.kind) || o.kind == VK_VAN;
     float deck = tall ? 0 : clampf(std::max(bodyTop(o.kind, q.half.x * .78f), bodyTop(o.kind, -q.half.x * .85f)) - q.cy, -q.half.y * .5f, q.half.y);
     for (int k = 0; k < (tall ? 1 : 2); k++) {
       vec3 a = A, h = q.half;
@@ -552,7 +552,7 @@ struct Replay {
         const VehS &o = recd.veh((long)q, b.veh);
         vec3 e = eyeAt(s, q), f = norm(aimAt(s, q) - e);
         float k = .90f;
-        if (s.type == SH_CABIN && (VEH[o.kind].cls != VC_CAR || o.kind == VK_BUS || o.kind == VK_TRUCK)) return 0;
+        if (s.type == SH_CABIN && (VEH[o.kind].cls != VC_CAR || coachBus(o.kind) || workTruck(o.kind))) return 0;
         if (s.type != SH_CABIN && stuck(e, (long)q, b.veh)) k = -1.5f;
         if (qrot(o.q, {0, 1, 0}).y < .75f) k *= .5f;
         if (len(b.v) < 7 && s.type != SH_CABIN) k *= .6f;
@@ -1457,7 +1457,7 @@ struct ModeCam {
     const float speed=len(flat(s.vel));
     if(player.aiming){
       yaw=wrapPi(yaw+player.turn*2.f*dt);
-      if (player.lockNpc>=0 || player.lockCar>=0){
+      if (player.lockNpc>=0 || player.lockCar>=0 || player.lockUnit>=0){
         const vec3 d=player.aimAt-(s.pos+vec3{0,o.height(),0});
         yaw=lerpAng(yaw,atan2f(d.z,d.x),1-expf(-14*dt));
         pitch=damp(pitch,clampf(-atan2f(d.y,std::max(.01f,len(flat(d)))),-1.49f,1.49f),14,dt);
@@ -1601,7 +1601,7 @@ struct ModeCam {
         wantSide = .52f;
         wantFov = player.gunOut() ? .88f : 1.0f;
         yaw = wrapPi(yaw + player.turn * 2.0f * dt);
-        if (player.lockNpc >= 0 || player.lockCar >= 0) {
+        if (player.lockNpc >= 0 || player.lockCar >= 0 || player.lockUnit >= 0) {
           vec3 d = player.aimAt - piv;
           yaw = lerpAng(yaw, atan2f(d.z, d.x) - (side < 0 ? -.10f : .10f), 1 - expf(-7 * dt));
           pitch = damp(pitch, clampf(.10f - d.y / std::max(1.f, len(flat(d))), -.5f, .7f), 6, dt);
@@ -1622,7 +1622,7 @@ struct ModeCam {
       if (gunT > 0 && s.mode == PM_FOOT) {  // beside a wall or a van as well for his gun, or his head is in front of the cross hairs
         // Abreast of the line to whom he holds with Q: the view itself turns a little with the shoulder, and where a wall begins the two would never agree.
         const vec3 q = flat(player.aimAt - piv);
-        if (aim && !player.lookBack && (player.lockNpc >= 0 || player.lockCar >= 0) && len(q) > .3f) rt = norm(vec3{-q.z, 0, q.x});
+        if (aim && !player.lookBack && (player.lockNpc >= 0 || player.lockCar >= 0 || player.lockUnit >= 0) && len(q) > .3f) rt = norm(vec3{-q.z, 0, q.x});
         auto beside = [&](vec3 d) { return std::min(W.ray(piv, d, 1), parked(piv, d, .7f, -1) + .3f); };
         if (beside(rt) < (side < 0 ? .85f : .55f) && beside(rt * -1.f) > (side < 0 ? .7f : .85f)) wantSide = -.52f;
       }
@@ -1740,6 +1740,26 @@ struct ModeCam {
       float land = terrainY(eye.x, eye.z), g = std::max(W.ground(eye.x, eye.z, eye.y + .5f).y, land > piv.y + .9f && !vs ? -1e9f : land) + .24f,
             w = waterY(eye.x, eye.z) + .22f;
       ChaseCam::aside(eye, flat(d) * -1.f, rt);
+      // A ray parallel to a shop wall misses the recessed doorway's projecting
+      // trim. Ease the shoulder camera away from long, solid street facades.
+      // Keep optical sights, cover aiming, vehicle and first-person views exact.
+      if(s.mode==PM_FOOT && !player.aiming && gunT<=0 && L>1.3f){
+        float shift=0;
+        W.near(eye.x,eye.z,1.22f,[&](int,const Solid &wall){
+          if(wall.thin||wall.vacant()||wall.prop>=0||wall.y0>eye.y||wall.yb<eye.y+.15f||
+             std::max(wall.hx,wall.hz)<1.9f) return false;
+          vec2 n;
+          if(!wall.push(eye.x,eye.z,1.17f,n))return false;
+          vec3 push{n.x,0,n.y};
+          float side=dot(rt,push);
+          if(fabsf(side)>.78f*len(push)&&fabsf(side)>fabsf(shift))shift=side;
+          return false;
+        });
+        if(fabsf(shift)>.002f){
+          vec3 candidate=eye+rt*clampf(shift,-.96f,.96f);
+          if(W.clear(eye,candidate)&&W.clear(p0,candidate))eye=candidate;
+        }
+      }
       eye.y = std::max(eye.y, std::max(g, w));
       at = p0 + vec3{0, vs ? .12f + tall * .1f : .06f, 0} - d * .5f;
       v.roll = roll;
@@ -2252,9 +2272,10 @@ struct Moments {
 
   static std::string money(long v) { return "$" + commas(v); }
   static std::string a_(int kind) {
-    static const char *n[VK_N] = {"A CAB", "A SEDAN", "A COMPACT", "A SPORTS CAR", "A MUSCLE CAR", "AN SUV",    "A LIMO",   "A POLICE CAR",
+    if(kind>=VK_PEBBLE) return std::string("THE ")+VEH[kind].name;
+    static const char *n[VK_PEBBLE] = {"A CAB", "A SEDAN", "A COMPACT", "A SPORTS CAR", "A MUSCLE CAR", "AN SUV",    "A LIMO",   "A POLICE CAR",
                                   "A VAN", "A TRUCK", "A BUS",     "A TERN",      "A LARK",     "AN IO",
-                                  "A FATHOM", "THE CARBON FATHOM", "A MOTORCYCLE", "A CHOPPER",    "A SCOOTER", "A BICYCLE"};
+                                  "A FATHOM", "THE CARBON FATHOM", "A MARLOW", "A FINCH", "A MOTORCYCLE", "A CHOPPER",    "A SCOOTER", "A BICYCLE"};
     return n[kind];
   }
   void close() {

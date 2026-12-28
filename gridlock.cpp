@@ -2,6 +2,7 @@
 #include "engine/Editions.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#include "chrome/Import.hpp"
 #endif
 
 int main(int argc,char **argv){
@@ -16,6 +17,9 @@ int main(int argc,char **argv){
     fprintf(stderr,"LAST CALL + ARCHIVE profile round trip OK\n");
     if (getenv("GRIDLOCK_CHECK_ARCHIVE")) return editions::archive();
   }
+#ifdef _WIN32
+  if(!getenv("GRIDLOCK_CHECK_ANCHORS"))importMotorPool();
+#endif
   const int result = editions::startHalcyon() ? editions::halcyon() : editions::archive();
   if (result != 42) return result;
 #ifdef _WIN32

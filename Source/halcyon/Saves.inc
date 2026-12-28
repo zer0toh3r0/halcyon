@@ -9,7 +9,9 @@
 // ============================================================================
 
 struct SaveData {
+  UL::Record underline;
   VenueScores rooms;
+  Chrome::Record hardware;
   int lc[21]={},lcAct=1,lcMarkers=0;
   bool lcStarted=false,lcBroker=false,lcDone=false;
   bool lcOpened=false,lcFurnace=false;
@@ -53,6 +55,8 @@ struct SaveData {
   template <class V>
   void each(V &v) {
     v.set("jobs", jobs, DEF_N);
+    hardware.each(v);
+    underline.each(v);
     v.row("lc.venue_best",rooms.best,venueCount,0,999999);
     v.row("lc.venue_wins",rooms.wins,venueCount,0,999999);
     v.num("lc.started",lcStarted,0,1);
@@ -66,7 +70,7 @@ struct SaveData {
     v.num("cash", cash, 0, CASH_LIMIT);
     v.num("seconds", secs, 0, 1e9);
     v.cars("rides", rides);
-    v.num("ride", pick, 0, 31);
+    v.num("ride", pick, 0, UL::capacity-1);
     v.num("murray", bought, 0, STOCK_N);
     v.num("vesper_gone", gone, 0, 1);
     v.num("murray_rang", asked, 0, 1);
@@ -253,7 +257,7 @@ struct SaveIn {
   void cars(const char *k, std::vector<std::pair<int, unsigned>> &v) {
     if (!mine(k)) return;
     v.clear();
-    for (double a, b; v.size() < 32 && next(a) && next(b);)
+    for (double a, b; v.size() < UL::capacity && next(a) && next(b);)
       if (a >= 0 && a < VK_N && b >= 0 && b <= 0xffffff) {
         const int k = kindOf((int)a);
         v.push_back({k, restrictedPaint(k, rgb((unsigned)b)) ? GARAGE_BLUE : (unsigned)b});
@@ -323,7 +327,7 @@ struct Saves {
   static std::string folder() {
 #ifdef _WIN32
     const std::string home = plat::home();
-    return home.empty() ? "" : home + "/GRIDLOCK 02 Last Call";
+    return home.empty() ? "" : home + "/GRIDLOCK 02 Livewire";
 #else
     const char *h = getenv("HOME");
     if (!h || *h != '/') {
@@ -332,10 +336,10 @@ struct Saves {
     }
 #ifdef __linux__
     const char *x = getenv("XDG_DATA_HOME");
-    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Last Call";
-    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Last Call" : "";
+    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Livewire";
+    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Livewire" : "";
 #else
-    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Last Call" : "";
+    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Livewire" : "";
 #endif
 #endif
   }
@@ -739,6 +743,7 @@ struct Saves {
 
   // Hands a new text to the pen unless nothing has changed; false while the pen is still busy. Time that passes is no change.
   bool put(bool loud_) {
+    if(NW::active())return NW::save();
     if (pendingOpening||off||!on||busy||LC::mission) return false;
     SaveData d = take();d.secs=std::max(1.,d.secs);
     if(uncommitted){
@@ -765,7 +770,7 @@ struct Saves {
   }
   // Once a picture while he plays: anything worth telling is written half a second later, the rest once a minute.
   void step(float dt) {
-    if (off) return;
+    if (off||NW::active()) return;
     if (!on) start(ours);
     if(pendingOpening)return;
     if(transitReboot)return;
@@ -795,6 +800,7 @@ struct Saves {
   // Wait for the background writer before switching worlds. An unfinished
   // story job must never replace its pre-mission free-roam checkpoint.
   bool flushGame(){
+    if(NW::active())return NW::save();
     if(pendingOpening)return true;
     if(off||!on)return true;
     if(pen.joinable())pen.join();

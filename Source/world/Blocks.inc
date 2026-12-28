@@ -219,10 +219,14 @@
       p.text("NEWS * CANDY * LOTTO * COLD SODA", F_COND, 28, 210, 20, 0xf5c518, 400);
     });
     tCoffee = A.add(420, 100, [](Paint &p) {
-      p.all(0xb3141b);
-      p.fill(0xf5c518, 0, 0, 420, 8);
-      p.text("COFFEE & DONUTS", F_ROCK, 46, 210, 64, 0xffffff, 396);
-      p.text("BAGELS 75c   EGG ON A ROLL $1.50", F_HELV, 18, 210, 24, 0xf5e0a0, 396);
+      p.all(0x081d2a);
+      p.disc(0x55ffe5,53,50,37);
+      p.disc(0x152338,53,50,32);
+      for(int k=0;k<3;k++)p.line(0x75fff9,31.f+5*k,41.f+9*k,65.f+5*k,41.f+9*k,4);
+      p.text("DRIFT",F_FUTURA,58,187,59,0xeeffff,166);
+      p.text("COLD",F_HELV,24,335,72,0x68f9e1,110);
+      p.text("BREW",F_HELV,24,335,45,0x68f9e1,110);
+      p.text("SUGAR BUN   /   ICED COFFEE   $3",F_HELV,15,243,14,0xffaf92,280);
     });
     tMags = A.add(620, 300, [](Paint &p) {
       p.all(0x1c1612);

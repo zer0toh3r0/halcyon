@@ -18,7 +18,7 @@ bool editions::loadBanks() {
   const bool ok=HAL::VO::init();
   if(getenv("GRIDLOCK_VOICE_TEST"))
     fprintf(stderr,"Last Call voice clips %zu, Halcyon audio clips %d\n",HAL::VO::lines.size(),HAL::DistrictAudio::Count);
-  return ok && HAL::VO::lines.size()==241;
+  return ok && HAL::VO::lines.size()==241 && HAL::NW::validateBank();
 }
 bool editions::startHalcyon() { return HAL::Saves::startHalcyon(); }
 int editions::halcyon() { return HAL::runEdition(); }

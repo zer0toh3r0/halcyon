@@ -23,7 +23,7 @@ struct Ragdoll {
                                  {16, 18}, {12, 17}, {15, 18}, {5, 11}, {8, 14}, {5, 14},  {8, 11},  {1, 11},  {1, 14},  {1, 3},   {0, 2}};
     return C;
   }
-  void start(const Skel &k, vec3 v, vec3 spin = {0, 0, 0}, int skipVeh = -1, float dt = 1 / 120.f) {
+  void start(const Skel &k, vec3 v, vec3 spin = {0, 0, 0}, int skipVeh = -1, float dt = 1 / 120.f, bool particlesOnly = false) {
     const int(*C)[2] = bones();
     on = true;
     t = still = slam = 0;
@@ -37,7 +37,7 @@ struct Ragdoll {
       q[i] = p[i] - (v + cross(spin, k.j[i] - k.j[J_PELVIS])) * dt;
     }
     dollDrop(*this);
-    if (skipVeh < 0) dollMake(*this, v, spin);
+    if (skipVeh < 0 && !particlesOnly) dollMake(*this, v, spin);
   }
   void hit(vec3 at, vec3 dv, float dt = 1 / 120.f) {
     const float dm = len(dv);
@@ -257,7 +257,9 @@ struct Ragdoll {
 // ---- the pose of a passer-by, a policeman or anybody else in Snap::npc -----------
 // COWER and HANDSUP: a is how far into it, 0..1. RUN: b > 0 throws the arms up in panic. AIM: a pitch of the gun, b recoil 0..1. PUNCH: a seconds into it, b 0
 // jab, 1 cross, 2 hook, 3 kick, 4 bat. FALLEN: lying still, a varies it. The phase of anyone faster than a walk advances by speed * dt * TAU / strideOf(speed).
+#include "actors/RescueMotion.inc"
 static Skel npcSkel(const NpcS &n, const Look &l, const Snap &s) {
+  if(RescueMotion::service(n.pose))return RescueMotion::pose(n,l,s.t);
   static const Clip *hits[] = {&CL_JAB, &CL_CROSS, &CL_HOOK, &CL_KICK, &CL_BAT};
   Move m;
   m.phase = n.phase;

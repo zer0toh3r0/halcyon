@@ -663,6 +663,36 @@ void Mixer::shots(int n) {
     send[i] += sd[i];
   }
 }
+const char* clinicPCM(int k);
+// Follow the fitting clock, independent of world slow motion and music.
+// Ramp out on a skip or a stalled renderer. Reacquire on the next picture
+// without emitting the abandoned tail under dialogue or a subsequent fitting.
+void Mixer::clinicRoom(int n){
+  constexpr int length=208152, lead=4410;
+  if(in.clinic==0&&fittingId==0)return;
+  bool active=in.clinic&&in.clinicSample<length;
+  bool catchUp=fittingId!=in.clinic||fittingPos+lead<in.clinicSample;
+  if(fittingGain<=0){
+    if(active&&fittingId==in.clinic&&fittingPos>=in.clinicSample+lead)return;
+    fittingId=active?in.clinic:0;
+    fittingPos=in.clinicSample;
+    catchUp=false;
+  }
+  const char* audio=clinicPCM(fittingId);
+  if(!audio)return;
+  const bool play=active&&!catchUp&&fittingPos<in.clinicSample+lead;
+  for(int i=0;i<n;++i){
+    fittingGain=clampf(fittingGain+(play?.0038f:-.0038f),0.f,1.f);
+    if(fittingGain<=0||fittingPos>=length){
+      if(!active||catchUp)fittingId=0;
+      fittingGain=0;break;
+    }
+    int16_t pair[2];
+    memcpy(pair,audio+4*fittingPos++,4);
+    float gain=.86f*fittingGain/32768.f;
+    nl[i]+=pair[0]*gain;nr[i]+=pair[1]*gain;
+  }
+}
 void Mixer::render(float *L, float *Rr, int n) {
   in = post.get();
   uint32_t tl = tail.load(std::memory_order_relaxed), hd = head.load(std::memory_order_acquire);
@@ -837,6 +867,10 @@ void Mixer::chunk(float *L, float *Rr, int n) {
   }
   openingTrack.render(wl,wr,nl,nr,n,music.load());
   dialogue.mix(wl, wr, nl, nr, n);
+  // Add police below dialogue, before the master and limiter. This bed
+  // never controls dialogue.duck or lowers the rest of the city.
+  patrol.mix(nl,nr,n,priorityGain>.02f||handsetDuck>.01f,wl,wr);
+  clinicRoom(n);
   for (Svf &q : rumble) q.set(34, .75f);
   // master: a ceiling at -1 dB that looks 1.4 ms ahead, so that a bang keeps its front. It lets go quickly after a short peak and slowly when it has been
   // busy for a while, so that nothing breathes in and out. Peaks between the samples count too

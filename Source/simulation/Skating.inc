@@ -2583,7 +2583,7 @@ struct Havoc {
       }
       t = s, who = i, sol = car = -1;
     }
-    if (police.heli.on && len(police.heli.p - q.p) < 2.6f) t = 0, who = -2;
+    if(q.by!=DR_COP && police.trace(q.p,f,t)>=0){who=-2;sol=car=-1;}
     if (wire < L && wire <= t) {
       fx.sparks(q.p + f * wire, f * 6, 14);
       noiseAt(SX_CHIP, q.p + f * wire, .8f, 1.5f);
@@ -2607,7 +2607,7 @@ struct Havoc {
       } else if (land)
         n = {0, 1, 0};
       if (car >= 0) cars.explode(car, q.by);
-      if (police.heli.on && len(police.heli.p - q.p) < 9) police.heli.hp = 0;
+      // Police::shock resolves the explosion once alongside the other EV_EXPLODE effects.
       blast(q.p, n, f, sol, q.by);
     }
   }

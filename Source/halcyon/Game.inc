@@ -27,6 +27,8 @@ struct Game {
     R.standing = [](vec3 eye, const Cull *map, int maps) { W.standing(eye, map, maps); };
     R.reserveCrowd(actors);
     chart.init();
+    for(int j=0;j<ChromeArt::count;++j)
+      chart.fixed.push_back({ChromeArt::point(j),ChromeArt::accent(j),BI_HOSPITAL,false,ChromeArt::name(j)});
     Kit().puddles();
     {
       Mesh m;
@@ -43,6 +45,7 @@ struct Game {
     helmetArt.init();
     show(.9f);
     life.init();
+    LightWalk::init();
     traffic.init();
     police.init();
     missions.init();
@@ -170,7 +173,7 @@ struct Game {
       if (!c.on) continue;
       if (traffic.slot[c.id]) had[c.id] = c.gen;
       if (traffic.slot[c.id] || c.id == hero.veh || c.id == player.target) continue;
-      bool own = LC::owned(c) || missions.gift.i == c.id && missions.gift.gen == c.gen;
+      bool own = (NW::active()&&NW::fieldOwns(c)) || responders.owns(c) || LC::owned(c) || (missions.gift.i == c.id && missions.gift.gen == c.gen);
       auto is = [&](int car, uint32_t gen) { own |= car == c.id && gen == c.gen; };
       for (auto &q : police.u)
         if (q.on) is(q.car, q.gen);
@@ -201,7 +204,7 @@ struct Game {
   }
   void tick(bool control) {
     Input none;
-    const Input &k = control && (hero.mode==PM_JET || !missions.keys(in)) ? in : none;
+    Input k = control && (NW::active()||hero.mode==PM_JET || !missions.keys(in)) ? in : none;
     static double clock = 0;
     if ((float)clock != gTime) clock = gTime;
     clock += DT;
@@ -217,8 +220,15 @@ struct Game {
     hero.look = hero.mode == PM_BOARD ? yawDir(cam.yaw) : yawDir(mcam.yaw) * cosf(mcam.pitch) + vec3{0, -sinf(mcam.pitch), 0};
     optics.live=eyesAllowed() && shown.mode==PM_FOOT;
     if(optics.live && player.act!=Player::A_HIT && !player.aiming) hero.yaw=mcam.yaw;
-    stuntStep(DT);
-    if (mode!=PLAY || !sortie.tick(k)) player.step(k, DT);
+    if(NW::active()){
+      NW::street(k,DT);
+      if(NW::interior()||NW::screen)return;
+      if(!hero.dead&&!hero.busted)player.step(k,DT);
+      NW::fieldDrive(DT);
+    }else{
+      stuntStep(DT);
+      if (mode!=PLAY || !sortie.tick(k)) player.step(k, DT);
+    }
     if (hero.mode == PM_BOARD) {
       sk8.step(k);
       hero.p = sk8.pos;
@@ -234,20 +244,34 @@ struct Game {
     traffic.step(DT, hero.p);
     lots.step(hero.p);
     police.step(DT);
+    const bool patrolAudio=mode==PLAY&&!police.suppressed()&&!hero.busted&&!hero.dead&&!under::run.on()&&
+         !UL::menu.page&&Bay::room<0&&UL::scene<0&&!IFone::phone.active()&&!Chrome::panel.open;
+    NightRadio::step(patrolAudio,police.level(),police.searching,police.glassLanded>0&&!police.noGlass);
+    if(patrolAudio){
+      if(police.heli.on)hcpdFX(11,police.heli.p);
+      for(auto &m:police.watcher)if(m.on&&!m.dead)hcpdFX(10,m.p);
+    }
+    if(mode==PLAY&&!NW::active()&&!LC::opening&&!LC::scene)responders.step(DT);
     cars.step(DT);
     havoc.step(DT);
     int h = life.step(DT, hero.p, hero.v, hero.mode == PM_BOARD && sk8.st == SK_BAIL);
     if (h >= 0 && hero.mode == PM_BOARD) {
       sk8.bump(flat(life.npc[h].p - sk8.pos));
     }
-    if (mode == PLAY) gangs.step(DT);
+    if (mode == PLAY&&!NW::active()) gangs.step(DT);
     if (mode == TITLE)
       hero.p = home;
-    else
+    else if(!NW::active())
       front.tally.step(DT);
-    missions.step(DT);
-    if (mode == PLAY) {
-      LC::step(DT);
+    const bool runningLine=Raceway::active();
+    if(runningLine)UL::racing(DT,control&&in.down[K_ACT]);
+    else if(!NW::active())missions.step(DT);
+    if (mode == PLAY&&!NW::active()) {
+      if(!runningLine){
+        LC::step(DT);
+        if(!LC::opening&&!LC::scene)UL::street(DT);
+      }
+      if(!LC::opening&&!LC::scene)Chrome::panel.step(DT);
       drugs.step(DT);
       if (drugs.dirty) {
         saves.due = .3f;
@@ -256,6 +280,7 @@ struct Game {
       under::jobTick(DT);
       if(hero.mode!=PM_JET) under::cityTick(k, DT);
     }
+    if(NW::active()||NW::joining)NW::syncPin();
     nobodys();
     sane();
     static const Snap blank{};
@@ -275,8 +300,25 @@ struct Game {
   }
   // Hands the audio thread everything that can be heard from the camera at this moment (45h_ears).
   void mix() {
-    LCVoice::menuPause.store(mode == PAUSE || mode == REPLAY || photo.on);
+    LCVoice::menuPause.store(mode == PAUSE || mode == REPLAY || photo.on || Chrome::panel.open);
+    if(NW::interior()){NW::roomMix();return;}
+    if(Bay::room>=0){Bay::sound(mode==PAUSE);return;}
     if(visitHall.active()){visitHall.sound(mode==PAUSE);return;}
+    if(Chrome::panel.operating()){
+      // No new street chatter, police dispatch or engines in a closed room.
+      // Scene changes fade in the mixer. Keep the hardware in the regular
+      // playback queue so focus loss and master volume are still respected.
+      Scene &o=snd.post.put();o=Scene{};
+      o.hum=.095f;o.tape=0;o.street=.08f;o.master=ears.away?0:.57f;
+      o.clinic=Chrome::panel.row;
+      o.clinicSample=int(Chrome::panel.surgery*44100+.5f);
+      for(long i=std::max(snd.told,snd.notes-Audio::NOTES);i<snd.notes;i++){
+        const auto &q=snd.note[i%Audio::NOTES];
+        if(q.sfx>=SX_TRACE_LINK)ears.tell(q,shown,1,false);
+      }
+      snd.told=snd.notes;snd.post.send();
+      return;
+    }
     const bool rp = mode == REPLAY && replay.on, brd = shown.mode == PM_BOARD;
     const vec3 eye = rp ? replay.eye : brd ? cam.eye : mcam.oldEye;
     if (under::run.on()) {
@@ -292,7 +334,7 @@ struct Game {
               rp    ? replay.at - eye
               : brd ? yawDir(cam.yaw)
                     : mcam.oldAt - eye,
-              rp, mode == PAUSE || photo.on, rp && replay.cur < replay.shots.size() ? replay.shots[replay.cur].speed : 1, [](int i) { return life.npc[i].look.fem; });
+              rp, mode == PAUSE || photo.on || Chrome::panel.open, rp && replay.cur < replay.shots.size() ? replay.shots[replay.cur].speed : 1, [](int i) { return life.npc[i].look.fem; });
   }
   float wantRep = 0;
   void startReplay() {
@@ -400,8 +442,25 @@ struct Game {
       }
       return;
     }
-    if(mode==PLAY&&!transitReboot&&transitArrival<=0)LC::sms.input(in,dt);
-    IFone::phone.frame(in, dt, mode == PLAY && hero.mode!=PM_JET && !missions.talking() && !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL && !under::goingDown());
+    if(mode==PLAY&&Raceway::active()){
+      Raceway::filter(in);LC::sms.sleep();
+      if(pressed(K_PAUSE)){mode=PAUSE;front.openPause();}
+      if(pressed(K_CAM)||pressed(K_EYES)){cam.mode=(cam.mode+1)%3;mcam.mode=(mcam.mode+1)%3;}
+      if(pressed(K_MUSIC))snd.button();
+      return;
+    }
+    if(mode==PLAY&&NW::active()&&NW::launchInput(in))return;
+    if(mode==PLAY&&!NW::active()&&!transitReboot&&transitArrival<=0)LC::sms.input(in,dt);
+    if(!NW::active())IFone::phone.frame(in, dt, mode == PLAY && hero.mode!=PM_JET && !missions.talking() && !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL && !under::goingDown());
+    if(mode==PLAY&&!NW::active()&&(NW::request||(!IFone::phone.active()&&NW::joining))&&NW::launchInput(in))return;
+    if((IFone::garageRequested||UL::link!=UL::NONE)&&mode==PLAY){
+      auto what=UL::link;UL::link=UL::NONE;
+      IFone::garageRequested=false;
+      auto &p=IFone::phone;p.release();p.raised=false;p.motion=0;LC::page=0;
+      IFone::events.clear();LC::sms.sleep();in=Input();
+      if(what!=UL::NONE)UL::dispatch(what);else UL::openMenu(UL::HUB);
+      return;
+    }
     if (IFone::phone.active()) return;
     if (mode == TITLE || mode == PAUSE) {
       if (front.steer(in, dt) == Front::RESUME) {
@@ -430,6 +489,17 @@ struct Game {
       if(pressed(K_HELP)) sortie.help=!sortie.help;
       pressed(K_REPLAY); wantRep=0;
       return;
+    }
+    if(!NW::active()){
+    if(mode==PLAY&&in.hit[K_ACT]&&UL::freeStreet()&&!UL::onTrial()){
+      int site=Bay::find();
+      if(site>=0||UL::siteByCar()>=0){
+        LC::sms.sleep();in=Input();wantRep=0;
+        if(site>=0)UL::enter(site);else UL::openMenu(UL::STOLEN);return;
+      }
+    }
+    if(mode==PLAY&&Chrome::input(in)){
+      LC::sms.sleep();wantRep=0;in.mx=in.my=0;memset(in.hit,0,sizeof in.hit);return;
     }
     if(mode==PLAY&&LC::interact(in)) {memset(in.hit,0,sizeof in.hit);return;}
     if(mode==PLAY&&in.hit[K_ACT]&&PublicVisit::find()>=0&&LC::canVisit(PublicVisit::find())&&!localBlock(true)){
@@ -463,6 +533,7 @@ struct Game {
         }
       }
     }
+    }else {in.hit[K_REPLAY]=false;wantRep=0;}
     if (pressed(K_MUSIC)) snd.button();
     if (pressed(K_HELP)) hud.help = !hud.help;
     pressed(K_FULL);
@@ -555,21 +626,39 @@ static void radioText(GLuint fb,int w,int h,float y){
 
   View advance(float dt, bool fixed = false) {
     auto v=advanceCity(dt,fixed);
+    if(NW::interior()||NW::screen)return v;
+    if(NW::active()&&mode==PLAY&&!photo.on)NW::Stop::frame(v,dt);
+    NW::lastView=v;
+    if(mode==TITLE||Raceway::active()||UL::scene>=0||LC::scene||LC::opening||Bay::room>=0||under::run.on()||
+       visitHall.active()||IFone::phone.active()||Chrome::panel.open||UL::menu.page||hero.dead||hero.busted)
+      NightRadio::step(false,0,false,false);
+    if(UL::scene>=0)return v;
+    if(mode==PLAY&&!UL::menu.page&&Bay::room<0)UL::lastView=v;
     bool done=mode==TITLE||front.quit||transitReboot||hero.dead||hero.busted||
               (under::run.on()&&(under::run.phase==under::DEAD||under::run.phase==under::UP));
     if(done){
       if(speechBus::front()||speechBus::live||speechBus::sceneAudio)speechBus::clear();
     }else{
-      speechBus::freeze(mode!=PLAY||photo.on||IFone::phone.active());
+      speechBus::freeze(mode!=PLAY||photo.on||IFone::phone.active()||Chrome::panel.open);
       speechBus::tick(dt);
       speechBus::sample(dt);
     }
+    if(mode==PLAY&&!Chrome::panel.open)Chrome::panel.camera=v;
     return v;
   }
   View advanceCity(float dt, bool fixed) {
     View v;
     bool was = mode == REPLAY;
     if(mode==PLAY)rapid.fade=std::max(0.f,rapid.fade-dt);
+    if(mode==PLAY&&(NW::screen||NW::interior())){
+      if(NW::screen)NW::keyScreen(in);
+      else if(NW::scene>=0)NW::runFilm(in,dt);
+      else NW::roomInput(in,dt);
+      memset(in.hit,0,sizeof in.hit);in.mx=in.my=0;acc=0;
+      if(NW::interior())return NW::camera();
+      if(NW::screen)return NW::lastView;
+      in=Input{};acc=DT;
+    }
     if(mode==PLAY&&LC::opening)return openingFrame(dt);
     if(mode==PLAY)LC::openingFade=std::max(0.f,LC::openingFade-dt);
     if(mode==PLAY&&LC::scene) {
@@ -581,7 +670,41 @@ static void radioText(GLuint fb,int w,int h,float y){
       LC::readScene(in,dt); in.mx=in.my=0; in.any=false;memset(in.hit,0,sizeof in.hit);acc=0;
       return LC::camera();
     }
-    menu(dt);
+    if(mode==PLAY&&UL::after>=0){
+      int n=UL::after;UL::after=-1;
+      W.stream(Bay::door(0),{},true);player.toFoot(Bay::door(0),PI*.5f);
+      Bay::enter(0);UL::roll(n);
+    }
+    if(mode==PLAY&&(UL::menu.page||Bay::room>=0)){
+      if(UL::scene>=0){
+        if(in.hit[K_PAUSE]){mode=PAUSE;front.openPause();LCVoice::pause(true);}
+        auto view=UL::storyView(in,mode==PLAY?dt:0);
+        memset(in.hit,0,sizeof in.hit);in.mx=in.my=0;acc=0;return view;
+      }
+      if(UL::menu.page)UL::input(in,dt);
+      else if(in.hit[K_PAUSE]){mode=PAUSE;front.openPause();}
+      else{
+        float gain=MouseSpeed::turn(front.speed);
+        Bay::tick(in,in.mx*gain,in.my*(front.invert?-gain:gain),dt);
+      }
+      in.mx=in.my=0;in.any=false;memset(in.hit,0,sizeof in.hit);acc=0;
+      if(!Raceway::active())saves.step(dt);
+      if(UL::menu.page)return UL::menuView(dt);
+      if(Bay::room>=0)return Bay::view();
+      acc=DT;
+    }
+    if(mode!=PLAY)Chrome::panel.open=false;
+    if(Chrome::panel.open){
+      Chrome::panel.handle(in,dt);memset(in.hit,0,sizeof in.hit);
+      in.any=false;in.mx=in.my=0;acc=0;
+      if(Chrome::panel.operating())return Chrome::Operation{}.camera();
+      return Chrome::panel.camera;
+    }
+    if(Bay::room<0||mode!=PLAY)menu(dt);
+    if(NW::interior()||NW::screen){acc=0;return NW::interior()?NW::camera():NW::lastView;}
+    if(UL::menu.page)return UL::menuView(dt);
+    if(Bay::room>=0){if(mode==PLAY&&UL::scene>=0)LCVoice::pause(false);acc=0;return Bay::view();}
+    if(Chrome::panel.open){acc=0;return Chrome::panel.camera;}
     if(LC::opening)return openingFrame(dt);
     if(mode==PLAY&&LC::scene)return LC::camera();
     if(rapid.arrived){
@@ -633,10 +756,15 @@ static void radioText(GLuint fb,int w,int h,float y){
           under::look(turn, tilt);
       }
       if (transitReboot) acc = 0;
-      else if (mode != PAUSE && !was) acc += dt;
+      else if (mode != PAUSE && !was) {
+        if(mode==PLAY&&!under::run.on())Chrome::panel.age(dt);
+        const bool warp=mode==PLAY&&Chrome::rig.slow>0&&Chrome::allowed();
+        acc+=dt*(warp?.38f:1.f);
+      }
       int n = 0;
       while (acc >= DT * .999 && n < 8) {
         tick(mode == PLAY && (under::run.on() || !IFone::phone.active()));
+        if(NW::interior()||NW::screen){in=Input{};acc=0;return NW::interior()?NW::camera():NW::lastView;}
         acc -= DT;
         n++;
         memset(in.hit, 0, sizeof in.hit);
@@ -675,7 +803,7 @@ static void radioText(GLuint fb,int w,int h,float y){
       }
       if (mode == TITLE) v = front.fly(dt);
       if (mode == PLAY) {
-        missions.film(v);
+        if(!NW::active())missions.film(v);
         IFone::phone.lens(v, shown);
         saves.step(dt);
       }
@@ -702,16 +830,17 @@ static void radioText(GLuint fb,int w,int h,float y){
     }
     dt = std::min(dt, .05f);
     // Where every picture takes a whole number of ticks it should show the last of them as it is: a blend with the one before holds back what the hands just did.
-    if (const float n = dt / DT; n > .5f && fabsf(n - floorf(n + .5f)) < 1e-3f && mode == PLAY) acc += clampf((float)(DT * .96 - acc), 0, DT * .03f);
+    if (const float n = dt / DT; n > .5f && fabsf(n - floorf(n + .5f)) < 1e-3f && mode == PLAY && !Chrome::rig.slow) acc += clampf((float)(DT * .96 - acc), 0, DT * .03f);
     View v = advance(dt);
     mix();
     draw(v, dt, fb, pw, ph, scale);
   }
   void draw(const View &v, float dt, GLuint fb, int pw, int ph, float scale) {
+    if(v.clearLens)scale=R.detailScale(scale,pw,ph);
     R.resize(std::max(64, (int)(pw * scale)), std::max(64, (int)(ph * scale)));
     R.insts.clear();
     R.lights.clear();
-    R.indoor = under::run.on()||visitHall.active();
+    R.indoor = NW::interior()||Bay::room>=0||UL::showcase()||under::run.on()||visitHall.active()||Chrome::panel.operating();
     R.nearZ = (R.indoor || v.streetEyes) ? .045f : .16f;
     if (R.indoor) {
       R.statics.clear();
@@ -724,6 +853,39 @@ static void radioText(GLuint fb,int w,int h,float y){
       gLens = v.eye;
       gLensZoom = tanf(v.fov * .5f) / tanf(.5f) * R.coarse();
       gWatch = v.eye;
+      if(NW::interior()){
+        R.house();R.parts.clear();MB b(&actors);
+        bool prior=gFacesNow;gFacesNow=true;gCast.begin(&actors);
+        NW::renderSet(b,v,shown);
+        gShelf.world=nullptr;gActorView.active=false;gCast.close();gFacesNow=prior;
+        R.render(v,NW::scene>=0?vec3{0,1.1f,0}:NW::pos+vec3{0,1,0},fb,pw,ph);
+        NW::overlay(fb,pw,ph);return;
+      }
+      if(Chrome::panel.operating()){
+        R.house();R.parts.clear();MB b(&actors);
+        Chrome::Operation op;
+        bool prior=gFacesNow;gFacesNow=true;
+        gWatch=op.sk.j[J_HEAD];gCast.begin(&actors);
+        op.draw(b);
+        gShelf.world=nullptr;gActorView.active=false;
+        gCast.close();gFacesNow=prior;
+        R.render(v,op.anchor,fb,pw,ph);
+        op.titles(fb,pw,ph);
+        return;
+      }
+      if(Bay::room>=0||UL::showcase()){
+        R.house();R.parts.clear();MB b(&actors);gCast.begin(&actors);
+        int realRoom=Bay::room;
+        if(realRoom<0)Bay::room=1;
+        Bay::draw(b,v,shown);
+        Bay::room=realRoom;
+        gShelf.world=nullptr;gActorView.active=false;gCast.close();
+        R.render(v,Bay::pos+vec3{0,.86f,0},fb,pw,ph);
+        if(mode!=PLAY)front.paint(false,false,shown,v,dt,fb,pw,ph);
+        else if(UL::menu.page||UL::scene>=0)UL::titles(fb,pw,ph);
+        else Bay::overlay(fb,pw,ph);
+        return;
+      }
       if(visitHall.active()){
         R.house();R.parts.clear();MB b(&actors);
         roomArt.draw(b,visitHall.time);
@@ -761,6 +923,10 @@ static void radioText(GLuint fb,int w,int h,float y){
     const Snap &s = shown;
     Kit::westLive(b, v.eye);
     Kit::ndSkyline(b,v.eye,gTime);
+    if((mode==PLAY||mode==PAUSE)&&!LC::opening&&!LC::scene){
+      SkyLanes::draw(b,s,v);
+      LightWalk::draw(b,s,v);
+    }
     gShelf.clock++;
     gShelf.world = &m;
     gActorView.begin(v);
@@ -769,6 +935,8 @@ static void radioText(GLuint fb,int w,int h,float y){
     gWatch = s.flags & SNF_HIDE ? vec3{0, -1e6f, 0} : s.sk.j[J_HEAD];
     gCast.begin(&m);
     hangar.draw(b,s,v,mode!=REPLAY && sortie.inside);
+    if(!NW::active())ChromeArt::draw(b,s,v);
+    if(!NW::active()&&mode!=REPLAY&&!LC::opening&&!LC::scene)Bay::street(b,v,s.t);
     if(LC::streetClose())LC::streetActors(b,s,v);
     else if (!LC::opening && !v.streetEyes && s.jet<0) player.draw(b, s, v);
     havoc.draw(b, s, v);
@@ -780,18 +948,22 @@ static void radioText(GLuint fb,int w,int h,float y){
     }
     life.draw(b, s, v);
     police.draw(b, s, v);
+    if(NW::active()||NW::joining)NW::drawStreet(b,s,v);
     drawRiders(b, s, v);
     cars.draw(s, v);
+    if(mode!=REPLAY&&!LC::opening&&!LC::scene)responders.draw(b,s,v);
     traffic.drawSignals(b, v.eye);
 
-    if(!LC::scene)missions.draw(b, s, v);
+    if(!LC::scene&&mode==PLAY&&!photo.on)Raceway::gateArt(b,s,v);
+    if(!NW::active()&&!LC::scene)missions.draw(b, s, v);
     if(LC::opening){
       bool prior=gFacesNow;gFacesNow=true;
       LC::openingDraw(b,s,v,LC::openingBeat,LC::openingU,LC::openingTime);
       gFacesNow=prior;
-    }else LC::draw(b,s,v);
+    }else if(!NW::active())LC::draw(b,s,v);
     if(mode==PLAY && !LC::scene && !LC::opening)under::streetBrass();
     if(v.streetEyes) under::streetHands(b,v,s);
+    if((mode==PLAY||mode==PAUSE)&&!LC::scene&&!LC::opening)ChromeArt::blades(b,s,v);
     under::cityDraw(b, v);
     gShelf.world = nullptr;
     gActorView.active = false;
@@ -805,6 +977,9 @@ static void radioText(GLuint fb,int w,int h,float y){
     }
     hand.stage.expect(pw, ph);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
+    if(mode==PLAY&&NW::screen){NW::overlay(fb,pw,ph);return;}
+    if(mode==PLAY&&UL::menu.page){UL::titles(fb,pw,ph);return;}
+    if(mode==PLAY&&Chrome::panel.open){Chrome::terminal(fb,pw,ph);return;}
     if(mode==PLAY&&LC::opening){LC::openingTitles(fb,pw,ph);return;}
     if(mode==PLAY&&LC::scene){LC::overlay(fb,pw,ph);return;}
     if(mode==PLAY && s.jet>=0) { sortie.panel(s,v,dt,fb,pw,ph);radioText(fb,pw,ph,.88f); return; }
@@ -812,6 +987,9 @@ static void radioText(GLuint fb,int w,int h,float y){
       photo.paint(s.veh_[s.veh], fb, pw, ph);
     else
       front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
+    if(mode==PLAY&&!photo.on&&(NW::active()||NW::joining)){
+      NW::overlay(fb,pw,ph);if(NW::active())return;
+    }
     if(mode==PLAY&&!photo.on){
       int door=PublicVisit::find();if(!LC::canVisit(door)||LC::nearHost())door=-1;
       if(rapid.fade>0||door>=0){
@@ -841,8 +1019,14 @@ static void radioText(GLuint fb,int w,int h,float y){
       }
     }
     if (mode == PLAY && !photo.on){ IFone::huntBanner(fb,pw,ph);
-      if(!transitReboot&&transitArrival<=0)LC::sms.draw(fb,pw,ph,s,v,dt);
+      if(Chrome::allowed()&&!hud.help&&!rapid.fade)Chrome::overlay(fb,pw,ph,v);
+      if(!Raceway::active()&&!transitReboot&&transitArrival<=0)LC::sms.draw(fb,pw,ph,s,v,dt);
       LC::overlay(fb,pw,ph);
+      if(!hud.help&&!rapid.fade){
+        Raceway::guide(fb,pw,ph,s,v);
+        if(UL::freeStreet()&&!UL::onTrial())Bay::streetHint(fb,pw,ph);
+
+      }
       if(LC::openingFade>0){
         ink.begin(fb,pw,ph);ink.box(0,0,ink.W,ink.H,0,Ink::C(0x02040a,smooth(.0f,.6f,LC::openingFade)));ink.flush();
       }
@@ -877,6 +1061,32 @@ static void hAudit(){
   const bool wet=target.x>=MAP_X0&&target.x<=MAP_X1&&target.z>=MAP_Z0&&target.z<=MAP_Z1&&!halLand(target.x,target.z);
   hIssues+=!wet;
   fprintf(stderr,"FINALE %.2f %.2f water %d\n",target.x,target.z,int(wet));
+  if(hCount!=381){fprintf(stderr,"Original survey changed: %d anchors\n",hCount);hIssues++;}
+  for(int d=0;d<DS_COUNT;d++){
+    const vec3 p=districtArrival(d);
+    checkLocation(DS_NAME[d],p);
+    if(districtAt(p)!=d || districtAt({hHub[d].x,0,hHub[d].y})!=d)++hIssues;
+  }
+  checkLocation("Old Tramway",{-924,CURB,226});
+  checkLocation("Long Gallery",{-981,CURB,262});
+  checkLocation("The Drip",{498,CURB,958});
+  checkLocation("The Cut",{532,CURB,1011});
+  if(hCount!=381+DS_COUNT+4)++hIssues;
+  for(int d=0;d<DS_COUNT;d++){
+    const auto station=HCPD::station(d),corner=HCPD::corner(d);
+    checkLocation(station.name,station.p);
+    checkLocation("HCPD corner",corner.p);
+    bool ok=districtAt(station.p)==d&&districtAt(corner.p)==d&&
+            gMap.nearest(station.bay,nullptr,{},false,3)>=0;
+    for(float side:{-1.f,1.f}){
+      for(auto p:{corner.p+vec3{side*2.2f,0,0},station.p+vec3{side*5,0,0}}){
+        auto foot=onLand(p+vec3{0,.32f,0});
+        ok&=fabsf(foot.y-CURB)<.17f && Player::roomAt(foot);
+      }
+    }
+    if(!ok){fprintf(stderr,"HCPD forecourt or deployment failed in %s\n",DS_NAME[d]);++hIssues;}
+  }
+  if(hCount!=381+3*DS_COUNT+4)++hIssues;
   hIssues+=!gMap.halAudit(true);
   unsigned int service=0,turf=0,work=0;
   for(auto &s:under::stairs())service|=1u<<districtAt(s.p);

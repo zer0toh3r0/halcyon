@@ -56,8 +56,6 @@ int RaceSession::step(float dt, const char *what) {
   }
   q.t += dt;
   vec3 G = q.g(q.at);
-  goal(G, what, q.R * .55f);
-  if (q.at < q.last()) nextGate(q.g(q.at + 1), q.R * .35f);
   float me = q.along(q.at, player);
   q.liftT -= dt;
   if (const Vehicle *m = mine())
@@ -65,12 +63,15 @@ int RaceSession::step(float dt, const char *what) {
       q.trail.push_back({m->p, norm(flat(q.trail.empty() ? m->fwd() : m->p - q.trail.back().p)), q.at});
       if (q.trail.size() > 24) q.trail.erase(q.trail.begin());
     }
-  if (!q.over && near2(G, player, q.R, 6)) {
+  if (!q.over && (!q.registeredGrid || mine()) && near2(G, player, q.R, 6)) {
     q.at++;
     serviceGate();
     play(SX_CHECKPOINT, .6f);
     if (q.at > q.last()) q.over = true;
   }
+  // Publish the current target after the transition. A checkpoint that
+  // has just paid out must not stay on the map for an extra frame.
+  if (!q.over) goal(q.g(q.at), what, q.R * .55f);
   q.place = 1 + q.home;
   for (auto &f : q.foe) {
     Vehicle *c = veh(f.slot);
@@ -94,7 +95,20 @@ int RaceSession::step(float dt, const char *what) {
         q.liftT = 9;
       }
     }
-    float lead = (f.at - q.at) * 250.f + len(flat(G - player)) - len(flat(g - c->p)), top = f.top * clampf(1 - lead / 400, .5f, 1.1f);
+    float lead = (f.at - q.at) * 250.f + len(flat(G - player)) - len(flat(g - c->p));
+    if (q.registeredGrid && !q.over) {
+      // Consecutive Underline gates may be 78 or 204 metres apart.
+      // Compare both cars to the same physical station. Crossing a
+      // checkpoint must not add 250 fictional metres to a six metre gap.
+      const int front=std::max(q.at,f.at);
+      auto remaining=[&](int at,vec3 p){
+        float metres=len(flat(q.g(at)-p));
+        for(int j=at;j<front;++j)metres+=len(flat(q.g(j+1)-q.g(j)));
+        return metres;
+      };
+      lead=remaining(q.at,player)-remaining(f.at,c->p);
+    }
+    const float top=f.top * clampf(1 - lead / 400, .5f, 1.1f);
     f.d.drive(*c, g, norm(flat(nx - g)) * 6, top, true, dt);
     if (near2(g, c->p, std::max(9.f, q.R), 7)) {
       if (++f.at > q.last()) {

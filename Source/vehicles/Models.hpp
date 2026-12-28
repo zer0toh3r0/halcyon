@@ -1,8 +1,11 @@
 #pragma once
 #include "vehicles/Vehicle.hpp"
 #include "render/Mesh.hpp"
+#include "underline/Parts.hpp"
 namespace HAL {
 struct CarSigns {
+  inline static vec4 pack[VK_N-VK_PEBBLE], packFreight[3];
+  static void paintPack();
   inline static vec4 streetBadge[3], crewVinyl[3];
   static const int PLATES = 16;
   inline static vec4 plate[PLATES], cabDoor, cabRoof[2], cabMedal, cabAd[3], copDoor, copRear, copRoof, regentMark, crownMark, truck[4], truckRear, van[4], busAd[4], busDest[3],

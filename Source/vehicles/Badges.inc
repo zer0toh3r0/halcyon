@@ -437,3 +437,33 @@ void CarSigns::paint() {
     carbon = {lerpM(c.x, c.z, 1 / 6.f), lerpM(c.y, c.w, 1 / 6.f), lerpM(c.x, c.z, 5 / 6.f), lerpM(c.y, c.w, 5 / 6.f)};
   }
 }
+
+void CarSigns::paintPack() {
+  packFreight[0]=gAtlas.add(384,96,[](Paint &p){
+    p.all(0x10232f);
+    for(float x:{14.f,37.f,60.f})p.poly(0x60edcb,{{x,72},{x+23,24},{x+39,24},{x+16,72}});
+    p.text("JETTY",F_IMPACT,62,185,46,0xf6f1e4,152);
+    p.text("EXPRESS",F_COND,28,315,56,0x6fe4d2,106);
+    p.fill(0x6fe4d2,269,23,94,5);
+  });
+  packFreight[1]=gAtlas.add(384,96,[](Paint &p){
+    p.all(0x1e262b);
+    p.poly(0xf7a63c,{{8,48},{45,10},{82,48},{45,86}});
+    p.poly(0x21252b,{{28,59},{47,24},{59,47},{57,59},{47,65},{36,65}});
+    p.text("PORT",F_IMPACT,54,151,47,0xf7a63c,119);
+    p.text("FUELS",F_COND,53,291,47,0xe9e9e3,139);
+  });
+  packFreight[2]=gAtlas.add(384,96,[](Paint &p){
+    p.all(0x1b1028);
+    for(int j=0;j<4;j++)p.fill(j%2?0x71ffff:0xef538b,14+j*11,18+j*5,6,63-j*9);
+    p.text("REVUE",F_IMPACT,62,154,47,0xfff2fb,178);
+    p.text("AFTER",F_COND,32,311,31,0xec6fbc,103);
+    p.text("HOURS",F_COND,32,311,65,0x6cebe8,103);
+  });
+  for(int k=VK_PEBBLE;k<VK_N;k++)pack[k-VK_PEBBLE]=gAtlas.add(224,56,[&](Paint &p){
+    const unsigned color=workTruck(k)?0xffc15c:coachBus(k)?0xef83f3:k>=VK_KITE && k<=VK_CIRRUS?0xf6965a:0x7cdfcf;
+    p.all(0x151b20);p.fill(0x697276,0,0,224,3);p.fill(0x536064,0,53,224,3);
+    for(float x:{8.f,18.f})p.poly(color,{{x,40},{x+8,15},{x+15,15},{x+7,40}});
+    p.text(VEH[k].name,F_COND,35,125,28,0xeeeeea,167);
+  });
+}

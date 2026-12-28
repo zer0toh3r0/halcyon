@@ -294,7 +294,7 @@ struct Saves {
   static std::string folder() {
 #ifdef _WIN32
     const std::string home = plat::home();
-    return home.empty() ? "" : home + "/GRIDLOCK 02 Last Call";
+    return home.empty() ? "" : home + "/GRIDLOCK 02 Livewire";
 #else
     const char *h = getenv("HOME");
     if (!h || *h != '/') {
@@ -303,10 +303,10 @@ struct Saves {
     }
 #ifdef __linux__
     const char *x = getenv("XDG_DATA_HOME");
-    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Last Call";
-    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Last Call" : "";
+    if (x && *x == '/') return std::string(x) + "/GRIDLOCK 02 Livewire";
+    return h && *h == '/' ? std::string(h) + "/.local/share/GRIDLOCK 02 Livewire" : "";
 #else
-    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Last Call" : "";
+    return h && *h == '/' ? std::string(h) + "/Library/Application Support/GRIDLOCK 02 Livewire" : "";
 #endif
 #endif
   }

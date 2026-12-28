@@ -1,23 +1,29 @@
+#include "vehicles/RiderWorks.inc"
+
 struct BikeArt {
-  GpuMesh part[4][BP_N][3];
+  GpuMesh part[BIKE_N][BP_N][3];
   GpuMesh kit[4][BP_N][3];
-  int verts[4][3] = {};
+  int verts[BIKE_N][3] = {};
+  static void make(int b, int q, Mesh *m) {
+    std::vector<BikeKit> k;
+    k.reserve(BP_N);
+    for (int i=0;i<BP_N;i++) k.emplace_back(m+i,q);
+    if (b >= 4) {
+      RiderWorks(k.data(),b).build();
+      return;
+    }
+    if (b == 0) sport(k.data());
+    else if (b == 1) chopper(k.data());
+    else if (b == 2) scooter(k.data());
+    else bmx(k.data());
+    bikeFinish(b,q,m,false);
+  }
   void init() {
-    for (int b = 0; b < 4; b++)
+    for (int b = 0; b < BIKE_N; b++)
       for (int q = 0; q < 3; q++) {
         Mesh m[BP_N];
-        std::vector<BikeKit> k;
-        for (auto &x : m) k.emplace_back(&x, q);
-        if (b == 0)
-          sport(k.data());
-        else if (b == 1)
-          chopper(k.data());
-        else if (b == 2)
-          scooter(k.data());
-        else
-          bmx(k.data());
-        bikeFinish(b,q,m,false);
-        if(b!=2 && q){
+        make(b,q,m);
+        if(b<4 && b!=2 && q){
           Mesh alt[BP_N];
           bikeFinish(b,q,alt,true);
           for(int i=0;i<BP_N;i++)if(!alt[i].i.empty())kit[b][i][q].upload(alt[i]);
@@ -1427,21 +1433,46 @@ struct BikeArt {
   }
 
   void draw(const VehS &o, const View &v, float dist) {
-    int b = bikeIdx(o.kind), q = dist < 11 * std::min(1.f, 1.05f / v.fov) ? 2 : dist < 55 ? 1 : 0;
+    int model=bikeIdx(o.kind), b=model%4, q = dist < 11 * std::min(1.f, 1.05f / v.fov) ? 2 : dist < 55 ? 1 : 0;
     BikeRig g(o);
     const vec4 tint{o.col.x, o.col.y, o.col.z, 1};
-    bool special = q && b!=2 && signatureRide(o);
+    bool special = model<4 && q && b!=2 && signatureRide(o);
     auto put = [&](int part_, const mat4 &X) {
-      const GpuMesh &m = part[b][part_][q];
-      if (m.n) R.inst(&m, X, tint);
+      const GpuMesh &m = part[model][part_][q];
+      if(m.n){
+        if(part_==BP_HEADLAMP&&o.tune.lamps)R.inst(&m,X,UL::colour(UL::optics(o.tune)*UL::lumens(o.tune),-1));
+        else R.inst(&m,X,tint,-1,{},UL::coatOf(o.tune,true));
+      }
       if(special && kit[b][part_][q].n)R.inst(&kit[b][part_][q],X,tint);
     };
     put(BP_BODY, g.body.mat());
     put(BP_BARS, g.bars.mat());
     put(BP_LEGS, g.legs.mat());
     put(BP_ARM, g.arm.mat());
-    put(BP_WHEEL_F, g.wheelF.mat());
-    put(BP_WHEEL_R, g.wheelR.mat());
+    const auto &t=o.tune;
+    const mat4 front=g.wheelF.mat()*UL::tread(t),rear=g.wheelR.mat()*UL::tread(t);
+    put(BP_WHEEL_F,front);
+    put(BP_WHEEL_R,rear);
+    if(q&&t.active()&&o.burn<.49f){
+      auto kit=[&](UL::Fit fit,int v,const mat4 &x,vec4 paint,uint32_t coat=0u){
+        if(v)R.inst(UL::fitting(o.kind,fit,v,q==2),x,paint,-1,{},coat);
+      };
+      vec4 accent=UL::colour(rgb(UL::inkOf(t)));
+      kit(UL::Fit::Apron,t.kit,g.body.mat(),tint,UL::coatOf(t,true));
+      kit(UL::Fit::Spoiler,t.wing,g.body.mat(),tint,UL::coatOf(t,true));
+      kit(UL::Fit::Stay,t.wide,g.arm.mat(),accent);
+      kit(UL::Fit::Motor,t.motor?t.motor:t.boost,g.body.mat(),accent);
+      kit(UL::Fit::Caliper,t.brakes,g.legs.mat(),accent);
+      kit(UL::Fit::Fork,t.stance,g.legs.mat(),accent);
+      kit(UL::Fit::FrontRim,t.rims,front,accent);
+      kit(UL::Fit::RearRim,t.rims,rear,accent);
+      if(t.lamps&&(o.lights&VL_HEAD)){
+        kit(UL::Fit::Lamp,t.lamps,g.bars.mat(),UL::colour(UL::optics(t)*UL::lumens(t),-1));
+        if(!part[model][BP_HEADLAMP][q].n&&dist<40)
+          R.light(g.bars.at(g.g->head+vec3{.14f,.09f,0}),UL::optics(t)*UL::lumens(t)*3.1f,18,norm(g.bars.dir({1,-.12f,0})),UL::beam(t));
+      }
+      UL::groundLight(o,g.body.mat(),dist,gTime);
+    }
     if (b == 3) {
       put(BP_CRANK, g.crank.mat());
       for (int s = 0; s < 2 && q; s++)
@@ -1449,22 +1480,22 @@ struct BikeArt {
     }
     if (q) {
       float up = 1 - o.ex[BX_KICK];
-      BikeFrame st = g.body.turn(b == 0   ? vec3{0, .30f, -.11f}
+      BikeFrame st = g.body.turn(model>=4 ? RiderWorks::standPin(model) : b == 0   ? vec3{0, .30f, -.11f}
                                  : b == 1 ? vec3{.12f, .21f, -.125f}
                                  : b == 2 ? vec3{-.08f, .215f, 0}
                                           : vec3{-.14f, .275f, -.03f},
                                  qaxis({0, 0, 1}, -1.45f * up));
       put(BP_STAND, st.mat());
     }
-    if ((o.lights & VL_HEAD) && part[b][BP_HEADLAMP][q].n) {
+    if ((o.lights & VL_HEAD) && part[model][BP_HEADLAMP][q].n) {
       put(BP_HEADLAMP, (b ? g.bars : g.body).mat());
-      vec3 h = b == 1 ? vec3{.78f, .80f, 0} : b == 2 ? vec3{.42f, .97f, 0} : vec3{.74f, .80f, 0};
+      vec3 h = model>=4 ? RiderWorks::lamp(model,false) : b == 1 ? vec3{.78f, .80f, 0} : b == 2 ? vec3{.42f, .97f, 0} : vec3{.74f, .80f, 0};
       const BikeFrame &f = b ? g.bars : g.body;
       if (dist < 90 && gEnv.night() > .15f && !(o.broken & 1u << VP_LAMP_L))
-        R.light(f.at(h), vec3{2.3f, 4.35f, 5.9f} * gEnv.night(), 26, norm(f.dir({1, -.10f, 0})), .86f);
+        R.light(f.at(h),(o.tune.lamps?UL::optics(t)*UL::lumens(t)*5.5f:vec3{2.3f,4.35f,5.9f})*gEnv.night(),26,norm(f.dir({1,-.10f,0})),t.lamps?UL::beam(t):.86f);
     }
-    if ((o.lights & VL_BRAKE) && part[b][BP_TAILLAMP][q].n) put(BP_TAILLAMP, g.body.mat());
-    if (o.lights & VL_BRAKE && part[b][BP_TAILLAMP][q].n && dist < 40) R.light(g.body.at({b == 1 ? -1.18f : -1.05f, .6f, 0}), {1.4f, .12f, .06f}, 3.2f);
+    if ((o.lights & VL_BRAKE) && part[model][BP_TAILLAMP][q].n) put(BP_TAILLAMP, g.body.mat());
+    if (o.lights & VL_BRAKE && part[model][BP_TAILLAMP][q].n && dist < 40) R.light(g.body.at(model>=4 ? RiderWorks::lamp(model,true) : vec3{b == 1 ? -1.18f : -1.05f, .6f, 0}), {1.4f, .12f, .06f}, 3.2f);
   }
 };
 static BikeArt bikeArt;

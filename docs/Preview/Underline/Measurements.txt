@@ -1,0 +1,54 @@
+HALCYON  /  THE UNDERLINE
+Venue survey — in-engine rendering
+
+Run after the regular build with
+python -B Source/Checks/CheckBays.py --4k --clearance
+
+Add --photos for JPG captures in an isolated build folder. Omit --4k for
+the default 1920 × 1080 resolution. The launcher substitutes private
+APPDATA and LOCALAPPDATA paths.
+
+The venue survey ran at native 3840 × 2160 on an NVIDIA GeForce RTX 4070 Ti SUPER
+(OpenGL 4.1.0, driver 610.88). It rendered the game’s interior lighting,
+characters and vehicles offscreen using a test executable compiled with -Og.
+Each room shot ran four warm-up frames followed by eleven measured frames,
+with GPU synchronization at both ends. These samples exclude simulation,
+loading, HUD, input and frame presentation. Other builds ran in parallel.
+
+Scene                     Cars    Guests    Mean ms
+The Pit, central lift       18        35      7.691
+The Pit, trophy row         18        35      6.641
+Home garage                  8         1      5.100
+Crown Motor House            9         1      5.494
+Cut’s Yard                   4         2      4.843
+Kiln Salvage                 4         2      5.337
+Lantern meet                11        31      5.391
+Spire meet                  11        31      5.690
+
+The sweep covered 34 layouts. The Pit, Lantern and Spire each cycled through
+ten lineups. Each fixed venue ran once. A walkability check sampled a
+quarter-metre grid from each entrance using the actual nearest interaction
+prompt. All 920 actions were reachable. Vehicle footprints stayed separate.
+The closest joint in 23,424 sampled poses cleared the padded vehicle bounds
+by 14.8 cm. The closest foot cleared them by 28.9 cm. This tests skeleton
+positions and bounds. Individual clothing triangles are outside its scope.
+
+All seven entry points, walk-up exits and lift approaches passed clearance.
+All tested speaker positions had two metres of frontal camera clearance.
+The survey rendered 18 driver and staff portraits. Some gallery photographs
+use alternate camera angles in the same game build.
+
+For the street survey use python -B Source/Checks/CheckBays.py --doors
+This mode streams the live street at each door with the racing story complete.
+It checks that the game offers the right door, handoff into the venue and
+return to the street. All seven passed. The survey captured the correct
+shutter, fascia and action prompt at each site.
+
+Site                District
+The Pit             Lowmarket
+Home garage         Lowmarket
+Crown Motor House   Spire Core
+Cut’s Yard          The Rookery
+Kiln Salvage        Rustline
+Lantern meet        Lantern Row
+Spire meet          Spire Core

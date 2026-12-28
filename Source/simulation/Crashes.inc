@@ -16,7 +16,7 @@ struct Feel {
   float red, pull, cam = 0;
 };  // tyre grip front and rear, share of cornering force that rolls the body, steering quickness, handbrake turn, wheelspin the engine may cause, gears, red
     // line, extra pull for the heavy ones, revs at which the valve timing changes (0 = never)
-static const Feel FEEL[VK_SPORTBIKE] = {{1.02f, 1.06f, .95f, 1.0f, 1.00f, .96f, 4, 5400, 1},      {1.02f, 1.08f, .92f, 1.0f, 1.00f, .94f, 4, 5600, 1},
+static const Feel FEEL[VK_NEEDLE] = {{1.02f, 1.06f, .95f, 1.0f, 1.00f, .96f, 4, 5400, 1},      {1.02f, 1.08f, .92f, 1.0f, 1.00f, .94f, 4, 5600, 1},
                                         {1.04f, 1.08f, .85f, 1.25f, 1.05f, .95f, 5, 6400, 1.15f}, {1.06f, 1.10f, .45f, 1.45f, 1.05f, .96f, 6, 8000, 1},
                                         {1.05f, 1.00f, .80f, 1.15f, 1.20f, 1.35f, 4, 6200, 1},    {.98f, 1.08f, 1.0f, .85f, .85f, .93f, 5, 5400, 1},
                                         {.96f, 1.08f, .95f, .75f, .70f, .93f, 5, 5600, 1},        {1.05f, 1.07f, .70f, 1.2f, 1.10f, 1.02f, 5, 6000, 1},
@@ -26,7 +26,29 @@ static const Feel FEEL[VK_SPORTBIKE] = {{1.02f, 1.06f, .95f, 1.0f, 1.00f, .96f, 
                                         {1.05f, 1.04f, .55f, 1.42f, 1.15f, 1.06f, 6, 9000, 1.02f, 5850},  // balanced; the tail comes when asked
                                         {1.05f, 1.12f, .45f, 1.40f, 1.02f, .97f, 5, 8000, 1.02f, 5800},   // weight over the driven wheels
                                         {1.11f, 1.08f, .78f, 1.24f, 1.05f, .96f, 5, 7400, 1.05f, 5200},   // the SH pushes itself round the bend
-                                        {1.12f, 1.06f, .45f, 1.36f, 1.15f, 1.00f, 5, 8200, 1.02f, 5400}};
+                                        {1.12f, 1.06f, .45f, 1.36f, 1.15f, 1.00f, 5, 8200, 1.02f, 5400},
+                                        {1.01f, 1.10f, .81f, 1.06f, .88f, .94f, 2, 7200, 1.08f},
+                                        {1.04f, 1.06f, .9f, 1.26f, 1.05f, .94f, 5, 6500, 1.2f},
+  {},{},{},{}, // the original two-wheelers use Riding.inc
+  {1.04f,1.11f,0.80f,1.27f,1.06f,0.94f,2,7600,1.14f},
+  {1.02f,1.08f,1.02f,1.39f,1.10f,0.91f,2,6800,1.21f},
+  {1.00f,1.03f,0.92f,0.99f,1.14f,1.09f,6,6450,1.09f},
+  {1.01f,1.09f,1.07f,1.19f,0.95f,0.94f,5,5950,1.31f},
+  {0.97f,1.09f,0.91f,0.82f,0.73f,0.96f,6,5100,1.34f},
+  {1.01f,1.08f,1.00f,0.91f,0.91f,0.98f,6,5250,1.16f},
+  {1.04f,1.05f,0.93f,1.08f,1.12f,1.08f,6,6200,1.19f},
+  {0.97f,1.11f,0.91f,0.78f,0.75f,0.92f,5,4950,1.10f},
+  {0.95f,1.09f,1.05f,0.73f,0.68f,0.92f,6,3800,1.56f},
+  {0.93f,1.14f,1.03f,0.65f,0.51f,0.91f,6,3150,1.78f},
+  {0.96f,1.14f,0.97f,0.71f,0.46f,0.91f,5,3050,1.92f},
+  {1.08f,1.05f,0.49f,1.46f,1.17f,1.12f,6,8100,1.02f},
+  {1.06f,1.14f,0.46f,1.26f,0.95f,0.92f,2,9800,1.05f},
+  {1.09f,1.06f,0.55f,1.37f,1.23f,1.19f,6,7850,1.03f},
+  {1.02f,1.05f,0.74f,1.07f,1.08f,1.04f,6,6650,1.03f},
+  {1.08f,1.14f,0.37f,1.43f,0.96f,1.02f,7,9200,1.00f},
+  {1.05f,1.17f,0.40f,1.27f,0.92f,1.01f,7,9350,1.00f},
+  {0.99f,1.11f,0.76f,0.86f,0.74f,0.92f,6,5500,1.23f}
+};
 
 // What a kind of vehicle is like from outside: where its skin is, how far each node may move and what it takes to bend it.
 struct Hull {
@@ -51,14 +73,18 @@ struct Hull {
                                       {.72f, .76f, .92f, 1, .72f, .56f, .40f},
                                       {.64f, .72f, .95f, 1, .72f, .58f, .40f},
                                       {.64f, .72f, .95f, 1, .72f, .58f, .40f},
+                                      {.51f,.74f,.99f,1,.91f,.65f,.57f},
+                                      {.43f,.50f,.56f,.62f,1,.98f,.54f},
                                       {.8f, .9f, .75f, .8f, .9f, 1, .8f},
                                       {.6f, .7f, .6f, .7f, .8f, 1, .8f},
                                       {.7f, .9f, .8f, .6f, .8f, 1, .8f},
-                                      {.6f, .8f, .8f, .7f, .8f, 1, .8f}};
+                                      {.6f, .8f, .8f, .7f, .8f, 1, .8f},
+#include "vehicles/ImpactProfiles.inc"
+};
     const VehSpec &s = VEH[kind];
     vec3 h = s.half;
     float sx = 2 * h.x / (LX - 1), sy = 2 * h.y / (LY - 1), sz = 2 * h.z / (LZ - 1);
-    bool tall = kind == VK_BUS || kind == VK_TRUCK || kind == VK_VAN, car = s.cls == VC_CAR;
+    bool tall = coachBus(kind) || workTruck(kind) || kind == VK_VAN || kind == VK_KEI || kind==VK_TILLER, car = s.cls == VC_CAR;
     tuck = !car ? .5f : tall ? .97f : .84f;
     low = s.cy - h.y + (car ? .05f : 0);
     for (int i = 0; i < LX; i++) top[i] = T[kind][i];
@@ -161,7 +187,10 @@ struct Shell {
     bool bent = v.dent >= 0 || v.soft;
     for (int k = 0; k < h->n; k++) {
       int n = h->skin[k];
-      vec3 p = world(bent ? h->shape[n] + v.d[n] : h->shape[n]);
+      vec3 shape=h->shape[n];
+      if(v.tune.wide)shape.z*=v.s().half.z/VEH[v.kind].half.z;
+      shape.y+=UL::drop(v.kind,v.tune);
+      vec3 p = world(bent ? shape + v.d[n] : shape);
       P[n] = p;
       lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
       hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
@@ -648,6 +677,10 @@ static void noiseAt(int sfx, vec3 p, float vol, float pitch = 1) { snd.at(sfx, p
 
 // Where a part of a car is, body frame: middle and half size. Used when it comes off.
 static void partBox(int kind, int part, vec3 &c, vec3 &h) {
+  // Use measured hinges, panes and metal extents on the short noses and split cabs.
+  if(packCar(kind) && len(carArt.size[kind][part])>0){
+    c=carArt.mid[kind][part]; h=carArt.size[kind][part]; return;
+  }
   const VehSpec &s = VEH[kind];
   vec3 b = s.half;
   float lo = s.cy - b.y;
@@ -657,6 +690,20 @@ static void partBox(int kind, int part, vec3 &c, vec3 &h) {
     int i = (int)u;
     return lo + 2 * b.y * lerpM(hl.top[i], hl.top[i + 1], u - i);
   };
+  // The Finch has a cab-over window behind the seats, an open bed
+  // and a low drop tail. Center glass shards and detachable parts on
+  // these surfaces, above the real deck height at the nose and stern.
+  if(kind==VK_KEI){
+    switch(part){
+      case VP_GLASS_F:c={1.565f,1.435f,0};h={.159f,.327f,.599f};return;
+      case VP_GLASS_R:c={.366f,1.468f,0};h={.034f,.350f,.607f};return;
+      case VP_GLASS_L:
+      case VP_GLASS_RT:c={.963f,1.374f,part==VP_GLASS_RT?.716f:-.716f};h={.430f,.275f,.044f};return;
+      case VP_TRUNK:c={-1.795f,.795f,0};h={.044f,.143f,.737f};return;
+      case VP_LAMP_L:
+      case VP_LAMP_R:c={1.788f,.749f,part==VP_LAMP_R?.535f:-.535f};h={.058f,.088f,.211f};return;
+    }
+  }
   switch (part) {
     case VP_BUMP_F:
       c = {b.x - .08f, lo + .30f, 0};
@@ -710,6 +757,8 @@ static void partBox(int kind, int part, vec3 &c, vec3 &h) {
   }
 }
 static bool hasPart(int kind, int part) {
+  if(packCar(kind))return len(carArt.size[kind][part])>0;
+  if (kind == VK_KEI && (part == VP_HOOD || part == VP_DOOR_RL || part == VP_DOOR_RR)) return false;
   if (part == VP_DOOR_RL || part == VP_DOOR_RR)
     return !honda(kind) && kind != VK_COMPACT && kind != VK_SPORT && kind != VK_MUSCLE && kind != VK_BUS && kind != VK_TRUCK && kind != VK_VAN;
   if (kind == VK_BUS) return part != VP_HOOD && part != VP_TRUNK && part != VP_DOOR_FL && part != VP_DOOR_FR;

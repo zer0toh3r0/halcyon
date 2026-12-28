@@ -217,6 +217,7 @@ static Look roleLook(int role, Rng &r) {
   auto pk = [&](std::initializer_list<unsigned> c) { return rgb(c.begin()[r.i((int)c.size())]); };
   const bool man = !l.fem;
   if (role == RL_ANY) return l;
+  l.skinID=uint8_t(role);
   l.bag = l.hold = l.hatT = 0;
   l.phones = l.open = l.stripes = l.skirt = l.capBack = false;
   l.longS = true;
@@ -362,6 +363,7 @@ static Look randomLook(Rng &r) {
 static Look citizenLook(Rng &r) {
   auto pk = [&](std::initializer_list<unsigned> c) { return rgb(c.begin()[r.i((int)c.size())]); };
   Look l;
+  l.style=uint8_t(r.s>>16);
   int sk = r.i(9);
   static const unsigned skin[] = {0xb58666, 0xa2714f, 0x8a5c3d, 0x6a4128, 0x503020, 0xaa7a56, 0x432a1c, 0xbd8f70, 0xb08062};
   l.skin = rgb(skin[sk]);
@@ -522,6 +524,7 @@ static Look citizenLook(Rng &r) {
 // A kid on the street: short legs, a schoolkid's get-up, no business bag. girl: pigtails and brighter colours.
 static Look kidLook(Rng &r, bool girl) {
   Look l = citizenLook(r);
+  l.skinID=SK_JUNIOR;
   l.scale = r.r(.60f, .72f);
   l.bulk = r.r(.86f, .96f);
   l.age = -.4f;  // a youngster
@@ -558,7 +561,7 @@ static const uint32_t HERO_FACE = 1;
 // Stable head IDs keep a portrait consistent between the different face LODs.
 static Look skaterLook() {
   Look l;
-  l.lcRole=C_DEX; l.hero=true;
+  l.skinID=SK_CAST; l.lcRole=C_DEX; l.hero=true;
   l.face=HERO_FACE; l.skin=rgb(0xb67f5a); l.eyes=0x9cceb6; l.age=-.05f;
   l.cut=CT_QUIFF; l.mane=BD_STUBBLE; l.hair=rgb(0x211c23); l.beard=3;
   l.longS=true; l.topT=2; l.open=true;
@@ -570,7 +573,7 @@ static Look skaterLook() {
 
 static Look lcLook(int who, uint32_t seed) {
   Look l;
-  l.lcRole=who; l.face=3100+who;
+  l.skinID=SK_CAST; l.lcRole=who; l.face=3100+who;
   l.shoeT=2; l.shoe=rgb(0x232129); l.sole=rgb(0x3e3a40);
   l.longS=true; l.topT=2;
   l.pants=rgb(0x23232c); l.top2=rgb(0x161924); l.mane=BD_NONE;

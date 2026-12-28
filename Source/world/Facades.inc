@@ -78,7 +78,7 @@
   // prints the same seal on its shopfront, projecting blade and high sign.
   // District graphics. These occupy the existing city sign sheet, including
   // the ticker which wraps the actual footprint of the commodities exchange.
-  inline static vec4 hTenant[24],hZone[12],hFutures,hUnit[4];
+  inline static vec4 hTenant[DS_COUNT*2],hZone[DS_COUNT],hFutures,hUnit[4];
   static void hPrintDistricts(Sheet &A){
     const char *names[]={
       "BLUESTAR BANC","POLAR CAPITAL","CRIMSON ROOM","NIGHT BLOOM",
@@ -86,18 +86,18 @@
       "HOME / 24","EAST COURT","OPTICA","LATTICE LABS",
       "WILD ROOT","THE GROWERS","BAY FREIGHT","HARBOR 87",
       "FLUX ELECTRIC","LOW TIDE","GATE CONTROL","EXPRESS",
-      "THIRD SHIFT","CARBON WORKS","WRECK DIVING","SOUNDINGS"};
+      "THIRD SHIFT","CARBON WORKS","WRECK DIVING","SOUNDINGS","OLD INK","HOUSE TOURS","TARP ROW","SPLICER"};
     const char *sub[]={
       "EXCHANGE   /   BONDS","FUTURES    +    CREDIT","CABARET   /   21+","PRIVATE SHOWS    +    BAR",
       "STEAMED BUNS   /   24 H","MILK TEA    +    CAKES","PAINT   /   REBUILDS","CUTTING    +    FABRICATION",
       "TENANTS   /   LIFTS","HOMES    +    DAYCARE","LENS CLINIC   /   IMAGING","RESEARCH    +    DESIGN",
       "HYDROPONICS   /   SEEDS","PLANTS    +    SOIL","CARGO   /   DISPATCH","SEAFARERS    +    CREW",
       "POWER   /   SERVICE","CANAL FERRY    +    LOCKS","INSPECTION   /   CARGO","PRIORITY    +    DAY PASS",
-      "RECOVERY   /   SCRAP","FILTERS    +    REFINING","SALTWATER   /   RENTALS","SALVAGE    +    REPAIR"};
+      "RECOVERY   /   SCRAP","FILTERS    +    REFINING","SALTWATER   /   RENTALS","SALVAGE    +    REPAIR","BOOKS   /   BINDING","SUNRISE   /   8 PM","DAILY    +    FRESH","REPAIR    +    TRADE"};
     const char *ward[]={"FINANCIAL DISTRICT","RED LIGHT DISTRICT","NIGHT BAZAAR","MOTOR WORKS",
                          "RESIDENCES","RESEARCH CAMPUS","SKY GARDENS","CONTAINER PORT","CANAL AUTHORITY",
-                         "BORDER CONTROL","INDUSTRIAL ZONE","FLOOD ZONE"};
-    for(int i=0;i<24;i++)hTenant[i]=A.add(448,84,[&](Paint &p){
+                         "BORDER CONTROL","INDUSTRIAL ZONE","FLOOD ZONE","FOUNDERS' SQUARE","TARP SQUARE"};
+    for(int i=0;i<2*DS_COUNT;i++)hTenant[i]=A.add(448,84,[&](Paint &p){
       int d=i/2; bool invert=(i%2 && d!=1 && d!=0 && d!=8);
       unsigned bright=i%2?hFill[d]:hKey[d],night=d==1?0x210719:0x08121e;
       unsigned bg=invert?bright:night,fg=invert?night:bright;
@@ -118,7 +118,7 @@
       p.text(sub[i],F_HELV,15,88,16,invert?night:0xfff0de,341,-1);
       if(!invert)for(int j=2;j<84;j+=4)p.fill(night,0,j,448,1,.20f);
     });
-    for(int d=0;d<12;d++)hZone[d]=A.add(512,96,[&](Paint &p){
+    for(int d=0;d<DS_COUNT;d++)hZone[d]=A.add(512,96,[&](Paint &p){
       unsigned fg=hKey[d],bg=d==1?0x26051a:0x091320;
       p.all(bg);
       p.fill(fg,0,0,88,96);
@@ -145,7 +145,7 @@
       }
     });
   }
-  inline static vec4 hTrade[24],hPlace[12];
+  inline static vec4 hTrade[24],hPlace[DS_COUNT];
   static void hLetter(Paint &p,float x,float y,float a,int code,unsigned col){
     float s=a*.094f;
     p.line(col,x,y+a*.5f,x+a*.88f,y+a*.5f,s);
@@ -157,21 +157,15 @@
   }
   void ndArt(Sheet &A) {
     hPrintDistricts(A);
+    quayLettering(A);
     venueSigns(A);
     hPosters(A);
     const char* brand[]={"MERIDIAN / 8","VANTA TRUST","FEVER TIDE","SLEEPWALK","RED KETTLE","LOOP REPAIR","OXIDE SOUTH","CAST IRON","NEST ONE","DAYBREAK","QUIET BIT","VAULT ZERO","SEED EXCHANGE","MOSS & RAIN","HEAVY LIFT","BLUE NET","COLD CATCH","SIX LOCKS","WAY BILL","NIGHT SHIFT","ASH TRADER","SECOND LIFE","DEEP BLUE","THE UNDERTOW"};
     const char* service[]={"SECURITIES   /   OFFICES","BANKING   /   CLEARING","RED LIGHT   /   22 - 06","DANCE HALL   +   ARCADE","NOODLES   /   OPEN ALL NIGHT","AUDIO   /   IMPLANTS   /   KEYS","SHEET METAL   /   CUT TO SIZE","MACHINERY   +   TOOLS","APARTMENTS   /   DAILY RATES","LAUNDRY   /   FOOD","PRIVATE CLOUD   +   RELAY","IMPLANT   /   CLINIC","INDOOR   /   CULTURES","BIOACTIVE   /   BOTANICS","CRANE SERVICES","DOCK UNION","FISH   /   FROM THE BAY","TIDAL EXCHANGE","CLEARANCE   /   PERMITS","SERVICE   /   FUEL","USED PARTS   /   CASH","RECLAMATION   +   RETROFIT","BATHS   /   SALT ROOMS","SOUND CLUB   /   TILL DAWN"};
     for (int i=0;i<24;i++)hTrade[i]=A.add(512,96,[&](Paint &p){
-      unsigned c=i&1?hFill[i/2]:hKey[i/2], bg=0x09131f;
-      bool neg=i%5==1;
-      p.all(neg?c:bg);
-      p.fill(neg?bg:c,0,0,88,96);
-      hLetter(p,14,16,63,i+5,neg?c:bg);
-      p.text(brand[i],i%3?F_COND:F_IMPACT,56,109,60,neg?bg:c,383,-1);
-      p.text(service[i],F_HELV,17,110,17,neg?bg:0xf0f0f3,380,-1);
-      for(int y=3;y<96;y+=4)p.fill(bg,0,y,512,1,.15f);
+      streetLettering(p,i,brand[i],service[i]);
     });
-    for(int i=0;i<12;i++)hPlace[i]=A.add(512,96,[&](Paint &p){
+    for(int i=0;i<DS_COUNT;i++)hPlace[i]=A.add(512,96,[&](Paint &p){
       p.all(0x0b1622);
       p.fill(hKey[i],0,87,512,9);
       p.text(hLandmark[i],F_COND,57,20,54,0xf3fcff,405,-1);

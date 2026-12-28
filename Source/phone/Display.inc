@@ -699,17 +699,17 @@ void ball3(const V3 &p, num r, int c, int n = 8, num squash = 1, num a = 1) {  /
 // ============================================================================
 enum { A_MINI = 0, A_SNAKE, A_CAM, A_MAPS, A_MAIL, A_CALC, A_SUB, A_WALLS, A_STRIP, A_GUIDE,
 //#native
-       A_HEAD,
+       A_HEAD,A_GARAGE,
 //#end
        A_N };
 const Str APP_ID[] = {"mini", "snake", "camera", "maps", "mail", "calc", "sublevel", "walls", "strip", "guide",
 //#native
-                      "headhunt"
+                      "headhunt","garage"
 //#end
 };
 const Str APP_NAME[] = {"Gridlock Mini", "Snake Cubed", "Camera", "OOrwell Maps", "Mail", "Calculator", "Sublevel", "Walls", "The Strip", "Read Me",
 //#native
-                        "HEADHUNT"
+                        "HEADHUNT","Garage"
 //#end
 };
 

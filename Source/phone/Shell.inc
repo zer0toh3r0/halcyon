@@ -403,7 +403,7 @@ struct Shell : Host {
       c.area.push_back({b.special==BK_PARK?1:2,{}});
       for(auto q:pad)c.area.back().p.push_back({q.x,q.y});
     }
-    for(int j=0;j<12;j++) c.spot.push_back({DS_NAME[j],0,hHub[j].x,hHub[j].y+45});
+    for(int j=0;j<DS_COUNT;j++) c.spot.push_back({DS_NAME[j],0,hHub[j].x,hHub[j].y+45});
     for (int i=0;i<H_STOP_N;i++) {
       const auto p=hStopPoint(i);
       c.spot.push_back({Str(hStations[i].name)+" stairs",1,p.x-3.2f,p.z});
@@ -606,7 +606,7 @@ struct Shell : Host {
         if(S.app==A_CAM)camPower(false);
         openApp(-1);
         events.clear();S.drawer=0;S.sayT=0;
-        LC::page=1;
+        LC::page=UL::smsTab;UL::smsTab=1;
       }else if (raised && (len(hunt.ping) || hunt.pill < 4.5)) {  // a banner is up: that is what he wants to see
         if (hunt.agreed) huntGo(!len(hunt.ping) || hunt.ping[0].offer ? HP_JOBS : HP_TALK);
         hunt.ping.clear();

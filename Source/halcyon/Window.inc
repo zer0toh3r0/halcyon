@@ -1177,6 +1177,12 @@ struct PadDriver {
       }
       return Gamepad::Nav;
     }
+    if(NW::screen)return Gamepad::Nav;
+    if(NW::scene>=0)return Gamepad::Film;
+    if(NW::interior())return Gamepad::Venue;
+    if(UL::scene>=0)return Gamepad::Film;
+    if(UL::menu.page||Chrome::panel.open)return Gamepad::Nav;
+    if(Bay::room>=0)return Gamepad::Venue;
     if(game.mode==Game::REPLAY)return Gamepad::Replay;
     if(game.photo.on)return Gamepad::Photo;
 #if 1
@@ -1261,6 +1267,7 @@ struct PadDriver {
       menuMove(true);
       bind(Gamepad::A,K_OK);bind(Gamepad::B,K_PAUSE);
       if(!front.title)bind(Gamepad::Menu,K_PAUSE);
+      if(UL::menu.page||Chrome::panel.open){bind(Gamepad::LB,K_LEFT);bind(Gamepad::RB,K_RIGHT);bind(Gamepad::Y,K_OLLIE);}
       if(front.page==Front::HUSTLE){bind(Gamepad::LB,K_Q);bind(Gamepad::RB,K_X);}
       if(front.page==Front::KEYS){bind(Gamepad::LB,K_LEFT);bind(Gamepad::RB,K_RIGHT);}
     }else if(mode==Gamepad::Map||mode==Gamepad::Travel){
@@ -1287,7 +1294,10 @@ struct PadDriver {
         bind(Gamepad::A,K_FIRE);
 #if 1
         if(LC::page&&tapped(Gamepad::B)){LC::page=0;IFone::events.clear();}
-        else if(LC::page&&(tapped(Gamepad::LB)||tapped(Gamepad::RB)))LC::page=3-LC::page;
+        else if(LC::page&&(tapped(Gamepad::LB)||tapped(Gamepad::RB))){
+          LC::page=1+(LC::page-1+(tapped(Gamepad::RB)?1:2))%3;
+          IFone::events.clear();
+        }
         else
 #endif
         bind(Gamepad::B,K_AIM);
@@ -1322,6 +1332,8 @@ struct PadDriver {
         modifier=viewT>.27f;
         bind(Gamepad::X,K_MUSIC);bind(Gamepad::B,K_REPLAY);bind(Gamepad::Y,K_RESET);
         bind(Gamepad::LS,K_V);
+        if(mode==Gamepad::Walk||mode==Gamepad::Drive)bind(Gamepad::A,K_INDY);
+        if(mode==Gamepad::Walk){bind(Gamepad::LB,K_HARD);bind(Gamepad::RB,K_TRE);}
         if(tricks){
           bind(Gamepad::RT,K_INDY);bind(Gamepad::RB,K_METHOD);bind(Gamepad::LB,K_HARD);bind(Gamepad::A,K_TRE);bind(Gamepad::LT,K_IMP);
           if(on(Gamepad::RB))in.padTrick=true; // method is also the shortcut for the map
@@ -1345,13 +1357,13 @@ struct PadDriver {
 #endif
         if(!layer)bind(Gamepad::North,K_PHONE);
       }
-      if(mode==Gamepad::Venue){bind(Gamepad::LB,K_Q);bind(Gamepad::A,K_ACT);}
+      if(mode==Gamepad::Venue){if(NW::interior())bind(Gamepad::North,K_PHONE);bind(Gamepad::LB,K_Q);bind(Gamepad::A,K_ACT);}
       if(!layer){
         bool retry=missions.failT>0;
 #if 1
         retry=retry||LC::again>0;
 #endif
-        if(mode!=Gamepad::Train)bind(Gamepad::South,retry&&street?K_T:K_HELP);
+        if(mode!=Gamepad::Train)bind(Gamepad::South,retry&&street&&!LC::sms.shown?K_T:K_HELP);
         bind(Gamepad::X,K_ACT);bind(Gamepad::Y,K_ENTER);
         if(mode!=Gamepad::Air)bind(Gamepad::A,K_OLLIE);
         if(mode==Gamepad::Skate||mode==Gamepad::Walk)bind(Gamepad::West,K_BOARD);
@@ -1436,7 +1448,7 @@ struct PadDriver {
 // Deliberately separate from Hud::live: also works in the phone, on
 // chapter cards and on the title screen, without changing keyboard art.
 static void padHints(GLuint fb,int w,int h){
-  if(!Gamepad::connected)return;
+  if(!Gamepad::connected||Chrome::panel.open)return;
   using namespace Gamepad;
   const auto screen=PadDriver::context();
   const bool phone=screen==Gamepad::Phone&&IFone::phone.raised&&IFone::phone.os.ready();
@@ -1468,6 +1480,8 @@ static void padHints(GLuint fb,int w,int h){
     std::vector<KeyRow> binds={{"@X","Music"},{"@B","Replay"},{"@Y","Reset"},{"@LS","Look back"}};
     if(screen==Gamepad::Walk){binds.push_back({"@RT","Kick"});binds.push_back({"@LT","Lock on"});}
     if(screen==Gamepad::Drive)binds.push_back({"@RS","Photo"});
+    if(screen==Gamepad::Drive||screen==Gamepad::Walk)binds.push_back({"@A","Livewire"});
+    if(screen==Gamepad::Walk){binds.push_back({"@LB","Trace scan"});binds.push_back({"@RB","Reflex"});}
     if(screen==Gamepad::Skate||screen==Gamepad::Bike){
       binds={{"@A","Tre / Superman"},{"@LB","Hardflip / Can-can"},{"@LT","Impossible / No-hander"},{"@RT","Indy / Cliffhanger"},{"@RB","Method / Lazyboy"},{"@Y","Reset"}};
     }
@@ -1677,7 +1691,7 @@ struct Window {
       _wmkdir(plat::utf16(dir.c_str()).c_str());
       plat::logTo((dir + "/log.txt").c_str());
     }
-    plat::open("Gridlock '02 - HALCYON", onEvent);
+    plat::open("HALCYON  /  Last Call - LIVEWIRE", onEvent);
     if (!getenv("GRIDLOCK_CHECK_ANCHORS")) plat::show();
     plat::labels(ink.label);
     saves.boot();

@@ -32,9 +32,12 @@ static inline int stDir(int) {return 0;}
 struct HalRect {float x0,x1,z0,z1;};
 static constexpr HalRect halLandmass[]={
   {-1770,-1290,-470,450},{-1158,-976,-154,162},
-  {-850,1670,-1180,-298},{170,1670,-298,-254},{-850,1670,-254,432},{-850,790,432,486},{-850,1670,486,920}
+  {-850,1670,-1180,-298},{170,1670,-298,-254},{-850,1670,-254,432},{-850,790,432,486},{-850,1670,486,920},
+  {-1040,-976,162,414},{-976,-850,100,414},{300,710,920,1096}
 };
 static inline bool halLand(float x,float z) {
+  if((x>=-1040 && x< -850 && z>=(x< -976?162:100) && z<=414) ||
+     (x>=300 && x<=710 && z>920 && z<=1096))return true;
   if(x>=-850 && x<=1670 && z>=-1180 && z<=920)
     return !(x<170 && z>-298 && z<-254) && !(x>790 && z>432 && z<486);
   return x>=-1770 && x<=-1290 && z>=-470 && z<=450 || x>=-1158 && x<=-976 && z>=-154 && z<=162;
@@ -429,19 +432,23 @@ enum Special {
   BK_LEVER,
   BK_CIRCLE,
   BK_PARK,
-  BK_HELMSLEY
+  BK_HELMSLEY,
+  BK_OLD_TOWN, BK_ROOKERY
 };
-enum District {DS_SPIRE_CORE=0,DS_LANTERN_ROW=1,DS_LOWMARKET=2,DS_RUSTLINE=3,DS_STACKS=4,DS_GLASSWORKS=5,DS_GREENHOLLOW=6,DS_BLACKWATER=7,DS_CURRENT=8,DS_SPAN=9,DS_CINDERFIELDS=10,DS_DROWNED_QUARTER=11};
-static const char *DS_NAME[] = {"SPIRE CORE","LANTERN ROW","LOWMARKET","RUSTLINE","THE STACKS","GLASSWORKS","GREENHOLLOW","BLACKWATER","THE CURRENT","THE SPAN","CINDERFIELDS","DROWNED QUARTER"};
-static const vec2 hHub[]={{320,0},{690,-214},{109,312},{-488,212},{1110,119},{1110,-650},{109,-737},{-488,645},{-381,-335},{-1065,0},{-1540,0},{1285,645}};
-static const char *hLandmark[]={"THE NEEDLE","THE MARQUEE","THE CURVE","THE FURNACE","THE COMB","THE SLATE","THE CANOPY","CRANE ROW","THE WEIR","THE HARP","THE CHIMNEYS","THE BELFRY"};
-static constexpr unsigned hKey[]={0x68e6ff,0xff194b,0xffa42f,0xff6327,0xffab7a,0x65fff2,0xa4eb50,0xffa128,0x25f4d0,0xff4539,0xf96624,0x9983ff};
-static constexpr unsigned hFill[]={0xffe6b1,0xff55ad,0x35f5df,0xffc270,0xffdba5,0xaedfff,0x88ffb6,0x35cfff,0x76ceff,0xfff4da,0xffcb66,0x66edff};
+enum District {DS_SPIRE_CORE=0,DS_LANTERN_ROW=1,DS_LOWMARKET=2,DS_RUSTLINE=3,DS_STACKS=4,DS_GLASSWORKS=5,DS_GREENHOLLOW=6,DS_BLACKWATER=7,DS_CURRENT=8,DS_SPAN=9,DS_CINDERFIELDS=10,DS_DROWNED_QUARTER=11,DS_OLD_TOWN,DS_ROOKERY,DS_COUNT};
+static const char *DS_NAME[] = {"SPIRE CORE","LANTERN ROW","LOWMARKET","RUSTLINE","THE STACKS","GLASSWORKS","GREENHOLLOW","BLACKWATER","THE CURRENT","THE SPAN","CINDERFIELDS","DROWNED QUARTER","OLD TOWN","THE ROOKERY"};
+static const vec2 hHub[]={{320,0},{690,-214},{109,312},{-488,212},{1110,119},{1110,-650},{109,-737},{-488,645},{-381,-335},{-1065,0},{-1540,0},{1285,645},{-900,262},{520,963}};
+static const char *hLandmark[]={"THE NEEDLE","THE MARQUEE","THE CURVE","THE FURNACE","THE COMB","THE SLATE","THE CANOPY","CRANE ROW","THE WEIR","THE HARP","THE CHIMNEYS","THE BELFRY","THE CLOCKHOUSE","THE ROOK"};
+static constexpr unsigned hKey[]={0x68e6ff,0xff194b,0xffa42f,0xff6327,0xffab7a,0x65fff2,0xa4eb50,0xffa128,0x25f4d0,0xff4539,0xf96624,0x9983ff,0xf5bd6b,0x68baff};
+static constexpr unsigned hFill[]={0xffe6b1,0xff55ad,0x35f5df,0xffc270,0xffdba5,0xaedfff,0x88ffb6,0x35cfff,0x76ceff,0xfff4da,0xffcb66,0x66edff,0x5ed3b3,0xff884e};
 // Public entrances are anchors on real storefront bays. Offsets point
 // outward from the party wall. Arrival and exit use the same clear apron.
 static const char *cityUse[]={"Financial district","Red light district","Night markets","Foundries & garages",
   "Residential towers","Science & design","Garden district","Freight docks","Canal works","Bridge & customs",
-  "Refinery belt","Flooded waterfront"};
+  "Refinery belt","Flooded waterfront","Heritage quarter","Rail cut markets"};
+static_assert(std::size(DS_NAME)==DS_COUNT && std::size(hHub)==DS_COUNT && std::size(hLandmark)==DS_COUNT &&
+              std::size(hKey)==DS_COUNT && std::size(hFill)==DS_COUNT && std::size(cityUse)==DS_COUNT);
+static vec3 districtArrival(int d);
 static const char *vName[]={"PULSE","VELVET","AURUM","NEST","EXTRA LIFE","NIGHT OWL","IRONWORKS","PRISM","REDLINE","EDEN"};
 static const char *vType[]={"Dance club","Nightclub","Financial exchange","Residents' lounge","Arcade","Diner","Gym","Art gallery","Garage","Conservatory"};
 static const unsigned vTone[]={0x51fff3,0xff4278,0xffcb58,0xff9261,0x68daff,0xff843b,0xff5937,0x93caff,0xffb03e,0x93ff8c};
@@ -489,6 +496,9 @@ struct VenueScores{int best[venueCount]={},wins[venueCount]={};};
 static VenueScores venueScores;
 
 static const vec3 hDoorstep{77,CURB,302.6f};
+#include "chrome/Sites.inc"
+#include "underline/Leases.inc"
+#include "hcpd/Sites.hpp"
 typedef std::vector<vec2> Poly;  // convex, counter-clockwise seen from above with x right and z down the page (interior on the left of each edge in x,-z)
 struct HStop {int av,n;const char *name;};
 static constexpr HStop hStations[]={
@@ -513,6 +523,14 @@ static constexpr int H_STOP_N=sizeof hStations/sizeof hStations[0];
 static vec3 hStopPoint(int j){
   auto s=hStations[j];
   return {avX(s.av)+(s.av==8?-29.f:29.f), CURB, stZ(s.n)+((s.av==8||s.av==3)?-1:1)*(stHW(s.n)+4.f)};
+}
+// Legacy district arrivals use the original stop numbering.
+static vec3 districtArrival(int d){
+  constexpr int stop[]={12,10,0,3,13,8,7,2,6,5,4,15};
+  static_assert(std::size(stop)==DS_OLD_TOWN);
+  if(d==DS_OLD_TOWN)return {-900,CURB,298};
+  if(d==DS_ROOKERY)return {520,CURB,988};
+  return hStopPoint(stop[d])-vec3{3.2f,0,0};
 }
 static bool halNearStop(float x,float z,float r){
   for(int i=0;i<H_STOP_N;i++){
@@ -559,10 +577,13 @@ static Poly insetPoly(const Poly &p, const std::function<float(vec2)> &d) {
 }
 static int specialAt(int,int) { return BK_CITY; }
 static int districtAt(vec3 p) {
+  // The new quarters use surveyed edges. Leave the established Voronoi catchments intact.
+  if(p.x>=-1040 && p.x<=-791 && p.z>=(p.x< -976?126:100) && p.z<=414)return DS_OLD_TOWN;
+  if(p.x>=300 && p.x<=710 && p.z>=861 && p.z<=1096)return DS_ROOKERY;
   if(p.x < -1260) return 10;
   if(p.x < -850 || (p.x < -789 && fabsf(p.z)<70))return 9;
   float best=1.e20f;int area=0;
-  for(int j=0;j<12;j++) if(j!=9 && j!=10){
+  for(int j=0;j<DS_OLD_TOWN;j++) if(j!=DS_SPAN && j!=DS_CINDERFIELDS){
     float x=p.x-hHub[j].x,z=p.z-hHub[j].y,d=x*x+z*z;
     if(d<best){best=d;area=j;}
   }
@@ -992,6 +1013,10 @@ struct RoadMap {
       }
       return -1;
     };
+    for(auto c:{vec3{-907,220.3f,303.7f},vec3{508,933.3f,993.7f}}){
+      int a=splice({c.x,CURB,c.y}),b=splice({c.x,CURB,c.z});
+      if(a>=0&&b>=0)hStep.push_back({a,b,-2,0,-1});
+    }
     int west=splice({-57.1f,CURB,249.6f}),north=splice({-2,CURB,221.9f}),south=splice({-2,CURB,302.1f});
     if(west>=0&&north>=0&&south>=0){
       int hub=(int)hFoot.size();
@@ -1028,6 +1053,37 @@ struct RoadMap {
       (int)road.size(),(int)block.size(),r,(int)node.size(),w,(int)hFoot.size(),a,(int)lane.size(),b,dead);
     return ok;
   }
+  // Append roads and lots separately, so established road, junction and parcel indices stay stable.
+  void quayGrid(bool old,bool lots){
+    static constexpr float ox[]={-1020,-940,-860,-780},oz[]={119,212,312,395};
+    static constexpr float rx[]={320,460,579,690},rz[]={850,925,1002,1076};
+    static const char *oxName[]={"BRASS ARCADE","CLOCKHOUSE RISE","HOLLOW STEPS"},
+        *ozName[]={"TANNERY LANE","OLD TRAMWAY","FOUNDERS' WALK","COPPER MEWS"},
+        *rxName[]={"HANGER LANE","ROPE WALK","WATERLINE","SUMP STEPS"},
+        *rzName[]={"TARP ROW","THE CUT","SPLICER WAY"};
+    const float *x=old?ox:rx,*z=old?oz:rz;
+    constexpr float hw=5.4f;
+    if(lots){
+      for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+        float l=x[i]+hw,r=x[i+1]-(old&&i==2?avHW(5):hw);
+        float a=z[j]+(!old&&!j?stHW(33):hw),b=z[j+1]-hw;
+        block.push_back({int(block.size()),i,j,l,r,a,b,{{{l,a},{r,a},{r,b},{l,b}}},old?BK_OLD_TOWN:BK_ROOKERY});
+      }
+      return;
+    }
+    int id[4][4];
+    for(int i=0;i<4;i++)for(int j=0;j<4;j++){
+      int at=old?(i==3?grid[5][40-j]:!i&&!j?grid[4][40]:-1):(!j?grid[13+i][33]:-1);
+      id[i][j]=at>=0?at:addNode({x[i],0,z[j]},hw,hw,true);
+    }
+    auto span=[&](int a,int b,const char *label,RoadKind kind){
+      addRoad(label,kind,{node[a].p,node[b].p},hw,{2.22f},{2.22f},old?7.2f:6.7f,a,b);
+    };
+    for(int i=0;i<4;i++)for(int j=0;j<4;j++){
+      if(j<3&&(!old||i!=3))span(id[i][j+1],id[i][j],old?oxName[i]:rxName[i],RK_AVENUE);
+      if(i<3&&(old||j))span(id[i][j],id[i+1][j],old?ozName[j]:rzName[j-1],RK_STREET);
+    }
+  }
   void build(){
     for(auto &g:grid)for(int &v:g)v=-1;
     for(int i=0;i<AV_N;i++)for(int n=ST_LO;n<=ST_HI;n++)if(exists(i,n))
@@ -1052,6 +1108,7 @@ struct RoadMap {
       }
     }
     for(const auto &c:cuts)run(grid[c.i][c.n+(c.d<0)],grid[c.i+1][c.n+(c.d>0)],c.name,RK_STREET,c.ring?11.f:6.5f,c.ring,true);
+    quayGrid(true,false);quayGrid(false,false);
     hWalk();
     for(auto &l:lane){
       auto &r=road[l.road];
@@ -1105,6 +1162,7 @@ struct RoadMap {
       }
       block.push_back(b);
     }
+    quayGrid(true,true);quayGrid(false,true);
     halAudit();
   }
   const Block *blockAt(float x,float z) const {

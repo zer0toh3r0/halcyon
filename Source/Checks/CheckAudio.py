@@ -44,13 +44,16 @@ def main():
 
     run('gridlock.exe', GRIDLOCK_VOICE_TEST='1')
     cars = run('build/checks.exe', 'cars', capture=True).stdout.decode('ascii').splitlines()
-    print('\n'.join(cars), flush=True)
+    bikes = run('build/checks.exe', 'bikes', capture=True).stdout.decode('ascii').splitlines()
+    print('\n'.join(cars+bikes), flush=True)
     for scenario in ('street', 'platform', 'radio', 'system', 'extra', 'routes', 'span'):
         print('Checking', scenario, flush=True)
         run('build/checks.exe', scenario)
     if '--anchors' in sys.argv:
         # Initializes the renderer in a hidden window. Needs an OpenGL driver.
-        run('gridlock.exe', GRIDLOCK_CHECK_ANCHORS='1')
+        audit = run('gridlock.exe', GRIDLOCK_CHECK_ANCHORS='1')
+        if b'AUDIT 0 issues in 427 anchors' not in audit.stderr:
+            raise RuntimeError('Expected 399 baseline, 14 HCPD stations and 14 corner posts')
 
     tracks = sorted(out.glob('*.raw'))
     if len(tracks) != 11:
@@ -71,12 +74,15 @@ def main():
         replacements = Path(__file__).with_name('WeaponReference.json')
         if replacements.is_file():
             reference['audio'].update(json.loads(replacements.read_text('utf8')))
-        if reference['vehicles'] != cars:
-            raise RuntimeError('Vehicle geometry differs from the original release')
+        pack = json.loads(Path(__file__).with_name('FleetReference.json').read_text('utf8'))
+        if len(cars)!=36 or len(bikes)!=8 or pack['bikes']!=bikes:
+            raise RuntimeError('Fleet size or bike meshes differ from the approved roster')
+        if reference['vehicles'] + pack['cars'] != cars:
+            raise RuntimeError('Vehicle geometry differs from the reviewed meshes')
         for track in tracks:
             if hashlib.sha256(track.read_bytes()).hexdigest() != reference['audio'][track.name]:
                 raise RuntimeError('Audio differs from the original release in ' + track.name)
-        print('Matched the reference checksums for all 16 vehicles and 11 audio scenes.')
+        print('Matched the reference checksums for 18 original cars, 18 new cars, 8 two-wheelers and 11 audio scenes.')
 
 
 if __name__ == '__main__':

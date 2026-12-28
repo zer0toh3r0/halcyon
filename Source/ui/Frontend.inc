@@ -359,7 +359,9 @@ struct Front {
     if(title)return {{"NEW GAME",7},{"LOAD GAME",6},{"CONTROLS",2},{"OPTIONS",4},{"QUIT",5}};
     std::vector<std::pair<const char *,int>> rows;
     auto confirm=[&](){return asked&&sel==(int)rows.size();};
-    if(LC::opening){
+    if(NW::active()){
+      rows={{"RESUME",0},{"MAP",1},{"CONTROLS",2},{"OPTIONS",4}};
+    }else if(LC::opening){
       rows={{"RESUME",0},{"CONTROLS",2},{"OPTIONS",4}};
     }else if(under::run.on()){
       rows={{"RESUME",0},{"CONTROLS",2},{"OPTIONS",4}};
@@ -1349,6 +1351,9 @@ struct Front {
         Ink::Dim reveal(ink,smooth(.5f,1.3f,t));
         ink.text(FN_STEN,52,68,263,C(0xffce65),"LAST CALL",-1,Hud::ol(3));
         ink.text(FN_CAPS,16,72,304,C(0xffefcd),"H A L C Y O N     /     2 0 8 7",-1,f);
+        float logoEnd=72+ink.width(FN_STEN,52,"LAST CALL");
+        ink.box(logoEnd+15,249,117,28,3,C(0x051721,.96f));
+        ink.text(FN_CAPS,15,logoEnd+73,263,C(0x65f7dd),"LIVEWIRE",0);
       } else
         logo(66, 104, z * .72f, 9);
       column(74, page == HOME ? 356 : 300, 1);
@@ -1745,6 +1750,7 @@ void Saves::options() const {
   hud.seeded = false;
 }
 void Saves::anew() {
+  Chrome::reset({});
   LC::restore(0,false);
   resetDamage({});
   front.startHour = 21.3f;
@@ -1777,6 +1783,7 @@ SaveData Saves::take() const {
   const Tally &q = front.tally;
   d.jobs = M.done;
   d.rooms=venueScores;
+  d.hardware=Chrome::rig;
   d.lcStarted=LC::started;d.lcAct=std::min(3,1+LC::progress/7);
   d.lcDone=d.lcBroker=LC::broker;d.lcMarkers=LC::markers;
   d.lcOpened=LC::openedNight;
@@ -1824,6 +1831,7 @@ SaveData Saves::take() const {
     }
   }
   transitStoreHunt(d);
+  UL::sync();d.underline=UL::data;
   d.rides = M.owns;
   d.pick = (int)M.pick;
   d.bought = M.bought;
@@ -1869,6 +1877,7 @@ SaveData Saves::take() const {
   return d;
 }
 void Saves::apply(const SaveData &d) {
+  Chrome::reset(d.hardware);
   venueScores=d.rooms;
   LC::restore(d.stories(),d.lcStarted);
   Missions &M = missions;
@@ -1906,7 +1915,8 @@ void Saves::apply(const SaveData &d) {
   M.pick = d.rides.empty() ? 0 : (size_t)d.pick;
   M.garage = d.rides.empty() ? (int)VK_SPORT : d.rides[M.pick].first;
   M.garageCol = d.rides.empty() ? GARAGE_BLUE : d.rides[M.pick].second;
-  M.giftGone = d.gone && d.rides.empty();
+  M.giftGone = d.gone && (d.rides.empty()||!d.underline.fleet.empty());
+  UL::restore(d.underline);
   places.tapes = places.jumps = places.rage = 0;
   for (int i = 0; i < TAPE_N; i++) places.tapes += places.tape[i] = d.tapes >> i & 1;
   for (int i = 0; i < JUMP_N; i++) places.jumps += places.jump[i] = d.jumps >> i & 1;

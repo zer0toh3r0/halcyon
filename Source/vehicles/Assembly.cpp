@@ -1,10 +1,13 @@
 #include "vehicles/Builder.hpp"
 namespace HAL {
-void makeVehicle(int k, VehicleMeshes &q) {
-  CarDef d = CarBuild::defOf(k);
+#include "vehicles/QuarterMotors.inc"
+#include "vehicles/Foundry.inc"
+#include "vehicles/Velocity.inc"
+template<class Coach> static void assembleRoad(int k, VehicleMeshes &q) {
+  CarDef d = Coach::profile(k);
   for (int l = 0; l < 2; l++) {
-    CarBuild b(k, l, d, q.m[l]);
-    b.build();
+    Coach b(k, l, d, q.m[l]);
+    b.assemble();
     // Bake proximity to the wheel return, sill and downward-facing lips.
     // No projected detail is anchored to the ground or to the camera.
     auto finish=[&](Mesh &m){
@@ -29,8 +32,21 @@ void makeVehicle(int k, VehicleMeshes &q) {
     finish(m.body);for(auto &p:m.part)finish(p);for(auto &p:m.club)finish(p);
   }
   CarModel f;
-  CarBuild(k, 1, d, f).silhouette(q.far);
+  Coach(k, 1, d, f).distant(q.far);
   makeWheels(k,q);
+}
+
+// Share the exact production outline with the removable garage panels.
+CarDef underProfile(int k){
+  if(k>=VK_PEBBLE && k<=VK_REVUE)return FoundryCoach::profile(k);
+  if(k>=VK_KITE && k<=VK_OBERON)return VelocityCoach::profile(k);
+  return QuarterCoach::profile(k);
+}
+
+void makeVehicle(int k, VehicleMeshes &q) {
+  if(k>=VK_PEBBLE && k<=VK_REVUE) assembleRoad<FoundryCoach>(k,q);
+  else if(k>=VK_KITE && k<=VK_OBERON) assembleRoad<VelocityCoach>(k,q);
+  else assembleRoad<QuarterCoach>(k,q);
 }
 
 void plateDecal(MB &b,int i) {

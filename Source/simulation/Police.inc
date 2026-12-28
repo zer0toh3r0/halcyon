@@ -1,8 +1,9 @@
 // ============================================================================
 //  12. POLICE AND ARMED PEOPLE
-//      Wanted stars, officers on foot and in cars, roadblocks, a helicopter,
-//      and the gangsters that missions call in. The code is in 64_police.inc.
+//      Wanted stars, precincts, patrols, tactical response and crews.
+//      Dispatch uses the same law, witnesses and escape clocks at every tier.
 // ============================================================================
+namespace Raceway { static bool active(); }
 static const int LAW_N = NPC_ALL - NPC_N;
 enum ActorRole { AR_COP, AR_SWAT, AR_THUG };
 struct Actor {  // slot k is person NPC_N + k for everybody else (life.npc, Snap::npc, `who` of an event)
@@ -24,6 +25,8 @@ struct Actor {  // slot k is person NPC_N + k for everybody else (life.npc, Snap
   Look look;  // at: what the gun points at. hold: seconds of having a grip on the suspect. lost: seconds since he saw him. duck: seconds left behind cover.
               // open: his last look along the barrel showed nothing in the way
   int gang = -1, gangRole = 0, gangZone = -1, gangGroup = -1;  // a street crew: faction, soldier/dealer/street girl, the corner he belongs to, the fight he is in (-2 escort)
+  int precinct = -1;  // 0..13 corner watch, 14..27 station walk
+  int partner = 0;
   bool gangFollow = false;  // stays close to the player instead of holding a corner
   float fightT = 0;         // seconds left of being in a gang fight; police and rivals can see it
   int gangFoe = -1;         // for officers: the fighting crewman this one is dealing with
@@ -32,6 +35,8 @@ struct Actor {  // slot k is person NPC_N + k for everybody else (life.npc, Snap
 struct Squad {  // a car with people in it who act together
   enum Task { PATROL, CHASE, BLOCK, LEAVE, CROOK, ANSWER, DEPLOY };
   bool on = false, law = true, boots = false;
+  int station = -1;
+  float pitT=0,pitSide=0;
   int car = -1, crew = 2, task = CHASE, rank = 0, weapon = WP_PISTOL, foe = -1;
   int gang = -1, side = -1, zone = -1;  // a crew car: which crew, which side of the war, which corner
   uint32_t gen = 0;
@@ -40,11 +45,38 @@ struct Squad {  // a car with people in it who act together
   vec3 to;  // crew: how many are inside; boots: a Boot Boy's crew; rank: 0 the closest pursuer; foe: vehicle it is after, -1 the player; CROOK: runs from
                  // the police; ANSWER: somebody has called them to that place.
 };
-struct Chopper {
-  bool on = false, down = false;
-  vec3 p, v, beam, via;
+struct Chopper : MachineS {
+  enum Stage { APPROACH, HOVER, INSERT, EXTRACT } stage=APPROACH;
+  bool down=false, elite=false;
+  vec3 v, beam, via, origin;
   quat q;
-  float yaw = 0, hp = 1, rotor = 0, t = 0, think = 0, fire = 3;
+  float yaw=0, rotor=0, t=0, stageT=0, next=0, blocked=0;
+  int dropped=0, station=-1;
+};
+struct GroundMachine : MachineS {
+  vec3 v,home,face,lock;
+  int post=-1;
+  float yaw=0, provoke=0, burst=0, fire=0, cool=0, scanT=0, track=0, wreckT=0, bump=0;
+};
+struct DropOfficer : Actor {
+  enum Arm { BREACH, ARC, COIL, TALON } arm=BREACH;
+  float rope=0,charge=0,blade=0,coverT=0,avoid=0;
+  vec3 landing, ropeStart, lock, cover;
+  bool hasCover=false;
+};
+struct ResponseTier {
+  int cruisers, watchers, armour, wardens;
+  bool blocks, transport, glass;
+};
+// Additive free-roam response. The chase fleet excludes stationary
+// barricades and cars currently answering gang/civil calls.
+static constexpr ResponseTier responseTable[6]={
+  {0,0,0,0,false,false,false},
+  {0,0,0,0,false,false,false},
+  {2,0,0,0,false,false,false},
+  {3,2,0,0,true, false,false},
+  {3,2,1,2,true, true, false},
+  {4,2,2,2,true, true, true}
 };
 struct Police {
   static const int UNITS = 14, STRIPS = 4;
@@ -53,6 +85,36 @@ struct Police {
   Ragdoll rag[RAG_ALL - RAG_N];
   int ragOf[RAG_ALL - RAG_N];
   Chopper heli;
+  GroundMachine warden[5], watcher[2]; // 3 sentries plus 2 mobile pairs of cannons
+  DropOfficer team[12];               // 8 tactical and 4 Black Glass, outside NPC_ALL
+  int hq=-1, tier=0, landed=0, glassLanded=0, watchersSent=0, wardensSent=0;
+  bool tacticalSent=false,eliteSent=false,noGlass=false,searching=false;
+  float postT=0, scoutT=0, heavyT=0, phaseT=0, attackT=0, reconT=0, shiftT=0;
+  float lostPost[14]={},lostPair[28]={};
+  bool secureTransport(const Vehicle &c) const {
+    if(!c.mission || (c.kind!=VK_VAN&&c.kind!=VK_SUV))return false;
+    for(const auto &m:u)if(m.law&&m.on&&m.car==c.id&&m.gen==c.gen)return true;
+    return false;
+  }
+  bool suppressed() const { return NW::active()||Raceway::active()||cap<=0||LC::mission||LC::opening||LC::scene; }
+  int level() const {return suppressed()||hero.dead||hero.busted?0:std::clamp(std::min(hero.stars(),int(ceilf(cap))),0,5);}
+  void incident(float dt);
+  void standDown(int st);
+  void presence(float dt);
+  bool stationLane(vec3 &p,float &heading);
+  void patrol(Actor &n,float d,float dt);
+  void support(float dt);
+  void guard(GroundMachine &m,int index,float dt);
+  void surveil(GroundMachine &m,int index,float dt);
+  bool launch(bool glass);
+  void withdraw();
+  void boots(int index,float dt);
+  bool stageOfficer(int i);
+  void teamShot(DropOfficer &n,int i);
+  int trace(vec3 o,vec3 d,float &distance) const;
+  void strike(int id,vec3 p,vec3 dir,float power,int by);
+  void shock(vec3 p,int by,float size);
+  void snapshot(LawS &l) const;
   LawS::Strip strip[STRIPS];
   float stripT[STRIPS] = {};
   Rng r{9111};
@@ -87,11 +149,16 @@ struct Police {
   void crime(
       float stars, int least, vec3 p,
       bool certain = false);  // something the law minds: adds stars (fewer the more there are), at least `least`, if anybody saw it; certain: no witness needed
-  void raise(float stars, int least) { hero.heat = std::max(hero.heat, std::min(cap, std::max(hero.heat + stars / (1 + .45f * hero.heat), least - .7f))); }
+  // Free-roam incident accounting. The HUD, missions and saves continue
+  // to use fractional heat. No second persistent wanted meter.
+  float incidentTime=0,incidentBase=0;
+  void raise(float stars, int least);
   void clear();  // resprayed, changed, forgiven: nobody looks for him any more
   void bribe() {
     if (hero.heat > 0) {
-      hero.heat = std::max(0.f, ceilf(hero.heat - .01f) - 1);
+      const int reduced=hero.stars()-1;
+      hero.heat = reduced<=0?0.f:cap<5?float(reduced):float(reduced-1)+.22f;
+      incidentTime=0;
       shown = hero.heat;
       if (hero.heat <= 0) clear();
     }
@@ -173,6 +240,7 @@ static Police police;
 static Look thugLook(Rng &r, int gang = 0) {
   static const uint32_t C[] = {0x7a1a1c, 0x1f4a2c, 0x23346e, 0x4a2a66};
   Look l = randomLook(r);
+  l.skinID=SK_HIRED;
   l.fem = l.skirt = l.phones = l.open = false;
   l.bag = l.hold = l.wear = 0;
   l.topT = r.chance(.45f) ? 1 : r.chance(.5f) ? 6 : 2;
@@ -194,6 +262,7 @@ static Look thugLook(Rng &r, int gang = 0) {
 // Lott's men: helmet, reflective vest, big yellow boots.
 static Look bootLook(Rng &r) {
   Look l = thugLook(r);
+  l.skinID=SK_LOTT;
   l.topT = 2;
   l.top = l.top2 = l.hat = rgb(0xf5c518);
   l.pants = rgb(0x26282c);
@@ -342,4 +411,13 @@ namespace LCCrew {
 static bool isAlly(const Actor &n),friendly(const Actor &n),rivals(const Actor &n,const Actor &o);
 static bool signal(const Squad &m),returning(int k,float dt);
 static int soldier(int g,vec3 p,float yaw,int group,int slot);
+}
+// Resolve livery from the immutable vehicle snapshot. A civilian driving a
+// repainted car never inherits crew identity. This is purely visual.
+static int roadCrew(const VehS &o){
+  if(o.driver==DR_PLAYER && o.crew>0 && gangs.member>=0 && gangs.member<GANG_N)return gangs.member;
+  if(o.driver!=DR_GANG)return -1;
+  for(int j=0;j<GANG_N;j++)if(o.kind==GANG_VEH[j][0]||o.kind==reinforcementCar[j])
+    for(unsigned col:GANG_VEH_COL[j])if(len(o.col-rgb(col))<.0002f)return j;
+  return -1;
 }

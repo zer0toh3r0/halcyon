@@ -37,7 +37,7 @@ struct Ears {
   } horns{2, 2, .28f}, voices{3, 3, .55f}, wings{1, 1, .35f}, sparks{2, 2, 5}, bangs{4, 4, 9};
   Audio::Note lately[8];
   int late = 0;
-  float busy = 0, airWall = 0, copT = 4;
+  float busy = 0, airWall = 0;
   bool title = false, away = false;
   vec3 airP, airV;  // busy: how much has just gone off; the more, the less each new bang adds
   struct Spot {
@@ -408,10 +408,10 @@ struct Ears {
         continue;
       }
       const VehS &c = s.veh_[i];
-      const bool big = c.kind == VK_TRUCK || c.kind == VK_BUS;
+      const bool big = workTruck(c.kind) || coachBus(c.kind);
       t.d = len(c.p + vec3{0, .8f, 0} - eye);
       const float d = std::max(0.f, t.d - VEH[c.kind].half.x), a = fall(d, big                                           ? 11.f
-                                                                           : c.kind == VK_MUSCLE || c.kind == VK_CHOPPER ? 10.f
+                                                                           : c.kind == VK_MUSCLE || bikeFamily(c.kind) == VK_CHOPPER ? 10.f
                                                                                                                          : 7.5f) *
                                                                    smooth(170, 110, d);
       if ((i + tick) % 7 == 0) t.wall = t.d < 180 ? hidden(c.p + vec3{0, 1, 0}) : 1;
@@ -477,6 +477,9 @@ struct Ears {
       q.own = mine && !rp;
       q.engine = c.engine && waterY(c.p.x, c.p.z) < c.p.y + .5f;
       q.rpm = t.rpm;
+      q.motor=c.tune.motor;
+      q.induction=c.tune.boost;
+      if(q.motor && pedalBike(c.kind) && t.sp>.75f){q.rpm=740.f+t.sp*180.f;q.engine=true;}
       q.load = t.load;
       q.speed = t.sp;
       q.slip = std::max(t.skid, smooth(.30f, 1.0f, c.slide) * sat(t.sp / 4 + sat((t.rpm - 2500) / 3000)) * (VEH[c.kind].cls == VC_CAR));
@@ -486,12 +489,12 @@ struct Ears {
       q.horn = t.horn > 0;
       q.beep = c.lights & VL_REVERSE;
       if (mine && !rp) {
-        q.gain = c.kind == VK_SPORTBIKE ? .44f : c.kind == VK_SPORT ? .50f : c.kind == VK_MUSCLE || honda(c.kind) ? .60f : .85f;
+        q.gain = bikeFamily(c.kind) == VK_SPORTBIKE ? .44f : c.kind == VK_SPORT ? .50f : c.kind == VK_MUSCLE || honda(c.kind) ? .60f : .85f;
         q.dull = 0;
         if (tr[i].shift && VEH[c.kind].cls == VC_CAR && cold > 0) snd.push({SX_SHIFT, -1, .10f + .10f * t.load, r.r(-.15f, .15f), r.r(.8f, .95f), 0, 0, true});
       } else {
-        float d = std::max(0.f, t.d - VEH[c.kind].half.x), big = c.kind == VK_TRUCK || c.kind == VK_BUS        ? 11.f
-                                                                 : c.kind == VK_MUSCLE || c.kind == VK_CHOPPER ? 10.f
+        float d = std::max(0.f, t.d - VEH[c.kind].half.x), big = workTruck(c.kind) || coachBus(c.kind)        ? 11.f
+                                                                 : c.kind == VK_MUSCLE || bikeFamily(c.kind) == VK_CHOPPER ? 10.f
                                                                                                                : 7.5f;
         q.gain = .85f * fall(d, q.horn ? 16.f : big) * smooth(170, 110, d);
         q.pan = pan(c.p);
@@ -622,7 +625,7 @@ struct Ears {
       }
   }
 
-  // The helicopter of the police, a car on fire, and the voices in a patrol car's radio.
+  // Aircraft and fire. The single dispatch receiver owns patrol chatter.
   void overhead(Scene &o, const Snap &s, float dt, float slow, bool own, float cold) {
     if (s.law.heli) {
       if (dt > 1e-4f) {
@@ -661,7 +664,6 @@ struct Ears {
       o.jetPan=0; o.jetDop=(.74f+.59f*s.thrust)*slow;
       o.wind=std::max(o.wind,sat(len(s.vel)/115.f)*cold);
     }
-    int cop = -1;
     for (int i = 0; i < VEH_MAX; i++)
       if (const Track &t = tr[i]; t.seen) {
         const VehS &c = s.veh_[i];
@@ -672,15 +674,7 @@ struct Ears {
             o.firePan = pan(c.p);
           }
         }
-        if (c.kind == VK_POLICE && c.burn < .3f && t.d < 26 && (cop < 0 || t.d < tr[cop].d)) cop = i;
       }
-    if (cop >= 0 && cold > 0 && (copT -= dt) < 0) {
-      const bool mine = own && cop == s.veh;
-      const float d = tr[cop].d;
-      copT = r.r(5, 13);
-      snd.push({SX_CHATTER, r.i(6), mine ? .30f : .34f * fall(std::max(0.f, d - 4), 7), mine ? .1f : pan(s.veh_[cop].p), r.r(.95f, 1.05f) * slow,
-                mine ? 0 : .12f, 0, mine});
-    }
   }
 
   // What the place itself sounds like.
@@ -699,8 +693,9 @@ struct Ears {
     o.street = street;
     if (tick % 5 == 1) survey(p);
     const int ds = districtAt(s.pos);
-    static const float CORE[]={.91f,1.f,.89f,1.04f,.78f,.75f,.39f,.64f,.60f,.53f,.45f,.37f},
-                     FOLK[]={.092f,.22f,.19f,.047f,.118f,.065f,.052f,.036f,.111f,.013f,.02f,.032f};
+    static const float CORE[]={.91f,1.f,.89f,1.04f,.78f,.75f,.39f,.64f,.60f,.53f,.45f,.37f,.32f,.79f},
+                     FOLK[]={.092f,.22f,.19f,.047f,.118f,.065f,.052f,.036f,.111f,.013f,.02f,.032f,.054f,.218f};
+    static_assert(std::size(CORE)==DS_COUNT && std::size(FOLK)==DS_COUNT);
     const float h = gEnv.hour, night = gEnv.night(), day = 1 - night, late = h > 12 ? 0 : smooth(.2f, 2.2f, h) * smooth(6.5f, 5, h);
     int moving = 0;
     for (const Track &t : tr) moving += t.seen && t.sp > 1.5f && t.d < 130;
@@ -712,6 +707,8 @@ struct Ears {
     const float north=ds==6?1.f:0.f,jersey=ds==10?.8f:0.f;
     float dw=std::min({fabsf(p.x+850),fabsf(p.x-1670),fabsf(p.x+1290),fabsf(p.z+1180),fabsf(p.z-920)});
     if(p.x<170&&p.x>-850)dw=std::min(dw,fabsf(p.z+276));
+    if(ds==DS_OLD_TOWN)dw=std::min(p.x+1040,414-p.z);
+    if(ds==DS_ROOKERY)dw=std::min({p.x-300,710-p.x,1096-p.z});
     if(p.x>790)dw=std::min(dw,fabsf(p.z-459));
     const float over=ds==9?1.f:0.f,shore=std::max(over,smooth(165,20,dw));
     const bool bridge=ds==9;
@@ -737,6 +734,20 @@ struct Ears {
     const bool shift = h > 7.2f && h < 17.8f;
     o.works = shift ? works.g * cold : 0;
     o.worksPan = works.pan;
+    // Use existing ambient buses, so voice ducking, fades and user volume still apply.
+    auto source=[&](float x,float z,float radius,float gain,float &vol,float &pan){
+      vec3 v=vec3{x,2,z}-p;
+      float g=gain*fall(len(v),radius)*cold;
+      if(g>vol){vol=g;pan=clampf(dot(v,right)/(len(v)+2),-.78f,.78f);}
+    };
+    if(ds==DS_OLD_TOWN){
+      source(-900,264,11,.48f,o.fountain,o.fountainPan);
+      source(-914,222,10,.11f,o.works,o.worksPan);
+    }else if(ds==DS_ROOKERY){
+      source(493,958,9,.42f,o.hydrant,o.hydrantPan);
+      source(545,960,8,.35f,o.steam,o.steamPan);
+      source(520,940,18,.21f,o.works,o.worksPan);
+    }
     const vec3 bb{-10, 1, 22.8f};
     const float d = len(bb - eye), box = fall(d, 9);
     o.boom = brd ? std::max(.02f + .98f * box, .55f * smooth(6, 26, d)) : .85f * box * smooth(75, 30, d);
@@ -801,8 +812,32 @@ struct Ears {
                                                 {ST_BLUE, ST_MIRROR, ST_BLUE},       {ST_CHATTER, ST_BLUE, ST_CRATE},     {ST_CANDELA, ST_GUTTER, ST_CHATTER},
                                                 {ST_CHATTER, ST_CANDELA, ST_GUTTER}, {ST_BLUE, ST_CHATTER, ST_CANDELA},   {ST_MIRROR, ST_CRATE, ST_GUTTER},
                                                 {ST_MIRROR, ST_CANDELA, ST_MIRROR},  {ST_BLUE, ST_MIRROR, ST_BLUE},        {ST_GUTTER, ST_MIRROR, ST_CHATTER},
-                                                {ST_CRATE, ST_MIRROR, ST_CRATE},     {ST_MIRROR, ST_GUTTER, ST_CRATE},
-                                                {ST_GUTTER, ST_GUTTER, ST_BLUE},     {ST_CANDELA, ST_MIRROR, ST_CANDELA}, {}};
+                                                {ST_CRATE, ST_MIRROR, ST_CRATE},     {ST_BLUE, ST_CHATTER, ST_BLUE},      {ST_CANDELA, ST_GUTTER, ST_CRATE},
+                                                {ST_MIRROR, ST_GUTTER, ST_CRATE},
+                                                {ST_GUTTER, ST_GUTTER, ST_BLUE},     {ST_CANDELA, ST_MIRROR, ST_CANDELA}, {},
+            {ST_MIRROR, ST_CANDELA, ST_CRATE},
+            {ST_CANDELA, ST_MIRROR, ST_BLUE},
+            {ST_GUTTER, ST_CRATE, ST_CHATTER},
+            {ST_CHATTER, ST_CANDELA, ST_CRATE},
+            {ST_BLUE, ST_BLUE, ST_CHATTER},
+            {ST_CRATE, ST_BLUE, ST_CANDELA},
+            {ST_GUTTER, ST_CRATE, ST_GUTTER},
+            {ST_BLUE, ST_MIRROR, ST_CHATTER},
+            {ST_CHATTER, ST_CRATE, ST_CHATTER},
+            {ST_CHATTER, ST_CRATE, ST_GUTTER},
+            {ST_MIRROR, ST_GUTTER, ST_CANDELA},
+            {ST_GUTTER, ST_MIRROR, ST_CRATE},
+            {ST_MIRROR, ST_MIRROR, ST_BLUE},
+            {ST_GUTTER, ST_GUTTER, ST_CANDELA},
+            {ST_BLUE, ST_CRATE, ST_MIRROR},
+            {ST_CRATE, ST_GUTTER, ST_CANDELA},
+            {ST_MIRROR, ST_MIRROR, ST_CRATE},
+            {ST_BLUE, ST_BLUE, ST_CHATTER},
+            {ST_GUTTER, ST_GUTTER, ST_MIRROR},
+            {ST_CRATE, ST_GUTTER, ST_BLUE},
+            {ST_CANDELA, ST_CRATE, ST_CANDELA},
+            {ST_MIRROR, ST_MIRROR, ST_MIRROR}
+          };
           dialGen[in] = c.gen;
           dial[in] = mute ? (int)ST_OFF : rode ? TASTE[c.kind][c.gen % 3] : (int)ST_MIRROR;
           rode = true;

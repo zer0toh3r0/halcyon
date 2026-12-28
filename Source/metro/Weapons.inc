@@ -2176,8 +2176,43 @@ static void streetBrass() {
     R.inst(&piece[c.shell?PC_CASE12:PC_CASE9],mTrans(c.p)*mYaw(c.spin)*mQuat(qaxis({0,0,1},c.bounced?.06f:c.spin*.81f))*mScale(size));
   }
 }
+// The street knuckles and their optional implants share one wrist transform.
+// Timing comes from the same clips that drive hit testing in the city.
+static Razor::Arc streetArc(){
+  return Razor::Arc(player.act==Player::A_HIT?player.clip:nullptr,player.actT,player.clipHit,player.actD);
+}
+static float streetStrike(float side,bool edge) {
+  if(player.act!=Player::A_HIT || player.clip==&CL_KICK)return 0;
+  if(edge){auto a=streetArc();return a.side==side?a.slice:0;}
+  const float active=player.combo%2?1.f:-1.f;
+  if(side!=active)return 0;
+  const float t=player.actT,hit=std::max(.01f,player.clipHit);
+  return smooth(0,hit,t)*smooth(player.actD,hit,t);
+}
+static Pose streetFist(float side,bool edge) {
+  const auto &o=optics;
+  const float lead=streetStrike(side,edge);
+  const float y=-.157f+.077f*o.zoom+.012f*sinf(o.stride)*o.walk-.20f*std::max(o.drawIn,o.rear);
+  if(edge){
+    const auto a=streetArc();
+    bool main=side==a.side;
+    float wind=main?a.wind:0,finish=main?a.through:0,rest=main?0:a.load;
+    // Keep the installed cuffs on the same transform as the hands at rest.
+    float low=1-smooth(.015f,.95f,Chrome::rig.sleeve);
+    float b=.005f*sinf(player.clock*1.54f+.28f*side)+.013f*o.walk*sinf(o.stride+side*1.57f);
+    vec3 hand{.444f-.094f*wind+.215f*lead-.117f*rest+b,
+        y+.029f+b-.106f*o.dash-.105f*rest+.099f*lead+a.rise*(.179f*finish-.178f*wind)
+          -.158f*low,
+        side*(.208f+.035f*low+.126f*wind-.511f*finish+.072f*lead+.046f*rest)};
+    return seat(HD_FIST,hand,{.68f+.4f*lead,.49f-.46f*a.load*main-.36f*low,-side*(.14f+.74f*finish)},
+      {.16f,main?-.49f*a.rise*a.load:0,side});
+  }
+  return seat(HD_FIST,{.435f+.26f*lead,y+.17f*lead,side*(.164f-.147f*lead)},
+              {.58f+lead,.76f-.62f*lead,-.20f*side},{.19f,0,side});
+}
 // Feed the same articulated models from the city's simulation. No tick or write to the subway arsenal.
 static void streetHands(MB &b,const View &v,const Snap &s) {
+  if(NW::active()&&NW::fieldEyes(b,v,s))return;
   const int item = s.item & 15;
   if (item>=WP_N || (s.flags & SNF_HIDE)) return;
   gunsMake();
@@ -2187,7 +2222,6 @@ static void streetHands(MB &b,const View &v,const Snap &s) {
   const auto w=frameOf(v.eye,norm(v.at-v.eye),v.roll,v.fov);
   const bool swing=player.act==Player::A_HIT && player.clip!=&CL_KICK;
   const float hit=std::max(.01f,player.clipHit), t=player.actT;
-  const float jab=swing ? smooth(.0f,hit,t)*smooth(player.actD,hit,t) : 0;
   const float recoil=player.kick, k=recoil*recoil;
   float f[F_N]={};
   f[F_AIM]=o.zoom; f[F_BUZZ]=s.t; f[F_BOB]=o.walk; f[F_PH]=o.stride;
@@ -2221,13 +2255,8 @@ static void streetHands(MB &b,const View &v,const Snap &s) {
   state.flashRoll=s.t*31.f;
   Rig r;
   if(item==WP_FISTS) {
-    auto fist=[&](float side){
-      const float lead=side==(player.combo%2?1.f:-1.f)?jab:0;
-      const float y=-.157f+.077f*o.zoom+.012f*sinf(o.stride)*o.walk-.20f*f[F_SWAP];
-      return seat(HD_FIST,{.435f+.26f*lead,y+.17f*lead,side*(.164f-.147f*lead)},
-                   {.58f+lead,.76f-.62f*lead,-.20f*side},{.19f,0,side});
-    };
-    r.gun={{0,0,0},quat()}; r.right=fist(1); r.left=fist(-1);
+    const bool edge=Chrome::blades();
+    r.gun={{0,0,0},quat()}; r.right=streetFist(1,edge); r.left=streetFist(-1,edge);
   } else r=rigOf(a,f,state,player.loaded?1:0);
   handsDraw(b,w,true,f,a,r,state,true,item==WP_FISTS);
 }

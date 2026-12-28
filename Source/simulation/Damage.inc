@@ -39,10 +39,11 @@ static void shed(Vehicle &c, float bang, vec3 out) {
   };
   float gf = 0, gr = 0, gl = 0, gt = 0;
   for (int k = 0; k < LZ; k++) {
-    gf = std::max(gf, shake(4, 2, k));
-    gr = std::max(gr, shake(1, 2, k));
+    gf = std::max(gf, shake((c.kind==VK_KEI || c.kind==VK_TILLER || workTruck(c.kind)) ? 5 : 4, 2, k));
+    gr = std::max(gr, shake(pickupCab(c.kind)||workTruck(c.kind) ? (c.kind==VK_DRAY||c.kind==VK_MANTICORE?3:4) : 1, 2, k));
   }
-  for (int i = 2; i < 5; i++) {
+  // The Finch glasshouse occupies the front two columns of the lattice.
+  for (int i = (pickupCab(c.kind)||workTruck(c.kind)) ? 3 : 2; i < ((pickupCab(c.kind)||workTruck(c.kind)) ? 6 : 5); i++) {
     gl = std::max(gl, shake(i, 2, 0));
     gt = std::max(gt, shake(i, 2, LZ - 1));
   }
@@ -50,7 +51,7 @@ static void shed(Vehicle &c, float bang, vec3 out) {
   test(VP_GLASS_R, gr, 9, .17f);
   test(VP_GLASS_L, gl, 9, .11f);
   test(VP_GLASS_RT, gt, 9, .11f);
-  if (bang > 15)
+  if (bang > 15 && !raceChassis(c))
     for (int w = 0; w < 4; w++) {
       vec3 h = wheelHub(c.kind, w, SUSP_REST, nullptr);
       if (len(latticeAt(c.s(), c.d, h)) > .34f + .16f * nodeNoise(c.gen, w, 7)) tearOff(c, VP_WHEEL_FL + w, out + c.right() * (w & 1 ? 2.f : -2.f));
@@ -74,13 +75,25 @@ static void aftermath(Vehicle &c) {
   float in = 0;
   for (int q = 0; q < LZ; q++) in = std::max(in, -c.d[((LX - 1) * LY + 1) * LZ + q].x);
   
-  if (in > .22f && c.boil == 0 && c.kind != VK_BUS && c.kind != VK_SPORT) c.boil = r.r(16, 30), noiseAt(SX_SPRAY, at, .5f, .7f);
+  if (in > .22f && c.boil == 0 && !coachBus(c.kind) && c.kind != VK_SPORT) c.boil = r.r(16, 30), noiseAt(SX_SPRAY, at, .5f, .7f);
   if (in > .28f && bang > 11 && c.stuck == 0 && r.chance(c.driver == DR_PLAYER ? .22f : .4f)) c.stuck = r.r(4, 12);
+}
+// Races absorb mechanical damage only. Panel and glass loss, impact
+// impulses, skid sounds, sparks and the deformable shell still run normally.
+// Work before fire/drive integration and after impacts so a mission never
+// gets a one-tick zero-health result from a crash or hard landing.
+static void protectRunningGear(Vehicle &c) {
+  if(!raceChassis(c))return;
+  c.health=std::max(c.health,.56f); // full power starts at .53
+  c.broken&=~(15u<<VP_WHEEL_FL);
+  c.loose&=~(15u<<VP_WHEEL_FL);
+  for(float &toe:c.toe)toe=0;
+  c.fireT=c.burn=0;c.lights&=~VL_FIRE;c.fatalBy=DR_NONE;
 }
 // After the contacts of a tick: health, parts, sound, sparks and the news.
 static void suffer(Shell &s, int by, const Shell *other) {
   Vehicle &c = *s.c;
-  float hard = c.kind == VK_BUS || c.kind == VK_TRUCK ? .55f : 1;
+  float hard = coachBus(c.kind) || workTruck(c.kind) ? .55f : 1;
   if (s.work > .02f && !c.wrecked) c.damage(s.work / 760 * hard, by);
   if (s.bang > 1.6f) {
     if (s.bang > 2.4f && c.hitT > .3f) {
@@ -116,7 +129,7 @@ static void suffer(Shell &s, int by, const Shell *other) {
         }
         if (s.bang > 5.5f && c.s().cls == VC_CAR) scatter(c, at, v * .5f + q, s.bang * .8f);
       }
-      if (c.kind == VK_BUS && s.bang > 13 && flank) tearOff(c, dot(s.away, s.Z) > 0 ? VP_GLASS_L : VP_GLASS_RT, s.away * -1.f);
+      if (coachBus(c.kind) && s.bang > 13 && flank) tearOff(c, dot(s.away, s.Z) > 0 ? VP_GLASS_L : VP_GLASS_RT, s.away * -1.f);
     }
     if (s.bang > 2.4f || c.hitT > .3f) c.hitV = c.hitT > .3f ? s.bang : std::max(c.hitV, s.bang);
     c.hitT = 0;
@@ -128,6 +141,7 @@ static void suffer(Shell &s, int by, const Shell *other) {
     if (debris.r.chance(.35f)) noiseAt(SX_SCRAPE_CAR, s.slideP, .22f + .5f * k, debris.r.r(.9f, 1.1f));
     c.sndT[2] = .035f;
   }
+  protectRunningGear(c);
   if (c.soft && (s.work > .05f || c.crushT < .3f))
     shed(c, std::max(s.bang, c.hitT < .2f ? c.hitV : 0), norm(c.p + vec3{0, .8f, 0} - s.at) * -2.f + vec3{0, 1.5f, 0});
 }
@@ -162,7 +176,7 @@ static void upkeep(Vehicle &c, float dt) {
   if (c.health > .4f && !c.wrecked && c.fireT <= 0 && c.boil <= 0) return;
   bool nearby = len(c.p - hero.p) < 170;
   const VehSpec &s = c.s();
-  bool rear = c.kind == VK_BUS;
+  bool rear = coachBus(c.kind);
   vec3 e = {s.half.x * (rear ? -.85f : .68f), s.cy + s.half.y * (rear ? .2f : s.cls == VC_CAR ? .2f : 0), 0};
   if (c.dent >= 0) e += latticeAt(s, c.d, e) * .7f;
   float wide = s.half.z * .5f;
@@ -222,10 +236,11 @@ inline void Garage::hurt(int i, vec3 p, vec3 dir, float amount, int by) {  // a 
   Vehicle &c = v[i];
   float full = 0;
   c.damage(amount, by);
+  protectRunningGear(c);
   if (c.s().cls == VC_CAR) {
     vec3 l = c.local(p), m = qrot(qconj(c.q), dir);
     dent(c, -1, l, m, clampf(amount * .5f, .01f, .2f), full);
-    if (l.y > c.s().cy) {
+    if (l.y > c.s().cy && (!pickupCab(c.kind) || l.x > c.s().seat.x-.44f)) {
       int g = fabsf(l.z) > c.s().half.z * .7f ? (l.z > 0 ? VP_GLASS_RT : VP_GLASS_L) : l.x > c.s().seat.x ? VP_GLASS_F : VP_GLASS_R;
       if (r.chance(.6f)) tearOff(c, g, dir * 2.f);
     }
@@ -314,6 +329,7 @@ inline void Garage::blast(vec3 at, float reach, float power, int by, int i) {
       }
       if (!o.wrecked) {
         o.damage(.75f * k, by);
+        protectRunningGear(o);
         if (o.health <= 0) o.fireT = std::max(o.fireT, q.r(4.6f, 6.6f));
       }
     }
@@ -338,8 +354,9 @@ inline void Garage::step(float dt) {
   debris.step(dt);  // on_: in motion this tick
   for (Vehicle &c : v) {
     if (!c.on) continue;
+    protectRunningGear(c);
     upkeep(c, dt);
-    if (c.wipe != 0 || (gEnv.rain > .12f && c.engine && c.driver != DR_NONE && c.kind != VK_BUS && c.s().cls == VC_CAR)) {
+    if (c.wipe != 0 || (gEnv.rain > .12f && c.engine && c.driver != DR_NONE && !coachBus(c.kind) && c.s().cls == VC_CAR)) {
       if (c.mode == VM_PARKED || (c.broken | c.loose) >> VP_GLASS_F & 1)
         c.wipe = 0;
       else if (gEnv.rain <= .12f || c.driver == DR_NONE || !c.engine)
@@ -463,6 +480,7 @@ inline void Garage::write(Snap &s) const {
     o.p = c.p;
     o.q = c.q;
     o.col = c.col;
+    o.tune = c.tune;
     o.blood = {c.blood, c.bloodAt.x, c.bloodAt.y, c.bloodAt.z};
     o.door = c.door;
     o.steer = c.steer;

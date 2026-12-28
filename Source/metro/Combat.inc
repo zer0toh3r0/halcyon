@@ -235,8 +235,8 @@ static mat4 zmat(const ZFrame &f, float s = 1) {
 static vec3 zin(const ZFrame &f, vec3 p) { return qrot(qconj(f.q), p - f.p); }
 
 // ---- the cast ------------------------------------------------------------------------
-// Forty station casualties drawn from the crowd models.
-// go into the mesh. From then on a body is only bent. Triangles are sorted into groups, so that what has come off is left out and its stump shows instead.
+// Forty station casualties, made in the neutral stance by the Night Loop atelier.
+// Bodies are baked once in three resolutions. From then on a body is only bent. Triangles are sorted into groups, so that what has come off is left out and its stump shows instead.
 enum { ZG_STUMP = ZP_N, ZG_JAW = 2 * ZP_N, ZG_NOJAW, ZG_HELM, ZG_PLATE, ZG_SHIELD, ZG_GLOW, ZG_N };
 struct ZBind {
   uint8_t a, b, c, wa;  // three bones and the shares of the first two; the third gets the rest
@@ -359,6 +359,8 @@ static void zdress(ZCast &c) {
   zframes(c.sk, 0, 1, c.at);
 }
 
+#include "NightLoopSkins.inc"
+
 struct ZHole {
   vec3 p;
   float r;
@@ -370,7 +372,7 @@ static void zbake(ZCast &c) {
   const vec3 *j = c.sk.j;
   Rng r(c.seed * 7 + 5);
   const vec3 off{r.r(0, 40), r.r(0, 40), r.r(0, 40)}, BLOOD{.150f, .0060f, .0050f}, GORE{.34f, .028f, .022f}, BONE{.72f, .66f, .50f};
-  const bool skirt = L.skirt || L.topT == 3;
+  const bool skirt = ZTailor(c,0).longCut || c.role==ZR_VENDOR;
   const float bk = L.bulk;
   // where he was bitten and torn
   std::vector<ZHole> hole;
@@ -409,17 +411,8 @@ static void zbake(ZCast &c) {
   };
   float slv[2], leg[2];  // how far along the limb the cloth still goes
   for (int q = 0; q < 2; q++) slv[q] = c.kind == Z_ARMOR || c.kind == Z_BOSS ? 9 : r.chance(.45f) ? r.r(.9f, 1.75f) : 9, leg[q] = skirt || c.kind == Z_ARMOR || c.kind == Z_BOSS ? 9 : r.chance(.5f) ? r.r(1.25f, 1.85f) : 9;
-  if (L.fem) hole.erase(std::remove_if(hole.begin(), hole.end(), [](const ZHole &h) { return h.what == 2 && false; }), hole.end());
-
   Bust bust[2];
-  for (int q = 0; q < 2; q++) {
-    Bust &b = bust[q];
-    b.q = q;
-    b.f = whoIs(L);
-    b.f.s.k[FD_FAT] = c.kind == Z_BRUTE || c.kind == Z_BOSS || c.kind == Z_BURSTER ? 1.3f : -1.7f;
-    BustMaker(b, L, q).make();
-    b.split();
-  }
+  for(int q=0;q<2;q++) ZTailor(c,q).sculpt(bust[q],q);
   c.eye[0] = bust[1].eye[0], c.eye[1] = bust[1].eye[1];
   const float hs = L.fem ? .95f : 1;
   const float my = (bust[1].grid[gid(R_MLI, 0)].y + bust[1].grid[gid(R_MUI, 0)].y) * .5f;
@@ -427,15 +420,9 @@ static void zbake(ZCast &c) {
   for (int q = 0; q < 3; q++) {
     Mesh M;
     MB out(&M);
-    Outfit kit{q == 2 ? 1 : 0, q == 2 ? 0 : 1, false, &bust[q == 0]};
-    kit.shoes = &shoeMesh(L.shoeT, q == 2 ? 0 : 1);
-    for (int i = 0; i < 2; i++) kit.hand[i] = &handMesh(i, q == 2 ? 0 : 1);
-    if (L.hatT) kit.hat = &hatMesh(L.hatT, q == 0 ? 2 : q == 1 ? 1 : 0);
-    if (q < 2 && L.glasses) kit.glasses = &glassesMesh(0, q == 0);
-    Mood mood;
-    mood.still = true;
-    mood.brow = -.8f;
-    drawPerson(out, c.sk, L, kit.lod, mood, &kit);
+    const ZTailor tailor(c,q);
+    const Bust &sculpt=bust[q==0];
+    const size_t scalp=tailor.base(out,sculpt);
     ZHide &H = c.lod[q];
     const size_t n = M.v.size();
     H.w.resize(n);
@@ -462,7 +449,14 @@ static void zbake(ZCast &c) {
       float share[ZB_N] = {};
       if (isHead) {
         const float k = smooth(j[J_CHEST].y + .10f, j[J_NECK].y + .02f, p.y), up = smooth(j[J_NECK].y - .01f, j[J_NECK].y + .085f, p.y);
-        const float lw = lerpM(.0009f, .016f, smooth(.020f, .036f, fabsf(h.z))), jw = smooth(my + lw, my - lw, h.y) * smooth(-.020f, .030f, h.x) * smooth(-.150f, -.128f, h.y) * up * (mat == M_HAIR || mat == M_LOCK ? .9f : 1);
+        float lw = lerpM(.0009f, .016f, smooth(.020f, .036f, fabsf(h.z))), jw = smooth(my + lw, my - lw, h.y) * smooth(-.020f, .030f, h.x) * smooth(-.150f, -.128f, h.y) * up * (mat == M_HAIR || mat == M_LOCK ? .9f : 1);
+        // Opposing lip loops overlap in the neutral head. A height test
+        // assigned their weights in reverse and sealed the mouth over the teeth.
+        // Follow the same indexed hinge that the living sculpt uses.
+        if(i>=scalp && i-scalp<sculpt.at.size()){
+          const int id=sculpt.at[i-scalp],row=id/HW,col=abs(id%HW-C_BACK);
+          if(row>=R_JAW && row<=R_TIP)jw=faces().jaw[row][col]*up;
+        }
         share[ZB_CHEST] = 1 - k, share[ZB_NECK] = k * (1 - up), share[ZB_HEAD] = k * up * (1 - jw), share[ZB_JAW] = k * up * jw;
       } else {
         const int A = s ? ZB_UAR : ZB_UAL, G = s ? ZB_THR : ZB_THL;
@@ -470,9 +464,13 @@ static void zbake(ZCast &c) {
         share[A] = arm * (1 - e), share[A + 1] = arm * e * (1 - wr), share[A + 2] = arm * e * wr;
         const float rest = 1 - arm, hipY = j[J_HIPL].y, th = smooth(hipY + .075f, hipY - .11f, p.y), kn = smooth(j[J_KNL].y + .06f, j[J_KNL].y - .06f, p.y), an = smooth(.135f, .075f, p.y);
         if (th > 0) {
-          const float mid = skirt ? smooth(-.11f, .11f, p.z) : p.z > 0 ? .5f + .5f * smooth(0, .03f, p.z) : .5f - .5f * smooth(0, -.03f, p.z), mine = s ? mid : 1 - mid;
+          // The split coat panels only bridge both thighs down to their
+          // hem. Trouser legs below the knee must follow the shin all the
+          // way or they will stretch clear of their separate boot on a lunge.
+          const float span=skirt?lerpM(.012f,.106f,smooth(.625f,.775f,p.y)):.012f;
+          const float mid=smooth(-span,span,p.z), mine=s?mid:1-mid;
           share[ZB_PELVIS] += rest * (1 - th);
-          const float nk = skirt ? kn * .5f : kn;
+          const float nk=kn;
           share[G] += rest * th * mine * (1 - nk), share[G + 1] += rest * th * mine * nk * (1 - an), share[G + 2] += rest * th * mine * nk * an;
           share[G == ZB_THR ? ZB_THL : ZB_THR] += rest * th * (1 - mine);
         } else {
@@ -511,7 +509,20 @@ static void zbake(ZCast &c) {
           for (int e = 0; e < 2; e++) t = lerpM(t, vec3{.085f, .040f, .050f}, .85f * smooth(.030f, .013f, len(h - c.eye[e] - vec3{.010f, 0, 0})));  // sunken eyes
           const float mouth = len(vec3{(h.x - .085f) * .7f, h.y - my, h.z * .75f});
           const float m = smooth(.052f, .014f, mouth + (n2 - .5f) * .05f) * smooth(-.14f, -.09f, h.y + (h.x > .05f ? .06f : 0));
-          t = lerpM(t, BLOOD, .9f * m), open = std::max(open, m * .55f);
+          float torn=clampf(.36f+(n2-.36f)*1.75f,.15f,1.f);
+          float trail=smooth(.008f,.001f,fabsf(h.z-(c.seed&1?-.016f:.018f)+.005f*(n1-.5f)))*
+                      smooth(my+.006f,my-.004f,h.y)*smooth(-.125f,-.078f,h.y)*smooth(.035f,.071f,h.x);
+          // Broken capillaries run from one socket. Keep the affected
+          // side and the wound pattern consistent across all three hides.
+          const float capillary=znoise(h*137.f+off), fleck=znoise(h*251.f-off);
+          float angle=(c.seed%2?1.f:-1.f)*h.z, underEye=smooth(.010f,.002f,h.y)*smooth(-.052f,-.020f,h.y);
+          float path=angle-.034f-.004f*sinf(h.y*134.f+c.seed%30);
+          float leak=underEye*smooth(.008f,.0009f,fabsf(path))*smooth(.031f,.056f,h.x);
+          t*=lerpM(.86f,1.10f,capillary);
+          float abrasion=smooth(.52f,.73f,capillary+.15f*fleck)*smooth(.6f,.81f,n2);
+          float splash=smooth(.59f,.88f,fleck)*smooth(.11f,.058f,mouth);
+          t=lerpM(t,BLOOD*lerpM(.52f,1.18f,fleck),sat(.77f*m*torn+.93f*trail+leak*.91f+.91f*abrasion+.91f*splash));
+          open=std::max(open,trail*.41f);
           const float cheek = expf(-(sq(h.x - .052f) + sq(h.y + .035f) + sq(fabsf(h.z) - .052f)) / sq(.021f)), socket = expf(-(sq(h.y - .006f) / sq(.013f) + sq(fabsf(h.z) - .036f) / sq(.017f))) * (h.x > .055f);
           t = t * (1 - .45f * cheek);
           if (mat == M_FACE) x.p -= qrot(hf.q, vec3{.0045f * socket, 0, sgn(h.z) * .010f * cheek * (c.kind != Z_BRUTE && c.kind != Z_BOSS)}) * hs;
@@ -520,7 +531,10 @@ static void zbake(ZCast &c) {
         open = std::max(open, bl * .48f);
         x.c[0] = MB::b8(t.x), x.c[1] = MB::b8(t.y), x.c[2] = MB::b8(t.z);
         if (!isHead) x.uv = {p.z + p.x * .7f, p.y};
-        if (!(mat == M_FACE && x.c[3] > 40)) x.m[0] = M_FLESH, x.m[1] = MB::b8(.55f - .25f * bl), x.m[2] = 0, x.m[3] = MB::b8(open), x.c[3] = 255;
+        // Keep the facial pore map continuous. Switching the material at a
+        // stubble threshold produced a jagged line around the scalp and jaw.
+        if(mat==M_FACE) x.m[1]=MB::b8(.59f-.14f*bl-.15f*open);
+        else x.m[0]=M_FLESH,x.m[1]=MB::b8(.59f-.20f*bl),x.m[2]=0,x.m[3]=MB::b8(open),x.c[3]=255;
       } else if (mat == M_EYE) {
         x.c[0] = 235, x.c[1] = 190, x.c[2] = 90, x.m[3] = 255;
       } else if (mat == M_HAIR || mat == M_LOCK) {
@@ -563,15 +577,6 @@ static void zbake(ZCast &c) {
       const bool jaw = g == ZP_HEAD && (H.w[a].a == ZB_JAW) + (H.w[b].a == ZB_JAW) + (H.w[e].a == ZB_JAW) >= 2;
       tri(jaw ? ZG_JAW : g, a, b, e);
     }
-    for (auto &t : T)
-      if (t.first == ZP_HEAD) {
-        int k = 0;
-        for (int e = 0; e < 3; e++) {
-          const Vtx &x = M.v[I[t.second + e]];
-          k += (x.m[0] == M_GARB || x.m[0] == M_CLOTH || x.m[0] == M_PLAIN || x.m[0] == M_METAL) && zin(hf, x.p).y > -.025f;
-        }
-        if (k == 3 && (L.hatT || L.glasses || L.phones)) t.first = ZG_HELM;
-      }
     H.v = std::move(M.v);
     // ---- things built onto a bone, in its own frame
     auto add = [&](int g, int bone, const std::function<void(MB &)> &fn) {
@@ -612,17 +617,47 @@ static void zbake(ZCast &c) {
       }
     };
     const Finish skin = S(c.tone * .85f, M_FLESH, .5f, 0, .30f);
-    // bare arms and legs under the cloth, for the holes in it
-    if (L.topT || L.longS || true)
-      for (int s = 0; s < 2; s++) {
-        const int A = s ? ZB_UAR : ZB_UAL, S0 = s ? J_SHR : J_SHL, P = s ? ZP_ARMR : ZP_ARML;
-        const float am = lerpM(1.f, bk, .7f);
-        add(P, A, [&](MB &m) { tube(m, zin(c.at[A], lerpM(j[S0], j[S0 + 1], .28f)), zin(c.at[A], j[S0 + 1]), .043f * am, .036f * am, skin, sg, .25f); });
-        add(P, A + 1, [&](MB &m) { tube(m, zin(c.at[A + 1], j[S0 + 1]), zin(c.at[A + 1], j[S0 + 2]), .037f * am, .024f * am, skin, sg, .25f); });
-        const int G = s ? ZB_THR : ZB_THL, H0 = s ? J_HIPR : J_HIPL, Q = s ? ZP_LEGR : ZP_LEGL;
-        add(Q, G, [&](MB &m) { tube(m, zin(c.at[G], lerpM(j[H0], j[H0 + 1], .27f)), zin(c.at[G], j[H0 + 1]), .072f * am, .050f * am, skin, sg, .2f); });
-        add(Q, G + 1, [&](MB &m) { tube(m, zin(c.at[G + 1], j[H0 + 1]), zin(c.at[G + 1], j[H0 + 2]), .050f * am, .034f * am, skin, sg, .2f); });
-      }
+    const size_t fittings=H.v.size();
+    add(ZP_CHEST,ZB_CHEST,[&](MB &m){tailor.equipment(m);});
+    if(L.hatT || tailor.boss) add(L.hatT?int(ZG_HELM):int(ZP_HEAD),ZB_HEAD,[&](MB &m){tailor.cap(m);});
+    // Bare arms and legs under the torn outerwear. A mechanical forearm has
+    // no second skin tube through its rods. The contact frames remain identical.
+    for (int s = 0; s < 2; s++) {
+      const int A = s ? ZB_UAR : ZB_UAL, S0 = s ? J_SHR : J_SHL, P = s ? ZP_ARMR : ZP_ARML;
+      const float am = lerpM(1.f, bk, .7f);
+      add(P, A, [&](MB &m) {
+        vec3 a=zin(c.at[A],j[S0]), b=zin(c.at[A],j[S0+1]);
+        tube(m,lerpM(a,b,.25f),b,.046f*am,.036f*am,skin,sg,.20f);
+        m.st=skin;m.ball(lerpM(a,b,.56f),vec3{.049f,.077f,.050f}*am,sg,fine?7:4);
+      });
+      if(!s || tailor.a.mod!=ZM_RAM) add(P,A+1,[&](MB &m) {
+        vec3 d=zin(c.at[A+1],j[S0+2]);
+        m.st=skin;
+        m.ball({},vec3{.037f,.037f,.037f}*am,sg,fine?6:4);
+        tube(m,{},d*.33f,.036f*am,.042f*am,skin,sg,.15f);
+        tube(m,d*.33f,d,.042f*am,.025f*am,skin,sg,.15f);
+        if(fine==2)for(int k=-1;k<=1;k++){
+          vec3 u=norm(projPlane({1,0,0},norm(d)))+cross(norm(d),{1,0,0})*(.21f*k);
+          m.st=S(c.tone*.85f,M_FLESH,.45f,0,.43f);
+          m.cyl(d*.46f+u*(.038f*am),d*.9f+u*(.027f*am),.0027f,.0014f,5,false);
+        }
+      });
+      add(P,A+1,[&](MB &m){tailor.forearm(m,s);});
+      add(P,A+2,[&](MB &m){tailor.hand(m,s);});
+      const int G = s ? ZB_THR : ZB_THL, H0 = s ? J_HIPR : J_HIPL, Q = s ? ZP_LEGR : ZP_LEGL;
+      add(Q,G+2,[&](MB &m){tailor.boot(m,s);});
+      add(Q,G,[&](MB &m){
+        tube(m,zin(c.at[G],lerpM(j[H0],j[H0+1],.27f)),zin(c.at[G],j[H0+1]),.072f*am,.050f*am,skin,sg,.2f);
+      });
+      add(Q,G+1,[&](MB &m){
+        vec3 d=zin(c.at[G+1],j[H0+2]);
+        m.st=skin;
+        m.ball({},vec3{.055f,.059f,.053f}*am,sg,fine?7:4);
+        tube(m,{},d*.31f,.050f*am,.058f*am,skin,sg,.13f);
+        tube(m,d*.31f,d,.058f*am,.034f*am,skin,sg,.12f);
+      });
+    }
+    for(size_t k=fittings;k<H.v.size();k++) tailor.abrasion(H.v[k],off);
     {
       const int nu = fine == 2 ? 28 : fine ? 16 : 8, nv = fine == 2 ? 22 : fine ? 12 : 5;
       const uint32_t b0 = (uint32_t)H.v.size();
@@ -747,17 +782,39 @@ static void zbake(ZCast &c) {
     }
     // teeth, and what is left when the jaw is gone
     const Bust &fb = bust[1];
-    const Finish tooth = S(0xb8a878, M_PLAIN, .3f);
+    const Finish tooth = S(0xb3a38c, M_PLAIN, .49f);
+    // Recessed oral lining. Top and lower edge track their own lip loops,
+    // with an intermediate fold pulled back behind the teeth during a bite.
+    if(fine){
+      for(int r0=0;r0<=4;r0++)for(int col=-C_PUP;col<=C_PUP;col++){
+        float f=.25f*r0, w=faces().jaw[R_MLI][abs(col)], upper=faces().jaw[R_MUI][abs(col)];
+        vec3 p=lerpM(fb.grid[gid(R_MLI,col)],fb.grid[gid(R_MUI,col)],f);
+        float recess=1-sq(float(col)/C_PUP);
+        p.x-=.0010f+recess*.025f*sinf(f*PI);
+        p.y+=(f-.5f)*.003f;
+        Vtx v0{};v0.p=xform(zmat(hf,hs),p);v0.n=qrot(hf.q,{1,0,0});
+        v0.c[0]=uint8_t(r0==2?4:12);v0.c[1]=1;v0.c[2]=2;v0.c[3]=255;
+        v0.m[0]=M_PLAIN;v0.m[1]=136;H.v.push_back(v0);
+        uint8_t amount=MB::b8(lerpM(w,upper,f));
+        H.w.push_back({ZB_JAW,ZB_HEAD,ZB_HEAD,amount,uint8_t(255-amount),ZP_HEAD,{0,0}});
+        if(r0&&col>-C_PUP){
+          uint32_t d=uint32_t(H.v.size())-1,p0=d-2*C_PUP-1;
+          tri(ZG_JAW,p0-1,d-1,d);tri(ZG_JAW,p0-1,d,p0);
+        }
+      }
+    }
     if (fine)
       for (int up = 0; up < 2; up++)
         add(up ? (int)ZP_HEAD : (int)ZG_JAW, up ? ZB_HEAD : ZB_JAW, [&](MB &m) {
           m.X = zmat(hf, hs);
           for (int k = -12; k <= 12; k += 3) {
-            const vec3 g = fb.grid[gid(up ? R_MUI : R_MLI, k)] + vec3{-.0065f - .0004f * fabsf((float)k), up ? .0005f : -.0010f, 0};
+            const vec3 g = fb.grid[gid(up ? R_MUI : R_MLI, k)] + vec3{-.0048f - .00033f * fabsf((float)k), up ? .0005f : -.0010f, 0};
             const float h = (up ? .0062f : .0056f) * r.r(.7f, 1.25f);
             m.st = tooth;
-            m.st.col = lerpM(tooth.col, BLOOD, r.r(0, .55f));
-            m.box(g + vec3{0, up ? -h * .6f : h * .6f, 0}, {.0022f, h, .0030f});
+            m.st.col = lerpM(tooth.col, BLOOD, r.r(.09f, .57f));
+            if((c.seed+unsigned(k+12)*7+19*up)%8==0)continue;
+            const float taper=up?-h:h;
+            m.cyl(g-vec3{0,.40f*taper,0},g+vec3{0,1.16f*taper,0},.0031f,.0027f,fine==2?8:5);
           }
         });
     add(ZG_NOJAW, ZB_HEAD, [&](MB &m) {
@@ -773,37 +830,17 @@ static void zbake(ZCast &c) {
         a = b;
       }
     });
-    const unsigned iris=c.kind==Z_SPITTER?0x9cff36:c.kind==Z_BRUTE||c.kind==Z_BOSS?0xff481c:
-      c.kind==Z_BURSTER?0xffae1a:c.seed%3?0xff186a:0x21faff;
-    const float side=c.seed&1?1.f:-1.f;
-    add(ZP_HEAD,ZB_HEAD,[&](MB &m){
-      m.st=S(0x222947,M_METAL,.24f,0,.72f);
-      m.cyl({.0f,.004f,.055f*side},{.0f,.004f,.092f*side},.038f,.032f,fine?12:7);
-      const vec3 e=c.eye[c.seed%2];
-      m.cyl(e-vec3{.008f,0,0},e+vec3{.014f,0,0},.023f,.019f,fine?14:7);
-      m.st=S(0x070b1c,M_PLAIN,.17f);
-      m.cyl(e+vec3{.014f,0,0},e+vec3{.017f,0,0},.016f,.016f,8);
-      if(fine){
-        m.cyl({-.025f,-.004f,.08f*side},{-.067f,-.077f,.052f*side},.006f,.005f,6);
-        for(int p=0;p<3;++p)m.box({.062f-p*.008f,-.026f-p*.011f,.069f*side},{.014f,.004f,.008f});
-      }
+    const size_t faceGear=H.v.size();
+    add(ZP_HEAD,ZB_HEAD,[&](MB &m){tailor.chassis(m,fb,false);});
+    add(ZG_JAW,ZB_JAW,[&](MB &m){
+      m.X=zmat(hf,hs);
+      tailor.chassis(m,fb,true);
     });
-    // eyes that show in the dark
-    const size_t ey = H.w.size();
-    add(ZP_HEAD, ZB_HEAD, [&](MB &m) {
-      for (int e = 0; e < 2; e++) {
-        const vec3 p = c.eye[e];
-        m.st=S(iris,M_GLOW,.31f,.96f);
-        const bool implant=e==int(c.seed%2);
-        m.ball(p+vec3{implant?.0185f:.009f,0,0},{.0055f,.0058f,implant?.0135f:.007f},fine?9:5,fine?6:3);
-        if(implant){
-          m.cyl({0,.004f,.092f*side},{0,.004f,.094f*side},.019f,.019f,9);
-          m.box({.05f,.006f,.077f*side},{.024f,.003f,.003f});
-        }
-
-      }
-    });
-    for (size_t i = ey; i < H.w.size(); i++) H.w[i].pad[0] = 2;
+    for(size_t k=faceGear;k<H.v.size();k++) tailor.abrasion(H.v[k],off);
+    // Keep the eye gain on its own binding so dead eyes still go dark.
+    const size_t ey=H.w.size();
+    add(ZP_HEAD,ZB_HEAD,[&](MB &m){tailor.eyes(m);});
+    for(size_t i=ey;i<H.w.size();i++) H.w[i].pad[0]=2;
     // what makes each kind
     if (c.kind == Z_SPITTER)
       add(ZG_GLOW, ZB_NECK, [&](MB &m) {
@@ -849,7 +886,9 @@ static void zbake(ZCast &c) {
         });
       }
     if (c.kind == Z_ARMOR) {
-      const Finish shell = S(0x14181f, M_PLAIN, .22f), pad = S(0x1c2026, M_PLAIN, .5f);
+      const size_t riotGear=H.v.size();
+      const Finish shell = S(0x29354a,M_STEEL,.39f,0,.49f), pad = S(0x212531,M_RUBBER,.64f);
+      add(ZG_PLATE,ZB_CHEST,[&](MB &m){tailor.armour(m);});
       add(ZG_HELM, ZB_HEAD, [&](MB &m) {
         const int nu = fine ? 26 : 12, nv = fine ? 12 : 6;
         for (int in = 0; in < 2; in++) {
@@ -868,17 +907,47 @@ static void zbake(ZCast &c) {
               else m.tri(k, k + nu + 2, k + 1), m.tri(k, k + nu + 1, k + nu + 2);
             }
         }
-        // a cracked visor: only pieces of it are left
-        m.st = S(vec3{.20f, .24f, .26f}, M_PLAIN, .06f);
-        const int k = fine ? 14 : 8;
-        for (int x = 0; x < k; x++) {
-          if (znoise(vec3{x * .9f, 4, 2} + off) < .42f) continue;
-          const float a0 = lerpM(-1.25f, 1.25f, (float)x / k), a1 = lerpM(-1.25f, 1.25f, (x + 1.f) / k), lo = -.105f + .05f * znoise(vec3{x * 1.7f, 8, 2} + off);
-          auto P = [&](float a, float y) { return vec3{cosf(a) * .142f - .010f, y, sinf(a) * .120f}; };
-          m.quad(P(a0, lo), P(a1, lo + .012f), P(a1, .035f), P(a0, .035f)), m.quad(P(a0, .035f), P(a1, .035f), P(a1, lo + .012f), P(a0, lo));
+        // A shear fracture took out the centre of the visor. The remaining
+        // pieces are retained by a bent double lip, clear of the sight line.
+        auto visor=[](float t,float y,float off=0.f) {
+          return vec3{cosf(t)*(.143f+off)-.010f,y,sinf(t)*(.120f+off)};
+        };
+        int n=fine?24:12;
+        auto arc=[&](Finish f,float lo,float hi,float d,float start,float end) {
+          ZTailor::panel(m,f,n,2,{.35f,hi-lo},[&](float u,float v){
+            float t=lerpM(start,end,u);
+            return visor(t,lerpM(lo,hi,v)+.009f*cosf(t*1.7f),d);
+          });
+        };
+        arc(shell,.032f,.053f,0,-1.69f,1.69f);
+        arc(tailor.alloy,.046f,.054f,.002f,-1.63f,1.63f);
+        arc(tailor.enamel,.035f,.040f,.002f,-1.49f,1.49f);
+        for(float s:{-1.f,1.f}){
+          int count=fine?8:4;
+          auto cut=[&](float u,float v){
+            float t=s*(.88f+.64f*u+.04f*sinf(v*9.f+3*u));
+            float chip=.013f*znoise(vec3{7*u,20*s,6}+off);
+            float y=lerpM(-.012f-.080f*smooth(0.f,.85f,u)+chip,.041f,v);
+            return visor(t,y);
+          };
+          ZTailor::panel(m,S(0x293443,M_METAL,.16f,0,.54f),count,4,{.095f,.124f},cut,false,s<0);
+          vec3 a=cut(0,0);
+          for(int k=1;k<=count;k++){
+            vec3 b=cut(float(k)/count,0);
+            m.st=tailor.rim;m.cyl(a,b,.0016f,.0015f,5,false);a=b;
+          }
+          m.st=pad;m.cyl({0,.028f,s*.103f},{0,.028f,s*.128f},.036f,.033f,fine?14:7);
+          m.st=tailor.alloy;m.cyl({0,.028f,s*.128f},{0,.028f,s*.133f},.024f,.024f,fine?13:7);
+          m.st=tailor.lens;m.cyl({0,.028f,s*.132f},{0,.028f,s*.135f},.017f,.017f,fine?12:6);
+          if(fine){
+            tailor.wire(m,tailor.alloy,{.090f,.093f,s*.052f},{.0f,.197f,s*.053f},{-.116f,.098f,s*.056f},.006f,.006f);
+            for(int k=0;k<3;k++){
+              float t=s*(.47f+k*.14f);
+              m.st=k==0?tailor.filament:tailor.tread;
+              m.cyl(visor(t,.038f,.004f),visor(t+s*.086f,.038f,.004f),.0025f,.002f,5,false);
+            }
+          }
         }
-        m.st = pad;
-        for (float z : {-1.f, 1.f}) m.cyl({.0f, .030f, z * .112f}, {.0f, .030f, z * .124f}, .020f, .018f, fine ? 12 : 6);
       });
       add(ZG_PLATE, ZB_CHEST, [&](MB &m) {
         m.st = pad;
@@ -888,7 +957,7 @@ static void zbake(ZCast &c) {
         m.st = S(0x0f1114, M_PLAIN, .7f);
         for (int k = 0; k < 3; k++) m.roundBox({.158f, -.135f, -.085f + k * .085f}, {.018f, .045f, .034f}, .010f);
         m.st = S(0xc8c8c0, M_PLAIN, .6f);
-        m.box({.150f, .030f, 0}, {.0015f, .022f, .085f});
+        m.cyl({.15f,.068f,-.062f},{.15f,.068f,.062f},.004f,.004f,fine?8:4);
       });
       for (int s = 0; s < 2; s++) {
         add(ZG_PLATE, s ? ZB_UAR : ZB_UAL, [&](MB &m) {
@@ -935,6 +1004,7 @@ static void zbake(ZCast &c) {
         m.st = S(0x2a2c30, M_PLAIN, .5f);
         m.roundBox({-.035f, 0, 0}, {.028f, .06f, .02f}, .008f);
       });
+      for(size_t k=riotGear;k<H.v.size();k++) tailor.abrasion(H.v[k],off);
     }
     if (c.kind == Z_CRAWLER)
       add(ZP_BELLY, ZB_PELVIS, [&](MB &m) {  // he drags his guts behind him
@@ -977,14 +1047,21 @@ static void zbake(ZCast &c) {
     if (c.role == ZR_MASCOT)
       add(ZG_HELM, ZB_HEAD, [&](MB &m) {  // Ricky the subway rat; his own face shows where the front has been bitten off
         const vec3 fur = rgb(0x7a6650);
-        const int nu = fine ? 30 : 14, nv = fine ? 20 : 10;
+        // Frayed foam, stitched crown and a sheared-off second eye.
+        auto skull=[&](float a,float e,float pad){
+          float snout=.088f*expf(-(a*a*5+sq(e+.15f)*7));
+          return vec3{-.02f,.045f,0}+vec3{cosf(a)*cosf(e),sinf(e),sinf(a)*cosf(e)}*
+                 vec3{.21f+snout+pad,.225f+pad,.205f+pad};
+        };
+        const int nu = fine==2 ? 56 : fine?36:18, nv = fine==2 ? 36 : fine?22:12;
         const uint32_t b0 = (uint32_t)m.out->v.size();
         for (int y = 0; y <= nv; y++)
           for (int x = 0; x <= nu; x++) {
-            const float a = TAU * x / nu - PI, e = lerpM(-1.25f, PI / 2, (float)y / nv), snout = expf(-(a * a * 5 + sq(e + .15f) * 7)) * .13f;
-            const vec3 d{cosf(a) * cosf(e), sinf(e), sinf(a) * cosf(e)}, p = vec3{-.02f, .045f, 0} + d * vec3{.21f + snout, .225f, .205f};
+            const float a = TAU * x / nu - PI, e = lerpM(-1.25f, PI / 2, (float)y / nv);
+            const vec3 d{cosf(a) * cosf(e), sinf(e), sinf(a) * cosf(e)}, p = skull(a,e,.004f*sinf(21*a+e)*cosf(e));
             m.st = S(lerpM(fur * lerpM(.6f, 1.1f, zfbm(p * 12.f + off)), BLOOD, wet(p * .5f + spot[0]) * .5f + .8f * smooth(.55f, .65f, zfbm(p * 7.f - off))), M_CLOTH, .95f);
-            m.vert(p, d, {a * .2f, e * .2f});
+            m.st.mat=M_GARB;m.st.param=.47f;
+            m.vert(p,d,{a*.20f,e*.23f});
           }
         for (int y = 0; y < nv; y++)
           for (int x = 0; x < nu; x++) {
@@ -1004,6 +1081,25 @@ static void zbake(ZCast &c) {
         m.ball({.165f, .125f, .095f}, {.030f, .046f, .040f}, fine ? 14 : 8, fine ? 10 : 6);
         m.st = S(0x101010, M_PLAIN, .15f);
         m.ball({.190f, .125f, .098f}, {.012f, .020f, .018f}, fine ? 10 : 6, fine ? 8 : 4);
+
+        if(fine){
+          for(int k=0;k<32;k++){
+            float a=TAU*k/32-PI;
+            m.st=S(0x493b32,M_GARB,.74f);
+            m.cyl(skull(a,.70f,.003f),skull(a+TAU/32,.70f,.003f),.005f,.005f,5,false);
+            m.st=S(0xceb190,M_GARB,.74f);
+            m.cyl(skull(a,.66f,.005f),skull(a+.021f,.74f,.005f),.0025f,.0024f,5,false);
+          }
+          vec3 anchor=skull(-.56f,.40f,.006f),axis=norm(anchor-vec3{-.02f,.045f,0});
+          m.st=S(0x60493b,M_RUBBER,.75f);
+          m.cyl(anchor-axis*.012f,anchor+axis*.01f,.044f,.04f,14);
+          m.st=S(0x141820,M_METAL,.5f,0,.68f);
+          m.cyl(anchor,anchor+axis*.012f,.032f,.029f,14);
+          for(int k=0;k<3;k++){
+            vec3 tip=anchor+vec3{.036f-k*.012f,-.066f-k*.012f,-.013f*k};
+            tailor.wire(m,k?tailor.hide:tailor.rim,anchor+axis*.013f,anchor+axis*.065f,tip,.004f,.0025f,7);
+          }
+        }
       });
     // ---- sort by group
     H.v.shrink_to_fit(), H.w.shrink_to_fit();
@@ -1028,11 +1124,6 @@ struct ZBakery {  // two helpers build the cast in the background, whoever is ne
   void open() {
     if (!crew.empty() || stop) return;
     faces();
-    for (int q = 0; q < 3; q++) {
-      for (int t = 0; t < 3; t++) shoeMesh(t, q);
-      for (int t = 1; t < 9; t++) hatMesh(t, q);
-      if (q < 2) handMesh(0, q), handMesh(1, q), glassesMesh(0, q);
-    }
     for (ZCast &c : zcast) zdress(c);  // who they are is known at once and never changes; the helpers only make the bodies
     for (int k : {0, 14, 3, 1, 15, 27, 23, 20, 31, 35, 38, 2, 4, 5, 6, 7, 8, 9, 16, 17, 24, 28, 32, 36, 10, 11, 12, 13, 18, 19, 21, 22, 25, 26, 29, 30, 33, 34, 37, 39}) want.push_back(k);
     for (int i = 0; i < 2; i++)

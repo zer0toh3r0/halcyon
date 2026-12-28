@@ -4,7 +4,8 @@
 #endif
 static int checkCars() {
   using namespace HAL;
-  for (int kind=VK_CAB; kind<VK_SPORTBIKE; ++kind) {
+  for (int kind=VK_CAB; kind<VK_N; ++kind) {
+    if(!roadCar(kind))continue;
     CarArt::Out car;
     CarArt::make(kind,car);
     if (car.m[0].body.v.empty() || car.m[1].body.v.empty() || car.far.v.empty()

@@ -8,7 +8,7 @@ import tempfile
 
 
 def package(code, district, dialogue, target):
-    parts = (code, district, dialogue)
+    parts = (code, Path(__file__).resolve().parents[1] / "Career.bin", Path(__file__).resolve().parents[1] / "HCPD.bin", Path(__file__).resolve().parents[1] / "Underline.bin", district, dialogue)
     expected = sum(p.stat().st_size for p in parts)
     with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
         image = Path(scratch).resolve() / target.name

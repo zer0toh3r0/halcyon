@@ -626,6 +626,57 @@ static FaceSpec whoIs(const Look &L) {
     f.m.hollow+=.43f;
     f.m.chinw+=.22f;
   }
+  if(L.lcRole>=C_WREN && L.lcRole<C_ROLES) {
+    // Character-specific skull planes, orbital volume and resting expression.
+    // These are applied to the portrait lattice before the lids are projected.
+    auto &m=f.m;
+    auto &bone=f.s.k;
+    f.hair=L.hair;
+    f.paint*=.28f;
+    // A restrained lip colour under the station's warm ceiling lamps.
+    f.iris=lerpM(f.iris,rgb(L.eyes),.45f);
+    f.skin=lerpM(f.skin,L.skin,.22f);
+    if(L.fem)f.lip=lerpM(f.lip,f.skin*vec3{.93f,.592f,.594f},.605f);
+    // Keep an aperture for the iris even on an older, heavy-lidded sculpt.
+    bone[FD_EYE]=clampf(bone[FD_EYE],-.2f,.85f);
+    bone[FD_LID]=clampf(bone[FD_LID],-.26f,.58f);
+    for(int sd=0;sd<2;sd++)f.open[sd]=clampf(f.open[sd],.94f,1.12f);
+    switch(L.lcRole) {
+      case C_WREN:
+        bone[FD_JAW]=.38f;bone[FD_ZYGO]=.91f;bone[FD_MWID]=.38f;
+        m.hollow=.32f;m.chinw=.16f;m.tilt=-.08f;m.corner=.04f;m.bags=.45f;
+        f.grey=.12f;f.freckle=.48f;f.open[0]=.98f;f.open[1]=1.06f;f.lift[1]=.23f;
+        f.rest[1]=.185f;f.rest[0]=-.03f;f.brow=1.13f;f.crook=.49f;
+        break;
+      case C_MARLOW:
+        bone[FD_NLEN]=.64f;bone[FD_HUMP]=.48f;bone[FD_WIDE]=-.25f;
+        m.hollow=.55f;m.tall=.32f;m.bags=.68f;m.tilt=.23f;
+        f.brow=1.11f;f.grey=.23f;f.lift[0]=-.09f;f.rest[1]=-.13f;
+        f.open[1]=1.078f;bone[FD_LID]=.04f;bone[FD_EYE]=.28f;
+        break;
+      case C_OSEI:
+        bone[FD_JAW]=.92f;bone[FD_WIDE]=.67f;bone[FD_NWID]=.67f;bone[FD_LIPS]=.32f;
+        m.chinw=.66f;m.corner=.52f;m.mouth=.43f;m.round=.22f;m.jowl=.3f;
+        f.brow=1.36f;f.open[0]=.925f;f.rest[0]=.12f;f.rest[1]=.26f;f.crook=-.53f;
+        break;
+      case C_NAND:
+        bone[FD_NLEN]=.37f;bone[FD_TILT]=.41f;bone[FD_CHIN]=-.39f;
+        m.round=.31f;m.lipL=.24f;m.tilt=.41f;m.bags=.24f;f.brow=1.21f;
+        f.open[0]=1.06f;f.open[1]=1.08f;f.lift[1]=.19f;break;
+      case C_TRASK:
+        bone[FD_JAW]=.61f;bone[FD_BROW]=.45f;bone[FD_CHINX]=.35f;
+        m.round=.05f;m.tall=-.05f;m.chinw=.45f;m.hollow=.19f;
+        f.rest[0]=.19f;f.rest[1]=.05f;f.lift[1]=.19f;f.brow=1.08f;break;
+      case C_RENN:
+        bone[FD_NOUT]=.68f;bone[FD_ZYGO]=.79f;bone[FD_NLEN]=.57f;
+        m.tall=.51f;m.hollow=.72f;m.lipU=-.25f;m.chinw=.4f;m.bags=.53f;
+        f.open[0]=.91f;f.open[1]=.91f;f.brow=1.34f;f.grey=1;f.rest[0]=-.25f;f.rest[1]=-.19f;break;
+      case C_SOREL:
+        bone[FD_WIDE]=.19f;bone[FD_CHIN]=.17f;bone[FD_GAP]=.4f;
+        m.bags=.70f;m.jowl=.55f;m.round=.11f;m.corner=.04f;m.mouth=.18f;
+        f.brow=1.29f;f.grey=.97f;f.rest[0]=-.24f;f.rest[1]=-.14f;break;
+    }
+  }
   return f;
 }
 // How far down the hair of the head comes at an angle from the nose.
@@ -791,6 +842,26 @@ struct BustMaker {
         o.grid[gid(r, c)] = p;
         o.neck[gid(r, c)] = smooth(-.092f, -.146f, p.y);
       }
+    const bool portrait=L.lcRole>=C_WREN&&L.lcRole<C_ROLES;
+    if(portrait){
+      // Relax isolated silhouette steps once in rest space. Preserve the
+      // lip and lid contours, nose profile and the attachment to the neck.
+      auto weight=[](int r,int a){
+        if(a<=C_OUT+1&&r>=R_LL-2&&r<=R_UL+2)return 0.f;
+        if(a<=C_PUP+1&&r>=R_LIPB-1&&r<=R_LIPT+1)return 0.f;
+        if(a<=C_IN&&r>=R_NOSE-1&&r<=R_BROW)return .09f;
+        return .34f;
+      };
+      auto before=o.grid;
+      for(int r=R_JAW;r<R_HAIR;r++)for(int c=-C_EAR+1;c<C_EAR;c++){
+        float f0=weight(r,abs(c));
+        if(f0<=0)continue;
+        int k=gid(r,c);
+        vec3 avg=(before[k+1]+before[k-1]+before[k-HW]+before[k+HW])*.25f;
+        vec3 d=(avg-before[k])*f0;
+        o.grid[k]=before[k]+d*std::min(1.f,.00081f/std::max(.00001f,len(d)));
+      }
+    }
     for (int sd = 0; sd < 2; sd++) o.eye[sd] = {e.x, e.y, sd ? e.z : -e.z};
     for (int r = 0; r < HR; r++)
       for (int c = -C_BACK; c <= C_BACK; c++) {
@@ -801,6 +872,24 @@ struct BustMaker {
         if (a >= C_PUP && a <= C_PUP + 5 && r >= R_ML - 3 && r <= R_MU + 3) n = cross(P(r + 4, c) - P(r - 4, c), P(r, c + 2) - P(r, c - 2));
         N[gid(r, c)] = r >= R_CROWN ? vec3{0, 1, 0} : norm(n);
       }
+    if(portrait){
+      // Broad, continuous highlights across the eyebrows, cheek, jaw and
+      // nasolabial fold. Reject neighbours across lip and eyelid seams.
+      for(int pass=0;pass<2;pass++){
+        auto prev=N;
+        for(int r=R_JAW-4;r<R_HAIR+2;r++)for(int c=-C_EAR;c<=C_EAR;c++){
+          int a=abs(c),k=gid(r,c);
+          if(a>=C_IN-1&&a<=C_OUT+1&&r>=R_LL&&r<=R_UL)continue;
+          if(a<=C_PUP&&r>=R_ML&&r<=R_MU)continue;
+          vec3 sum=prev[k]*1.45f;
+          for(int offset:{-1,1,-HW,HW}){
+            vec3 local=prev[k+offset];
+            sum+=local*smooth(.34f,.78f,dot(prev[k],local));
+          }
+          N[k]=norm(sum);
+        }
+      }
+    }
     for (int c = -C_PUP; c <= C_PUP; c++) N[gid(R_MLI, c)] = N[gid(R_ML - 1, c)], N[gid(R_MUI, c)] = N[gid(R_MU + 1, c)];
   }
   static vec3 lidPoint(const Sculpt &s, int r, int c, float open) {
@@ -886,6 +975,34 @@ struct BustMaker {
           col = lerpM(col, col * vec3{.86f, .88f, .90f}, s * .45f * smooth(.45f, .2f, hl));
           mask = std::max(mask, s * .16f * smooth(.7f, .3f, hl));
         }
+        // Stable tonal break-up locked to each portrait's sculpt. Strongest
+        // over the zygomatic arch, softer near the forehead and the mouth.
+        if(L.lcRole>=C_WREN&&L.lcRole<C_ROLES&&r>R_JAW&&r<R_HAIR&&front>0){
+          float cheek=g2(az-.038f,.021f)*g2(y+.019f,.021f)*front;
+          float temple=g2(az-.056f,.018f)*g2(y-.019f,.034f)*front;
+          float eye=g2(az-.031f,.019f)*g2(y-.016f,.011f)*front;
+          float undertone=.5f+.25f*sinf(bp.z*142+y*177)+.25f*cosf(y*247-bp.z*121);
+          float detail=sinf(y*812+bp.z*573)*cosf(bp.z*691-y*437);
+          col=col*(1.f+detail*.014f*front);
+          col=lerpM(col,col*vec3{1.06f,.842f,.794f},cheek*(.30f+undertone*.56f));
+          col=lerpM(col,col*vec3{.75f,.738f,.84f},temple*.63f+eye*.54f);
+          float lips=r>=R_LIPB&&r<=R_LIPT&&ac<=C_PUP?1.f:0.f;
+          rough=clampf(rough+.043f*cheek+.049f*temple+detail*.016f*front+.09f*front+.053f*lips,.32f,.712f);
+          if(L.lcRole==C_MARLOW&&c<0){
+            float halo=g2(az-.031f,.021f)*g2(y-.015f,.018f);
+            col=lerpM(col,col*vec3{.49f,.543f,.635f},halo*.91f);
+          }
+        }
+        if(L.lcRole==C_WREN && c<0) {
+          // A mottled burn follows the animated mandible and reaches the neck.
+          float x=bp.x, h=bp.y+.071f-.76f*(x-.033f);
+          float mass=g2(h+.004f*sinf(251*x),.019f)*smooth(.022f,.051f,az)
+                     *smooth(-.036f,.013f,x)*smooth(.078f,.050f,x);
+          float scars=.53f+.18f*sinf(854*x+h*380)+.12f*sinf(y*941-x*267);
+          col=lerpM(col,col*vec3{1.28f,.47f,.39f},mass*scars);
+          col=lerpM(col,col*vec3{1.36f,1.22f,1.21f},mass*g2(h+.008f*sinf(x*345),.0035f));
+          rough=lerpM(rough,.38f,mass);
+        }
         put(p, N[k], {th * .080f, p.y}, col, mask, M_FACE, rough, k, (floorf(age * 15) + .5f + 16 * floorf(f.freckle * 15)) / 255.f, hl);
       }
     const int w = (int)cs.size();
@@ -958,8 +1075,9 @@ struct BustMaker {
       s = l > 1e-9f ? s / l : vec3{0, 0, 1};
       const float w = lerpM(w0, w1, v * v) * (solid ? .5f : lerpM(.24f, .5f, smooth(0, .30f, v)));
       const vec3 c = lerpM(col, tip, v * v) * lerpM(shade0, 1, smooth(0, .45f, v));
-      const uint32_t a = put(p[k] - s * w, norm(nn[k] - s * .35f), {seed + .02f, v}, c, 1, solid ? M_LOCK : M_HAIR, .5f, at, 0, solid ? 1.f : 0.f);
-      put(p[k] + s * w, norm(nn[k] + s * .35f), {seed + .98f, v}, c, 1, solid ? M_LOCK : M_HAIR, .5f, at, 0, solid ? 1.f : 0.f);
+      float taper=!solid&&!L.hatT&&L.lcRole>=C_WREN&&L.lcRole<C_ROLES?.14f:.35f;
+      const uint32_t a = put(p[k] - s * w, norm(nn[k] - s * taper), {seed + .02f, v}, c, 1, solid ? M_LOCK : M_HAIR, .5f, at, 0, solid ? 1.f : 0.f);
+      put(p[k] + s * w, norm(nn[k] + s * taper), {seed + .98f, v}, c, 1, solid ? M_LOCK : M_HAIR, .5f, at, 0, solid ? 1.f : 0.f);
       if (!k) b = a;
     }
     for (int k = 0; k + 1 < n; k++) {
@@ -1079,7 +1197,36 @@ struct BustMaker {
         }
       }
     };
-    if (role==C_DEX) {
+    if(role==C_WREN) {
+      const auto scar=S(lerpM(f.skin,rgb(0xb36254),.46f),M_SKIN,.47f);
+      path({{39,27},{34,27},{32,29},{29,27},{26,29},{21,30},{18,33}},-1,.0014f,.00032f,scar);
+      path({{33,27},{31,25},{27,24}},-1,.00085f,.00023f,scar);
+      path({{35,27},{29,30},{26,31},{24,34}},-1,.00063f,.00036f,scar);
+      // The burned side remains bare. A graphite comms jack sits on
+      // the uninjured cheek with a twin fibre return toward the temple.
+      path({{58,29},{54,25},{49,25},{46,22},{46,19}},1,.0020f,.0012f,gun);
+      path({{58,29},{54,25},{49,25},{46,22}},1,.00077f,.00194f,tin);
+      path({{46,22},{46,19}},1,.00081f,.00193f,opal);
+      path({{50,28},{46,27},{43,24}},1,.0011f,.00113f,gun);
+      path({{43,24},{41,23}},1,.00124f,.00118f,gold);
+    }else if(role==C_MARLOW || role==C_RENN) {
+      float side=role==C_MARLOW?-1.f:1.f;
+      path({{57,30},{54,22},{52,18},{50,16}},side,.0028f,.001f,gun);
+      path({{57,29},{54,22},{52,18}},side,.0010f,.002f,role==C_MARLOW?gold:tin);
+      path({{50,28},{48,24},{45,20},{45,14}},side,.0017f,.001f,gun);
+      path({{50,28},{48,24},{45,20}},side,.00066f,.0017f,role==C_MARLOW?opal:ruby);
+      path({{59,18},{62,22},{62,25}},side,.0023f,.001f,gun);
+      path({{59,18},{62,22},{62,25}},side,.00081f,.0017f,role==C_MARLOW?gold:tin);
+      if(role==C_RENN)path({{46,29},{42,27},{37,27},{34,23}},side,.0014f,.001f,tin);
+    }else if(role==C_OSEI) {
+      path({{57,29},{63,29},{68,33}},1,.0029f,.0008f,gun);
+      path({{57,29},{63,29},{68,33}},1,.0011f,.0016f,gold);
+    }else if(role==C_TRASK) {
+      for(float o:{-1.f,1.f})path({{51,30},{49,25},{47,24}},o,.00115f,.0008f,tin);
+    }else if(role==C_SOREL) {
+      path({{50,30},{50,23},{47,22},{45,18}},1,.00155f,.0011f,gold);
+      path({{48,30},{48,25},{46,24}},1,.00095f,.0009f,tin);
+    }else if (role==C_DEX) {
       path({{58,32},{58,27},{49,25},{49,18},{44,15}},-1,.0021f,.0009f,gun);
       path({{58,31},{58,27},{49,25},{49,20}},-1,.00060f,.0020f,opal);
       path({{51,29},{42,27},{38,24},{33,24}},-1,.0013f,.0010f,tin);

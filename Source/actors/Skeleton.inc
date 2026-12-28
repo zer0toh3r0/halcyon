@@ -37,7 +37,8 @@ struct Skel {
 static const float THIGH = .43f, SHIN = .42f, UARM = .28f, FARM = .27f, ANKLE = .082f;
 
 static constexpr unsigned GANG_COL[6]={0xff305f,0x468aff,0x11f6ed,0xcf78ff,0xa3ff31,0xff8826};
-enum CastId { C_DEX, C_MINA, C_MURRAY, C_LORRAINE, C_MO, C_VIC, C_CHIP, C_LOTT, C_BEA, C_DOT, C_FAY, C_FARE, C_SLEDGE, C_VALE, C_KILO, C_SABLE, C_MOTH, C_WRENCH, C_BROKER, C_HOUR, C_ROLES };
+enum CastId { C_DEX, C_MINA, C_MURRAY, C_LORRAINE, C_MO, C_VIC, C_CHIP, C_LOTT, C_BEA, C_DOT, C_FAY, C_FARE, C_SLEDGE, C_VALE, C_KILO, C_SABLE, C_MOTH, C_WRENCH, C_BROKER, C_HOUR, C_WICK, C_MOLE, C_STATIC, C_HALO, C_IDLE, C_TORQUE, C_SPIN, C_WREN, C_MARLOW, C_OSEI, C_NAND, C_TRASK, C_RENN, C_SOREL, C_ROLES };
+static_assert(C_SPIN==26 && C_WREN==27 && C_ROLES==34);
 struct Look {
   vec3 skin, top, pants, shoe, hair, hat;
   int hatT = 0, topT = 0, hairT = 0, bag = 0;
@@ -54,10 +55,41 @@ struct Look {
   int lcRole = -1;
   float lcClock = 0, lcMotion = 0;
   bool lcSeated = false;
+  uint8_t streetRole = 0;  // StreetCast::Job, in the padding before ndCrew. Ambient wardrobes only.
+  // Visual routing only, in the two remaining alignment bytes. Nothing new is serialized.
+  uint8_t skinID = 0, style = 0;
   int ndCrew = -1;  // visual identifier only
 };  // topT 0 tee 1 hoodie 2 jacket 3 long coat 4 suit 5 puffer 6 track top   hatT 1 beanie 2 cap 3 bucket 4 fedora 5 hood up 6 peaked service cap 7 hard hat 8
     // cook's hat   bag 1 backpack 2 shopping 3 briefcase 4 shoulder bag hairT 0 short 1 long 2 afro 3 shaved 4 ponytail 5 bob 6 spiky 7 cornrows 8 receding 9
     // bun   shoeT 0 skate shoe 1 leather 2 boot   beard 1 goatee 2 full 3 stubble   hold 1 phone 2 coffee
+// IDs 1..8 match Role. An actor keeps the same clothes through the wardrobe,
+// replay, ragdoll and dismemberment paths. Never advance the simulation RNG for art.
+enum : uint8_t { SK_LOCAL=0, SK_RIOT=9, SK_ROAD, SK_JUNIOR, SK_HIRED, SK_LOTT,
+                 SK_UNIT, SK_SUPPLIER, SK_CORNER, SK_DISTRICT, SK_CAST=255 };
+static_assert(offsetof(Look,ndCrew)==offsetof(Look,lcSeated)+4, "Keep Look layout");
+static uint32_t npcKey(const Look &l) {
+  // Do not seed from changing properties such as lifted cameras or cut masks.
+  uint32_t h = (l.style | (l.skinID<<8) | (l.streetRole<<16) | (unsigned(l.ndCrew+1)<<24)) ^ l.face;
+  h ^= uint32_t(l.scale*31753.f)*0x9e3779b9u;
+  h ^= uint32_t(l.bulk*61507.f)*0x85ebca6bu;
+  h ^= h>>16; h*=0x7feb352du; h^=h>>15; h*=0x846ca68bu; return h^(h>>16);
+}
+static bool paddockLook(const Look &l){return l.skinID==SK_CAST&&l.style>=128&&l.style<=145;}
+static int npcAug(const Look &l) {
+  if(paddockLook(l))return l.style==132||l.style==143?2:1;
+  if(l.skinID==SK_CAST || l.lcRole>=0 || l.hero) return 0;
+  unsigned heavy=l.skinID==SK_JUNIOR?0u:l.ndCrew>=0?22u:l.skinID==SK_RIOT?26u:12u;
+  if(l.streetRole){
+    // Door, foundry, elder, dock, pumps, bridge, rigs, salvage and water supply.
+    constexpr uint64_t rig=(1ull<<7)|(15ull<<13)|(1ull<<20)|(1ull<<29)|(1ull<<32)|
+      (1ull<<33)|(1ull<<38)|(1ull<<41)|(1ull<<45)|(1ull<<47)|(1ull<<55)|(1ull<<57);
+    heavy=(rig>>(l.streetRole&63))&1 ? 40u:9u;
+  }
+  unsigned k=(npcKey(l)>>12)%100;
+  return k<heavy ? 2 : k<(l.ndCrew>=0?90u:l.skinID==SK_JUNIOR?35u:72u) ? 1 : 0;
+}
+static bool npcHeavy(const Look &l){return npcAug(l)==2;}
+static bool npcBenchmark(const Look &l){return l.skinID==SK_CAST||l.hero||l.lcRole>=0;}
 enum Wear {
   WR_BELT = 1,
   WR_BADGE = 2,

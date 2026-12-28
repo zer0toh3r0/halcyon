@@ -69,41 +69,112 @@
     m.box({.3f, 2.46f, 0}, {.05f, .02f, 1.2f});
     solidBox({-.95f, 0, -1.9f}, {.65f, 2.6f, 1.9f}, SF_METAL);
   }
-  void foodCart() {  // coffee and doughnuts out of a steel box on wheels; the hatch is on -z
-    MB m = mb();
-    m.st = S(0xaab0b4, M_PLAIN, .28f, 0, .75f);
-    m.bbox({-1.25f, .35f, -.7f}, {1.25f, 1.05f, .7f});
-    m.bbox({-1.25f, 1.05f, .5f}, {1.25f, 2.15f, .7f});
-    for (float x : {-1.25f, 1.05f}) m.bbox({x, 1.05f, -.7f}, {x + .2f, 2.15f, .5f});
-    m.st = S(0xb8bcc0, M_METAL, .3f, 0, .9f);
-    m.bbox({-1.32f, 2.15f, -.76f}, {1.32f, 2.24f, .76f});
-    m.quad({1.2f, 2.12f, -.72f}, {-1.2f, 2.12f, -.72f}, {-1.2f, 2.45f, -1.35f}, {1.2f, 2.45f, -1.35f});
-    m.st = S(0x18181a, M_RUBBER, .8f);
-    for (float x : {-.75f, .75f})
-      for (float z : {-.66f, .6f}) m.cyl({x, .27f, z}, {x, .27f, z + .08f}, .27f, .27f, 24);
-    for (float x : {-.75f, .75f}) {
-      cartWheel(m, {x, .27f, -.66f}, -1);
-      cartWheel(m, {x, .27f, .68f}, 1);
+  // Drift's customer side is -z. The shell doubles as a rain shelter.
+  // Leave the rear open so the barista can actually step away in a panic.
+  void foodCart() {
+    MB m=mb();
+    const auto steel=S(0x768d9d,M_METAL,.22f,0,.81f),tin=S(0xcfd4d8,M_METAL,.26f,0,.72f),
+               shell=S(0x193449,M_METAL,.30f,0,.62f),dark=S(0x141923,M_METAL,.37f,0,.45f),
+               mint=S(0x62ffdf,M_GLOW,.31f,.70f),cream=S(0xffe6c6,M_GLOW,.40f,.54f);
+    m.st=dark;
+    m.roundBox({0,.69f,0},{1.223f,.349f,.593f},.097f);
+    m.st=shell;
+    m.roundBox({0,.693f,0},{1.23f,.314f,.622f},.086f);
+    m.st=steel;
+    m.roundBox({0,1.05f,0},{1.30f,.051f,.708f},.041f);
+    for(float a:{-1.f,1.f}){
+      for(float b:{-1.f,1.f}){
+        m.st=S(0x171b21,M_RUBBER,.85f);
+        m.cyl({a*.861f,.244f,b*.55f},{a*.861f,.244f,b*.648f},.244f,.244f,20);
+        cartWheel(m,{a*.861f,.244f,b*.648f},b);
+      }
+      decal(m,{-a*.989f,.472f,a*.627f},{a*1.978f,0,0},{0,.472f,0},tCoffee,.43f);
+      m.st=mint;
+      m.box({0,.971f,a*.619f},{1.13f,.008f,.009f});
+      // Polished outriggers, canvas roof and a set of steel vent louvers.
+      m.st=steel;
+      m.roundBox({a*1.16f,1.64f,.02f},{.071f,.565f,.58f},.044f);
+      m.st=shell;
+      m.roundBox({a*1.21f,1.64f,.043f},{.041f,.508f,.493f},.037f);
+      for(int j=0;j<7;j++){
+        m.st=j==0?mint:dark;
+        m.box({a*1.254f,1.32f+j*.106f,.03f},{.011f,.023f,.382f});
+      }
+      // Insulated grips and end latches make the cart legible from the side.
+      for(float z:{-.39f,.39f}){
+        m.st=tin;
+        m.cyl({a*1.211f,.924f,z},{a*1.314f,.924f,z},.023f,.023f,8);
+        m.roundBox({a*1.234f,.693f,z},{.017f,.094f,.046f},.007f);
+        m.st=dark;
+        m.roundBox({a*1.252f,.711f,z},{.012f,.064f,.028f},.006f);
+      }
+      m.st=dark;
+      m.cyl({a*1.314f,.924f,-.39f},{a*1.314f,.924f,.39f},.024f,.024f,9);
+      m.st=mint;
+      m.cyl({a*1.163f,1.14f,-.572f},{a*1.163f,2.14f,-.572f},.015f,.015f,9);
+      m.st=steel;
+      m.cyl({a*1.163f,1.72f,-.55f},{a*1.163f,2.206f,-1.152f},.017f,.017f,9);
     }
-    m.st = S(0xc8b48c, M_PLAIN, .6f, .05f);
-    m.quad({1.05f, 1.06f, .49f}, {-1.05f, 1.06f, .49f}, {-1.05f, 2.14f, .49f}, {1.05f, 2.14f, .49f});
-    static const unsigned dc[] = {0xc88a44, 0x6a3a1c, 0xf28ab0, 0xe0a050};
-    for (int j = 0; j < 2; j++) {
-      m.st = S(0xa8acae, M_METAL, .3f, 0, .8f);
-      m.box({-.2f, 1.2f + j * .28f, -.45f + j * .12f}, {.75f, .01f, .16f});
-      for (int i = 0; i < 9; i++)
-        for (int k = 0; k < 2; k++) {
-          m.st = S(dc[(i + j + k) % 4], M_PLAIN, .6f);
-          m.cyl({-.85f + i * .165f, 1.215f + j * .28f, -.52f + j * .12f + k * .14f}, {-.85f + i * .165f, 1.25f + j * .28f, -.52f + j * .12f + k * .14f}, .06f,
-                .055f, 7);
+    m.st=shell;
+    m.roundBox({0,2.245f,-.049f},{1.332f,.08f,1.151f},.071f);
+    m.st=dark;
+    m.roundBox({0,2.415f,-1.115f},{1.259f,.182f,.097f},.049f);
+    decal(m,{.68f,2.265f,-1.22f},{-1.36f,0,0},{0,.309f,0},tCoffee,.66f);
+    m.st=mint;
+    m.box({0,2.219f,-1.202f},{1.242f,.012f,.012f});
+    for(float a:{-1.f,1.f}){
+      for(int i=0;i<4;i++){
+        float x=a*(.78f+i*.11f);
+        m.cyl({x,2.348f,-1.217f},{x+a*.062f,2.49f,-1.217f},.013f,.013f,8);
+      }
+      m.st=cream;
+      m.cyl({-1.f,2.156f,a*.693f},{1.f,2.156f,a*.693f},.018f,.018f,9);
+      m.st=mint;
+    }
+    // Cooling coil and pair of cold-brew towers with swan-neck taps.
+    for(float x:{-.89f,-.59f}){
+      m.st=steel;
+      m.cyl({x,1.101f,-.031f},{x,1.707f,-.031f},.121f,.117f,16);
+      m.st=dark;
+      m.cyl({x,1.701f,-.031f},{x,1.769f,-.031f},.126f,.098f,16);
+      m.st=tin;
+      m.cyl({x,1.513f,-.14f},{x,1.513f,-.32f},.026f,.022f,8);
+      m.cyl({x,1.513f,-.32f},{x,1.45f,-.32f},.026f,.016f,8);
+      m.st=dark;
+      m.cyl({x,1.513f,-.27f},{x,1.612f,-.24f},.014f,.026f,9);
+      m.st=mint;
+      for(float y:{1.23f,1.625f,1.65f})m.cyl({x,y,-.031f},{x,y+.011f,-.031f},.123f,.123f,16,false);
+      counterCup(m,{x,1.101f,-.32f},0x228d87);
+    }
+    for(int k=0;k<2;k++){
+      float y=1.145f+k*.179f,z=-.479f+k*.078f;
+      m.st=tin;m.roundBox({.58f,y,z},{.403f,.017f,.119f},.013f);
+      for(int j=0;j<4;j++){
+        vec3 p{.307f+j*.179f,y+.048f,z};
+        m.st=S(j==k?0x965834:0xcd863b,M_PLAIN,.74f);
+        m.ball(p,{.082f,.052f,.078f},15,9);
+        m.st=S(j==k?0xe9a889:0xf8e7c2,M_PLAIN,.34f);
+        m.ball(p+vec3{0,.033f,0},{.069f,.022f,.062f},16,7);
+        m.st=S(j==k?0x43251c:0xa96530,M_PLAIN,.39f);
+        for(int i=-1;i<=1;i++) {
+          auto drizzle=[&](int n){
+            float x=n*.019f,z=x*.45f+i*.021f;
+            float y=.033f+.022f*sqrtf(std::max(.0f,1.f-x*x/.004761f-z*z/.003844f));
+            return p+vec3{x,y,z};
+          };
+          for(int n=-2;n<2;n++)m.cyl(drizzle(n),drizzle(n+1),.0032f,.0032f,5,false);
         }
+      }
     }
-    m.st = S(0x9aa0a4, M_METAL, .25f, 0, .95f);
-    m.cyl({.8f, 1.05f, -.3f}, {.8f, 1.6f, -.3f}, .14f, .14f, 12);
-    decal(m, {1.2f, .42f, -.71f}, {-2.4f, 0, 0}, {0, .58f, 0}, tCoffee, .04f);
-    decal(m, {-1.2f, 1.2f, .71f}, {2.4f, 0, 0}, {0, .58f, 0}, tCoffee, .04f);
-    solid(SOL_BOX, {0, 0, 0}, {1.28f, 0, .72f}, 0, 0, 2.2f, 2.2f, SF_METAL, true);
-    emit.push_back({3, {.8f, 1.7f, -.3f}});
+    for(float x:{.218f,.94f}){
+      m.st=steel;
+      m.cyl({x,1.10f,-.358f},{x,1.365f,-.358f},.013f,.013f,6);
+    }
+    // Offset the reader toward the taps so it cannot hide the handoff.
+    counterPay(m,{-.306f,1.101f,-.513f},-1.f);
+    solid(SOL_BOX,{0,0,0},{1.29f,0,.71f},0,0,1.10f,1.10f,SF_METAL,true);
+    for(float a:{-1.f,1.f})
+      solid(SOL_BOX,{a*1.168f,0,0},{.08f,0,.586f},0,1.1f,2.25f,2.25f,SF_METAL,true);
   }
   void roundPlanter() {
     MB m = mb();
@@ -352,7 +423,7 @@
         pipeRail(a,b,.055f,strip(blue),"Mina's rail",2.5f,true);
         ledge({5,CURB,270},{21,.6f,271.4f},deck,SF_CONCRETE,"Slate box",plate);
         ledge({30,CURB,290},{39,.68f,291.5f},concrete,SF_CONCRETE,"Block party",plate);
-        prop(PR_HOTDOG,{40,CURB,243},0);
+        prop(counters[0].kind,counters[0].pos,counters[0].yaw);
       }
       for(float s:{-1.f,1.f}) {
         if(nearDetail) quarter(22+s*10,240,s>0?0:PI,2,6,2.4f,1.3f,"Night shift");
@@ -400,7 +471,7 @@
       }
       for(float s:{-1.f,1.f}) {
         for(float t:{-1.f,1.f}) box(c+vec3{s*16,2.14f,t*7.9f},{.22f,2.14f,.22f},plate,true);
-        if(nearDetail) prop(PR_CART,c+vec3{s*19,0,-12},s>0?0:PI);
+        if(nearDetail){const auto &stall=counters[s<0?1:2]; prop(stall.kind,stall.pos,stall.yaw);}
       }
       banner(c+vec3{0,6,7.25f},5,0);
       if(nearDetail){
@@ -691,6 +762,11 @@
       banner(HX_Pit0.p+vec3{0,3,-7},2.8f,5);
       box(HX_Pit0.p+vec3{0,1.5f,-7},{.14f,1.5f,.14f},plate,true);
       light(HX_Pit0.p+vec3{0,2.6f,-6},amber,11);
+    }
+    // Append new props after the legacy ones so old lost-prop offsets stay valid.
+    if(nearDetail)for(size_t i=3;i<std::size(counters);++i){
+      const Counter &c=counters[i];
+      if(owns(c.pos))prop(c.kind,c.pos,c.yaw);
     }
   }
 

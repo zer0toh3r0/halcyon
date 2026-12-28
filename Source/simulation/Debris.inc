@@ -376,7 +376,8 @@ static Lump lumps[PR_COUNT];
 
 // Loose pieces: torn-off car parts, knocked-down street furniture, masonry.
 struct Debris {
-  enum { BRICKS = 1000 };  // mesh numbers from here on are Arms' kinds of rubble, DebS::dent then is their size in thousandths
+  enum { BRICKS = 1000 };
+  static_assert(100 + VK_N * VP_N <= BRICKS);  // mesh numbers from here on are Arms' kinds of rubble, DebS::dent then is their size in thousandths
   struct Bit {
     bool on = false, still = false;
     int mesh = -1, dent = -1, by = -1, lit = DR_NONE;  // by: who moved it last, lit: whose blast set it on fire

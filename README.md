@@ -1,13 +1,13 @@
-# GRIDLOCK '02 / HALCYON / LAST CALL / MODULAR / NOIR
+# GRIDLOCK '02 / HALCYON / LAST CALL / NIGHTWATCH CAREER 1.1
 
 **Island edition 2087 + The Archive 2002**  
 Windows 10 / 11 · x86-64 · OpenGL 4.1
 
-[Download Modular](https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Last-Call-Modular-Noir-Windows-x64.zip) · [Live site](https://zer0toh3r0.github.io/halcyon/) · [Play guide](README.txt) · [Test notes](QA.md) · [City survey](HALCYON.md)
+[Download Nightwatch](https://github.com/zer0toh3r0/halcyon/releases/download/v1.2.2/Nightwatch-Career-1.1-Windows-x64.zip) · [Live site](https://zer0toh3r0.github.io/halcyon/) · [Play guide](README.txt) · [Test notes](Source/career/TESTS.md) · [City survey](HALCYON.md)
 
-![Lantern Row at night](docs/assets/hero-lantern.jpg)
+![An HCPD officer on Lantern Row at night](Preview/Shot3.jpg)
 
-A neon open-world night city and a second open city from 2002, in one executable. The **Modular / Noir** edition adds Halcyon Noir night lighting, an After Hours audio overhaul, weapon-feel changes and race checkpoints that repair the car, on top of the After Hours venue games, the Opening Night prologue and a fully voiced 21-mission campaign with 239 recorded cues.
+A neon open-world night city and a second open city from 2002, in one executable. The **Nightwatch Career 1.1** edition adds a full HCPD career, Livewire's street systems and The Underline racing circuit, on top of the Halcyon Noir lighting, After Hours audio, venue games, Opening Night prologue and a fully voiced 21-mission campaign with 239 recorded cues.
 
 Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponnousacondom-afk/gridlock-02).
 
@@ -15,6 +15,9 @@ Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponn
 
 ## What’s in the night
 
+- **Nightwatch Career 1.1.** Take the HCPD badge in Halcyon: street stops, frisks, cuffs, tackles, Tasers and traffic stops; 14 station interiors, nine ranks across eight chapters, 26 scenes, seven officers and 231 new English voice cues. Finish the promotion track to open Watch Command, district patrols, support orders, the Chief’s Detail, an assigned Interceptor and three repeatable operations. [First shift guide](NIGHTWATCH_CAREER.html) · [HCPD field guide](HCPD.html) · [Career notes](NIGHTWATCH.md).
+- **Livewire 1.2.1.** Light Walk pavement projectors, new street cast and buskers, low-flying cargo and inspection aircraft, Dex’s blades, fine-tuned implants, five PATCH clinics, 31 vendor counters across 14 districts, weather, City Wire and a rebuilt night market. [Livewire notes](LIVEWIRE.md).
+- **The Underline 1.1.** A 44-car pack, 22 race events across six story chapters and 16 extra events, 108 AI-generated lines, a five-look workshop, a race board, prizes and a garage. Registered races keep crash protection and suspend police interference. [Driver’s guide](Underline.html) · [Racing notes](UNDERLINE.md).
 - **The Last Call: Opening Night, voiced.** New Game opens with the 102-second prologue and five save slots. The three-act campaign spans 21 missions and 239 recorded cues across 16 roles, with subtitles, an adjustable voice mix, crew markers, story flights, Night Loop runs and a clickable job card between jobs. [Opening script](HALCYON_LAST_CALL_OPENING_SCRIPT.md) · [Cast and mission gallery](Preview/index.html).
 - **After Hours.** Twelve playable venue games with tickets, payouts, Hustle materials and per-save high scores. Xbox and XInput pads switch the prompts automatically, and the impact mix has been rebuilt for glass, tiles, casings, collisions and masonry. [Night Guide](Night%20Guide.html) · [Xbox controls](Controls.html).
 - **Modular / Noir.** Halcyon Noir night lighting, wet-road reflections and city emblems; an audio overhaul with 121 new clips, a new metro announcer and rebuilt station/weapon mixes; race gates that repair your car in place; and a source tree split into 25 C++ units. [Before/after comparison](Night%20Comparison.html) · [Sound Check](Sound%20Check.html) · [Graphics notes](GRAPHICS.md) · [Weapon feel](WEAPON_FEEL.md).
@@ -27,27 +30,30 @@ Forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponn
 - **Cars, bikes, skateboards and weapons.** Drive, ride, kick the skateboard on with **G**, or go first-person on foot in Halcyon. Street weapons run from fists to the rail gun.
 - **Damage and destruction.** Shoot or blast building fronts to expose interior rooms, and leave bullet marks and blast craters in the streets. [Before/after preview](Preview/Impact.html) · [Shockwave clip](Preview/Shockwave.mp4).
 
-## Watch the Last Call
+## Watch the night
 
+- [Nightwatch street patrol](Nightwatch-Street-Patrol.mp4) — 34 seconds, 1080p.
+- [Nightwatch tackle](Nightwatch-Tackle.mp4) — 5 seconds, 1080p.
+- [Underline trailer](Underline.mp4) — 32 seconds, 1080p.
 - [Story trailer](docs/assets/last-call-story-trailer.mp4) — 32 seconds, 1080p.
 - [Gameplay and voices](docs/assets/last-call-gameplay.mp4) — 44 seconds, 1080p.
 
 ## Run the game
 
 1. Download the Windows ZIP and extract it.
-2. Run `gridlock.exe` from the `Last Call - Modular` folder. The game itself needs only this executable. New Game opens with the Opening Night prologue and highlights the first empty slot.
+2. Run `gridlock.exe` from the extracted folder. The game itself needs only this executable. New Game opens with the Opening Night prologue and highlights the first empty slot.
 3. The first launch compiles shaders and builds the procedural city — give it time. No installer, account or extra assets are needed.
 4. Requires Windows 10/11 (x86-64) and a graphics driver with **OpenGL 4.1**. For a lighter render, try **Performance** in Options.
 
-The save profile lives at `%APPDATA%\GRIDLOCK 02 Last Call\`. New Game manages up to five slots. See [README.txt](README.txt) for the full play guide, slot details and controls.
+The save profile lives at `%APPDATA%\GRIDLOCK 02 Livewire\`. On first launch the build copies published Last Call profiles into it. New Game manages up to five slots. See [README.txt](README.txt) for the full play guide, slot details and controls.
 
 ![Needle tower over Spire Core](docs/assets/spire-needle.jpg)
 
 ## Build from source
 
-The source is modular under `Source/`; `gridlock.cpp` is the entry point. The executable needs both banks. With MinGW-w64, Ninja and Python 3 installed, run `BUILD.cmd` in the `Last Call - Modular` folder. It builds 25 C++ units, packs `Source\District.bin` and `Source\Dialogue.bin`, and writes `gridlock.exe`.
+The source is modular under `Source/`; `gridlock.cpp` is the entry point. The executable needs all four voice banks. With MinGW-w64, Ninja and Python 3 installed, run `BUILD.cmd` from the extracted folder. It builds 25 C++ units, packs the HCPD, Underline, District and Dialogue banks, and writes `gridlock.exe`.
 
-The release ZIP contains the built executable; it is not tracked in this repository because of GitHub's 100 MB per-file limit. See [DEVELOPMENT.md](DEVELOPMENT.md), [GRAPHICS.md](GRAPHICS.md) and [WEAPON_FEEL.md](WEAPON_FEEL.md) for the source map, rendering notes and weapon changes. See [QA.md](QA.md) for After Hours Audio, race-repair and checkpoint test coverage, and [HALCYON.md](HALCYON.md) for the city survey and earlier technical notes.
+The release ZIP contains the built executable; it is not tracked in this repository because of GitHub's 100 MB per-file limit. See [DEVELOPMENT.md](DEVELOPMENT.md), [NIGHTWATCH.md](NIGHTWATCH.md), [LIVEWIRE.md](LIVEWIRE.md) and [UNDERLINE.md](UNDERLINE.md) for the source map and feature notes. See [Source/career/TESTS.md](Source/career/TESTS.md) for the Nightwatch test report, [QA.md](QA.md) for the previous audio/race/checkpoint pass and [HALCYON.md](HALCYON.md) for the city survey.
 
 ## Screenshots
 

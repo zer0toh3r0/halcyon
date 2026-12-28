@@ -393,6 +393,7 @@ struct Scene {
   float inside = 0, radio = 0, radioPan = 0, radioDull = 0,
         theme = 0;  // inside: 1 in a shut car. radio: how loud the car's set is from here. theme: the tape as music of the title, from no place at all
   float slow = 1, tape = 1, master = .85f;  // pitch of the world in slow motion, speed of the music
+  int clinic=0, clinicSample=0;  // 0 is the normal city mix
   Cave below;                              // and everything under the street
 };
 struct Post {

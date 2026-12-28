@@ -1107,6 +1107,7 @@ static void goreSever(int i, float dmg, vec3 at, vec3 dv, int by, float speed) {
   n.gushT = 4 + rnd.r(0, 3);
   const float bk = clampf(3 + dmg * 6 + pow_ * .55f, 3, 12);
   const float gy0 = W.ground(at.x, at.z, at.y + .5f).y;
+  if(speed>0)::HAL::fx.impactFan(at,dir,speed,npcHeavy(n.look));
   fxDecal(DC_POOL, vec3{at.x, gy0 + .012f, at.z}, vec3{0, 1, 0}, .55f * sc * sat(bk / 6), vec3{1.3f, .12f, .1f});
   for (int t = 0; t < (all_ ? 7 : 4); t++) fxDecal(DC_BLOOD, vec3{at.x + zscatter(1.0f).x, gy0 + .01f, at.z + zscatter(1.0f).z}, vec3{0, 1, 0}, rnd.r(.16f, .42f) * sc, vec3{1.25f, .1f, .09f});
   fxBlood(at, dir, bk);

@@ -1,5 +1,6 @@
 // What the replay needs to redraw a vehicle.
 struct VehS {
+  Tune tune{};
   vec3 p;
   quat q;
   vec3 col;

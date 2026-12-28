@@ -55,7 +55,17 @@ struct RagS {
   Skel k;
 };                                                 // a limp body: npc is the slot in Snap::npc it belongs to
 static const int RAG_N = 24, RAG_ALL = RAG_N + 6;  // the last ones are the police module's too
+// Dedicated Nightwatch snapshot. Actors in a rope team do not borrow the
+// addresses reserved for civilians, gang wars or mission actors.
+struct MachineS {
+  vec3 p{}, dir{1,0,0}, aim{};
+  float hp=1, phase=0, speed=0, spin=0, flash=0, door=0, angle=0, stride=0;
+  bool on=false, dead=false, angry=false, scan=false;
+};
 struct LawS {
+  MachineS warden[5], watcher[2], ship;
+  NpcS team[12];
+  float charge[12]={};
   vec3 p, beam;
   quat q;
   float rotor = 0;
@@ -201,6 +211,30 @@ static void mixSnap(Snap &o, const Snap &a, const Snap &b, float t) {
   {
     const LawS &x = a.law, &y = b.law;
     o.law = y;
+    auto blendMachine = [&](MachineS &out,const MachineS &a,const MachineS &b) {
+      if(!a.on || !b.on || len2(a.p-b.p)>25) return;
+      out.p=lerpM(a.p,b.p,t);
+      out.dir=norm(lerpM(a.dir,b.dir,t)+vec3{.00001f,0,0});
+      out.aim=lerpM(a.aim,b.aim,t);
+      out.phase=lerpM(a.phase,b.phase,t);
+      out.angle=lerpM(a.angle,b.angle,t);
+      out.stride=lerpM(a.stride,b.stride,t);
+      out.spin=lerpM(a.spin,b.spin,t);
+      out.door=lerpM(a.door,b.door,t);
+      out.flash=lerpM(a.flash,b.flash,t);
+    };
+    for(int i=0;i<5;++i) blendMachine(o.law.warden[i],x.warden[i],y.warden[i]);
+    for(int i=0;i<2;++i) blendMachine(o.law.watcher[i],x.watcher[i],y.watcher[i]);
+    blendMachine(o.law.ship,x.ship,y.ship);
+    for(int i=0;i<12;++i){
+      const NpcS &s0=x.team[i],&s1=y.team[i];
+      if(s0.id<0 || s0.id!=s1.id || len2(s0.p-s1.p)>4)continue;
+      NpcS &out=o.law.team[i];
+      out.p=lerpM(s0.p,s1.p,t);out.phase=lerpM(s0.phase,s1.phase,t);
+      out.yaw=lerpAng(s0.yaw,s1.yaw,t);out.speed=lerpM(s0.speed,s1.speed,t);
+      if(s0.pose==s1.pose){out.a=lerpM(s0.a,s1.a,t);out.b=lerpM(s0.b,s1.b,t);}
+      o.law.charge[i]=lerpM(x.charge[i],y.charge[i],t);
+    }
     if (x.heli && y.heli && len(x.p - y.p) < 4) {
       o.law.p = lerpM(x.p, y.p, t);
       o.law.beam = lerpM(x.beam, y.beam, t);
@@ -236,6 +270,10 @@ struct Hero {
   bool riding() const { return mode == PM_CAR || mode == PM_BIKE; }
   void hurt(float a) {
     if (dead) return;
+    if(Chrome::rig.active(Chrome::WEAVE) && a>0 && a<1.5f){
+      if(a>=.06f&&!Chrome::rig.shield)Chrome::rig.pendingShield=true;
+      a*=.76f;
+    }
     float s = std::min(armor, a * .7f);
     armor -= s;
     hp -= a - s;

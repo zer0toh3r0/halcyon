@@ -562,6 +562,7 @@ void iconArt(int app, num x, num y, num s) {
   else if (app == A_WALLS) plate(x, y, s, 0x1b2a55, 0x0b1026);
   else if (app == A_STRIP) plate(x, y, s, 0x18161f, 0x060509);
 //#native
+  else if(app==A_GARAGE)plate(x,y,s,0x126476,0x081630);
   else if (app == A_HEAD) plate(x, y, s, 0x52690f, 0x131a05);
 //#end
   else plate(x, y, s, 0xffd35a, 0xf09a1a);
@@ -688,6 +689,10 @@ void iconArt(int app, num x, num y, num s) {
         quad(x0 - sin(wa) * h * .35, y0 - cos(wa) * h, x1 - sin(wb) * h * .35, y1 - cos(wb) * h, x1 + sin(wb) * h * .35, y1 + cos(wb) * h, x0 + sin(wa) * h * .35, y0 + cos(wa) * h, hsv(i / 48.0 + .05, .72, .55 + .45 * fabs(cos(wa))));
       }
 //#native
+  } else if(app==A_GARAGE){
+    rr(17,41,58,22,6,0x60ffe4);rr(24,28,44,21,6,0x60ffe4);rr(28,32,36,9,3,0x081630);
+    rr(22,49,11,6,2,WHITE);rr(59,49,11,6,2,WHITE);
+    for(int u:{23,58})rr(u,60,11,7,2,0x60ffe4);
   } else if (app == A_HEAD) {
     huntMark(S.t);
 //#end
@@ -755,16 +760,55 @@ static Str lcToast;
 static num lcUntil=0;
 static void lcNotice(Str s){lcToast=s;lcUntil=S.t+2.6;blip(BL_OPEN);}
 static void lcWidget(num x,num y){
-  const auto &e=LC::ep[LC::progress>=21?21:LC::progress+1];
-  grad(x,y,418,156,25,0x211c31,0x0d1122,1);
-  rr(x+18,y+21,4,50,2,0xffcf6e);
-  txt("THE LAST CALL",x+36,y+31,18,14,0xffd485);
-  txt(timeText(),x+394,y+31,17,11,PAPER,1);
-  txt(LC::broker?"BROKER OF THE NIGHT":e.name,x+36,y+64,21,13,PAPER);
-  txt(LC::broker?"COMPLETE":LC::mission?"ON THE JOB":e.where,x+36,y+96,16,10,MUTE);
-  txt(fmt("%02d / 21",LC::progress),x+394,y+96,16,11,0xffd485,1);
-  for(int j=0;j<21;j++)rr(x+25+17.6*j,y+124,14,5,2,j<LC::progress?0xffbe55:0x45495c);
-  if(tap(x,y,418,156)){LC::page=1;blip(BL_OPEN);}
+  const auto &e=LC::ep[std::min(21,LC::progress+1)];
+  auto &d=UL::data;
+  for(int j=0;j<2;j++){
+    num a=y+81*j;int hue=j?0x62f6dd:0xffcf6e;
+    grad(x,a,418,75,17,j?0x103036:0x282133,0x0d1122,1);
+    rr(x+14,a+16,4,43,2,hue);
+    txt(j?"THE UNDERLINE":"LAST CALL",x+31,a+21,16,14,hue);
+    txt(j?(d.invited?fmt("%02d / 06",d.chapter):"LOCKED"):fmt("%02d / 21",LC::progress),x+392,a+21,15,12,hue,1);
+    txt(j?(d.invited?UL::chapter(d.chapter):"Spin   /   Racing"):LC::broker?"Broker of the Night":e.name,x+31,a+46,17,12,PAPER);
+    bool unread=j?d.invited&&d.quietLine!=d.chapter+1:!LC::mission&&!LC::broker&&d.quietJob!=LC::progress+1;
+    if(unread)disc(x+389,a+47,5,hue);
+    int count=j?6:21;
+    for(int k=0;k<count;k++)rr(x+31+k*(363./count),a+63,363./count-3,3,1,k<(j?d.chapter:LC::progress)?hue:0x394252);
+    if(tap(x,a,418,75)){LC::page=j?3:1;lcUntil=0;blip(BL_OPEN);}
+  }
+}
+static void ulPhone(){
+  auto &d=UL::data;
+  int c=d.chapter;
+  bool seen=d.joined&&d.seen>c;
+  const int ice=0x65f4dc,dim=0x9caec2,night=0x091725;
+  txt("SPIN   /   UNDERLINE SMS",41,202,18,14,ice);
+  txt(c==6?"CHAMPION":fmt("%02d / 06 WON",c),675,202,17,12,dim,1);
+  txt(d.invited?UL::chapter(c):"After hours",40,248,32,14,PAPER);
+  txt(!d.invited?"WAITING FOR SPIN":!d.joined?"NEW INVITATION":c==6?"THE LONG RUN   /   16 EVENTS":c?Str("CHALLENGE   /   ")+UL::racerName(c-1):"QUALIFIER   /   LOANER",41,287,17,13,ice);
+  para(d.invited?UL::textMessage(c):"Finish your current job and return to the street. Spin will send the meeting point when the line opens.",42,331,18,11,PAPER,622,24);
+  auto action=[&](int x,int y,int w,Str label,UL::Link link,bool accent,bool enabled){
+    rr(x,y,w,52,10,!enabled?0x1d2636:accent?ice:0x253a4e);
+    txt(label,x+w/2,y+26,16,13,!enabled?dim:accent?night:PAPER,0);
+    if(tap(x,y,w,52)){
+      if(!enabled){lcNotice("Wait for Spin's invitation");return;}
+      if(link!=UL::MY_CARS&&(LC::mission||missions.cur>=0||UL::onTrial())){lcNotice("Finish your current job first");return;}
+      if((link==UL::PIT_VISIT||link==UL::GRID_OPEN)&&hero.mode!=PM_FOOT){lcNotice("Get out and start on foot");return;}
+      UL::link=link;blip(BL_OPEN);
+    }
+  };
+  action(40,417,384,seen?(c==6?"OPEN RACE BOARD":"CHOOSE CAR AND RACE"):"TRAVEL TO PIT   /   START",seen?UL::GRID_OPEN:UL::PIT_VISIT,true,d.invited);
+  action(436,417,244,d.joined?"PIN THE PIT":"ACCEPT + PIN",UL::PIT_PIN,false,d.invited);
+  txt("THE FIVE",41,508,17,13,ice);
+  for(int j=0;j<5;j++){
+    bool won=c>j+1,active=c==j+1;
+    int x=40+j*129;
+    rr(x,532,122,87,9,active?0x1e494b:0x172639);
+    rr(x+10,542,102,3,1,won||active?UL::colors[j]:0x33465a);
+    txt(UL::racerName(j),x+61,568,17,13,won||active?PAPER:dim,0);
+    txt(won?"WON":active?"NEXT":"LOCKED",x+61,598,13,12,won?ice:active?0xffd485:dim,0);
+  }
+  action(40,645,640,Str("GARAGE    /    ")+fmt("%d REGISTERED",int(d.fleet.size())),UL::MY_CARS,false,true);
+  txt(c==6?"Read the stake on the entry card.":"Your own car is safe in all six story races.",41,730,16,11,dim);
 }
 static void lcPhone(){
   const int gold=0xffd582,quiet=0xa7b1c8,night=0x090f20;
@@ -774,13 +818,14 @@ static void lcPhone(){
   txt("IFONE   /   DISPATCH",40,73,18,13,quiet);
   txt(Gamepad::connected?"BACK   B":"CLOSE   X",675,73,16,13,PAPER,1);
   if(tap(535,40,154,60)){LC::page=0;return;}
-  for(int i=1;i<=2;i++){
-    int x=i==1?38:365;bool on=i==LC::page;
-    rr(x,110,316,52,10,on?gold:0x282e44);
-    txt(i==1?"THE LAST CALL":"NEIGHBORHOOD",x+158,136,18,14,on?night:PAPER,0);
-    if(tap(x,110,316,52))LC::page=i;
+  for(int i=1;i<=3;i++){
+    int x=38+218*(i-1);bool on=i==LC::page;
+    rr(x,110,207,52,10,on?(i==3?0x65f4dc:gold):0x282e44);
+    txt(i==1?"LAST CALL":i==2?"NEIGHBORHOOD":"THE UNDERLINE",x+103,136,16,14,on?night:PAPER,0);
+    if(tap(x,110,207,52)){LC::page=i;lcUntil=0;}
   }
-  if(LC::page==2){
+  if(LC::page==3)ulPhone();
+  else if(LC::page==2){
     for(int i=0;i<DEF_N;i++){
       const auto &job=DEF[i]; int y=201+45*i;bool paid=(missions.done>>i)&1,avail=missions.open(i)&&!paid;
       rr(39,y-16,642,38,7,avail?0x29344a:0x171f32);
@@ -798,9 +843,20 @@ static void lcPhone(){
        LC::offerText(n);
     para(note,42,330,19,10.5,PAPER,618,25);
     if(!LC::broker){
-      rr(40,404,640,48,9,LC::mission?0x22423d:gold);
-      txt(LC::mission?"LIVE ROUTE    /    ON THE JOB":"SET ROUTE    /    MEET "+Str(e.giver),360,428,17,14,LC::mission?PAPER:night,0);
-      if(!LC::mission&&tap(40,404,640,48)){LC::pinOffer();lcNotice("Route pinned on city map");}
+      if(LC::mission){
+        rr(40,404,640,48,9,0x22423d);
+        txt("LIVE ROUTE    /    ON THE JOB",360,428,17,14,PAPER,0);
+      }else{
+        rr(40,404,381,48,9,gold);rr(432,404,248,48,9,0x30374c);
+        txt("TRAVEL + START JOB",231,428,17,14,night,0);
+        txt("SET ROUTE",556,428,17,14,PAPER,0);
+        if(tap(40,404,381,48)){
+          if(hero.mode!=PM_FOOT)lcNotice("Get out and start on foot");
+          else if(missions.cur>=0||UL::onTrial())lcNotice("Finish your current job first");
+          else UL::link=UL::JOB_START;
+        }
+        if(tap(432,404,248,48)){LC::pinOffer();lcNotice("Route pinned on city map");}
+      }
     }
     int cd=LC::secondsLeft();
     txt("CREW MARKERS",40,490,17,13,gold);
@@ -833,16 +889,16 @@ void homeDraw() {
   const num wy = 238 + (1 - in_) * 30;
   mapsWidget(40, wy, 206, 172);
   subWidget(257, wy, 206, 172);
-  glassPanel(474, wy, 206, 172, 26);
-  Item none;
-  const bool any = len(strip) > 0;
-  ribbon3(577, wy + 76, 34, S.t, any ? strip[len(strip) - 1] : none, any, 1);
-  txt("The Strip", 492, wy + 146, 16, 12, PAPER);
-  txt(any ? str(len(strip)) + " on it" : "empty", 662, wy + 146, 15, 10, MUTE, 1);
-  if (tap(474, wy, 206, 172)) {
-    blip(BL_OPEN);
-    S.act = A_STRIP;
-  }
+  // The Strip remains in its regular app row. This panel is the precinct's recruiting tile.
+  grad(474,wy,206,172,26,0x153664,0x071122,1);
+  edge(474,wy,206,172,26,1,0x7edeff,.56);
+  rr(491,wy+16,31,34,11,0x73ddff);
+  txt("V",506,wy+34,22,13,0x09233b,0);
+  txt("NIGHTWATCH",533,wy+32,15,13,0x91e2ff);
+  txt("HCPD",492,wy+78,33,13,PAPER);
+  txt("CAREERS",492,wy+109,24,13,PAPER);
+  txt(NW::joining?"Intake pinned":"Join the Watch  >",492,wy+145,16,12,0xffcf78);
+  if(tap(474,wy,206,172)){blip(BL_OPEN);NW::request=true;}
   for (int i = 0; i < A_N; i++) {
     const num pop = spring((S.homeT - .10 - i * .028) / .55), s = 92 * pop, x = iconX(i) + 46, y = iconY(i) + 46;
     if (s < 2) continue;
@@ -860,6 +916,7 @@ void homeDraw() {
     }
     if (i == A_SUB && synth().playing()) disc(x + 42, y - 42, 7 + 3 * S.energy, LEAF);
 //#native
+    if(i==A_GARAGE && UL::data.invited&&!UL::data.joined)disc(x+42,y-42,10,STOP);
     if (i == A_HEAD && huntBadge() > 0) {
       disc(x + 42, y - 42, 15, STOP);
       txt(str(huntBadge()), x + 42, y - 42, 17, 13, WHITE, 0);
@@ -1056,7 +1113,9 @@ void clearKeys() {
   padTyped = "";
   for (int i = 0; i < 16; i++) keyOn[i] = false;
 }
+static bool garageRequested=false;
 void openApp(int a) {
+  if(a==A_GARAGE){garageRequested=true;return;}
   clearKeys();
   S.app = a;
   S.open = 0;

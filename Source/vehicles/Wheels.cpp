@@ -34,9 +34,73 @@ static void aeroWheel(MB &m,float r,float h,int style,int lod) {
   }
   m.st=old;
 }
-static void buildWheel(Mesh &o, float R_, float W, int st, int lod, bool metro = false) {
+// The tyre and axle path stays shared. Dish, split, sweep, recess and milling
+// are fitted to the bead, with three geometric levels including a rolling disc.
+struct Forging {
+  int blades; float rim,hub,sweep,width,fork; unsigned face,band;
+};
+static constexpr Forging castings[]={
+  {13,.694f,.50f,.32f,.71f,0,0xbec5ba,0x569687}, // Pebble ducted fan
+  {6,.673f,.36f,-.21f,.54f,0,0xeee7d4,0xd78f32},
+  {6,.662f,.38f,.06f,.46f,.19f,0x92908c,0x505054},
+  {9,.647f,.53f,.03f,.64f,0,0x858d93,0xd4c19b},
+  {12,.684f,.58f,.13f,.64f,0,0x616668,0x959b99},
+  {7,.608f,.40f,-.06f,.46f,.16f,0xbbaa8f,0x795b41},
+  {8,.599f,.41f,.09f,.47f,0,0x918a7f,0xd99844},
+  {22,.714f,.69f,-.16f,.55f,0,0xbbada4,0xbba180},
+  {8,.624f,.54f,.01f,.55f,0,0x7d848a,0x616464},
+  {10,.614f,.61f,.07f,.53f,0,0x767976,0xbc944b},
+  {18,.681f,.64f,.35f,.80f,0,0xb8b8b9,0xc45c99},
+  {5,.775f,.29f,-.14f,.38f,.18f,0xc4c6c8,0xc48141},
+  {9,.788f,.39f,.39f,.73f,0,0x98b4bd,0x56b1ab},
+  {6,.751f,.27f,.16f,.31f,0,0xbf9968,0xe5ca9b},
+  {14,.733f,.33f,-.26f,.35f,.14f,0xbbbdbb,0x806352},
+  {7,.806f,.26f,.27f,.29f,.19f,0xc4c9d6,0x427daa},
+  {5,.798f,.30f,-.32f,.34f,.23f,0xa9a3bb,0xb894ce},
+  {24,.725f,.65f,.14f,.65f,0,0xbdb7ae,0xad8753}
+};
+static_assert(std::size(castings)==VK_OBERON-VK_PEBBLE+1);
+static void forge(Pen &p,float r,float h,const Forging &f,int lod){
+  MB &m=p.m;const vec3 axis{0,0,1};const int n=lod==1?28:72;
+  auto dark=S(0x171b21,M_METAL,.45f,0,.57f),steel=S(0x474b53,M_METAL,.31f,0,.73f),
+       edge=S(0xd2d4d7,M_METAL,.19f,0,.88f),satin=S(f.face,M_METAL,.27f,0,.81f),band=S(f.band,M_METAL,.26f,0,.73f);
+  auto lathe=[&](Finish mat,Tab profile){m.st=mat;p.turn({},axis,profile,n);};
+  lathe(dark,{{.002f,-h*.83f},{r,-h*.87f},{r,h*.8f},{r*.887f,h*.8f},{r*.88f,-h*.67f},{.002f,-h*.68f}});
+  lathe(edge,{{r*1.012f,h*.88f},{r,1.015f*h},{r*.968f,1.046f*h},{r*.95f,1.041f*h}});
+  lathe(steel,{{r*.952f,h*1.04f},{r*.92f,h*1.036f},{r*.881f,h*.99f},{r*.872f,h*.63f}});
+  lathe(band,{{r*.955f,h*1.048f},{r*.934f,h*1.05f}});
+  float c=f.hub*r;
+  lathe(f.hub>.5f?satin:steel,{{c*1.04f,.6f*h},{c,.94f*h},{c*.92f,h},{r*.195f,1.04f*h},{r*.13f,1.14f*h},{.001f,1.14f*h}});
+  lathe(dark,{{r*.202f,h*1.047f},{r*.17f,h*1.14f},{.001f,h*1.15f}});
+  lathe(band,{{r*.138f,1.155f*h},{r*.108f,1.156f*h}});
+  if(lod==2)lathe(steel,{{r*.885f,h*.835f},{c*.98f,h*.83f}});
+  else for(int j=0;j<f.blades;j++)for(int branch=0;branch<(f.fork?2:1);branch++){
+    // The edges roll into the spoke web and follow the concavity of the hub.
+    auto surf=[&](float t,float v){
+      float d=(f.fork?(branch?1:-1)*f.fork*smooth(.0f,1.f,t):0);
+      float a=TAU*(j+d+f.sweep*t*t+clampf(v,-1,1)*f.width*(f.fork?.235f:.5f)*(1.14f-.27f*t))/f.blades;
+      float radius=lerpM(c*.915f,r*.912f,t);
+      float depth=.886f+.134f*t+.093f*sinf(t*PI)-.050f*v*v-.20f*std::max(0.f,fabsf(v)-1);
+      return vec3{cosf(a)*radius,sinf(a)*radius,h*depth};
+    };
+    m.st=satin;
+    if(lod==1)p.grid({0,.5f,1},{-1,1},surf);
+    else {
+      auto arc=lin(0,1,7);
+      p.grid(arc,{-1,-.5f,0,.5f,.88f},surf);
+      m.st=edge;p.grid(arc,{.88f,1},surf);
+      m.st=steel;p.grid(arc,{-1.58f,-1},surf);p.grid(arc,{1,1.58f},surf);
+    }
+  }
+  if(!lod)for(int j=0;j<(f.hub>.48f?8:5);j++){
+    float a=TAU*j/(f.hub>.48f?8:5);vec3 b{cosf(a)*r*.226f,sinf(a)*r*.226f,h*1.015f};
+    m.st=dark;m.cyl(b,b+axis*.006f,.0095f,.009f,10);
+    m.st=edge;m.cyl(b+axis*.005f,b+axis*.010f,.006f,.005f,6);
+  }
+}
+static void buildWheel(Mesh &o, float R_, float W, int st, int lod, bool metro = false, int model=-1) {
   static const float ra[WS_N] = {.665f, .69f, .731f, .742f, .695f, .705f, .798f, .686f, .596f, .709f, .65f, .645f, .655f, .680f, .670f, .655f};
-  const float rr = R_ * (metro ? .736f : ra[st]), h = W * .5f;
+  const float rr = R_ * (model>=0?castings[model].rim:metro ? .736f : ra[st]), h = W * .5f;
   Pen k(&o);
   k.hy = 0;
   MB &m = k.m;
@@ -62,6 +126,7 @@ static void buildWheel(Mesh &o, float R_, float W, int st, int lod, bool metro =
   Cuts V;
   for (int i = 0; i < np; i++) V.push_back((float)i);
   k.grid(lin(0, TAU, seg), V, tyre);
+  if(model>=0){forge(k,rr,h,castings[model],lod);return;}
   // Ventilated forged artillery rims and turbine centre caps. Hubs stay on the original bearings.
   if (!metro && (st==WS_POLICE || st==WS_LIMO || st==WS_AERO || st==WS_MUSCLE || st==WS_EXOTIC)) {
     const bool shield=st==WS_POLICE, lux=st==WS_LIMO, hot=st==WS_MUSCLE, turbine=st==WS_EXOTIC;
@@ -525,12 +590,27 @@ void wheelsFor(int k, std::vector<int> &w) {
                                        {WS_AP1},
                                        {WS_NA1},
                                        {WS_SH},
-                                       {WS_BRONZE}};
+                                       {WS_BRONZE},
+                                       {WS_LIMO},
+                                       {WS_POLICE,WS_COVER}};
+  static_assert(sizeof(t)/sizeof(*t)==VK_SPORTBIKE);
+  if(packCar(k)){w={WS_LIMO};return;} // a single model-specific casting
   w = t[k];
 }
 void makeWheels(int k, VehicleMeshes &q) {
   std::vector<int> ws;
   wheelsFor(k, ws);
+  if(packCar(k)){
+    auto &s=VEH[k];int model=k-VK_PEBBLE;
+    for(int l=0;l<3;l++)buildWheel(q.w[0][l],s.wheelR,s.wheelW,WS_LIMO,l,false,model);
+    for(int end=0;end<2;end++){
+      int st=k>=VK_KITE&&k<=VK_VANTA?WS_EK9:WS_BRONZE;
+      brakes(q.stop[end],s.wheelR,s.wheelW,st,end!=0);
+      float ratio=castings[model].rim*s.wheelR/beadRadius(s.wheelR,st);
+      for(auto &v:q.stop[end].v){v.p.x*=ratio;v.p.y*=ratio;}
+    }
+    return;
+  }
   if (!ws.empty() && ws[0] >= WS_EK9) {
     for (int e = 0; e < 2; e++) {
       const Axle a = axleOf(k, e);
@@ -544,6 +624,14 @@ void makeWheels(int k, VehicleMeshes &q) {
   } else {
     for (size_t i = 0; i < ws.size(); i++)
       for (int l = 0; l < 3; l++) buildWheel(q.w[i][l], VEH[k].wheelR, VEH[k].wheelW, ws[i], l, k == VK_CAB);
+    if(k==VK_BROUGHAM)for(int l=0;l<2;l++){
+      // Ivory sidewall insert, brass pinstripe. Profiles follow the tyre carcass.
+      Pen ring(&q.w[0][l]);
+      ring.m.st=S(0xdacda9,M_RUBBER,.64f);
+      ring.turn({0,0,0},{0,0,1},{{.319f,.107f},{.305f,.109f},{.291f,.110f}},l?24:72);
+      ring.m.st=S(0xb78a58,M_METAL,.24f,0,.80f);
+      ring.turn({0,0,0},{0,0,1},{{.285f,.109f},{.282f,.110f}},l?24:72);
+    }
     if(k==VK_SPORT||k==VK_COMPACT||k==VK_MUSCLE){
       float dz=k==VK_SPORT?.040f:k==VK_COMPACT?.034f:.054f;
       for(size_t i=0;i<ws.size();++i)for(auto &wheel:q.w[i])for(auto &v:wheel.v)v.p.z+=dz;

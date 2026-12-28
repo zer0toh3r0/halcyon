@@ -95,6 +95,12 @@ enum Sfx {
   SX_SPLAT, SX_GIB, SX_BONE, SX_GROAN1, SX_GROAN2, SX_GROAN3, SX_GROAN4, SX_GROAN5, SX_GROAN6, SX_SNARL1, SX_SNARL2, SX_SNARL3, SX_SNARL4, SX_SCREECH,
   SX_YELL, SX_BITE, SX_SPIT, SX_ACID, SX_SWELL, SX_BOSS, SX_CHIME, SX_DOORS, SX_BRAKES, SX_TRAINHIT, SX_BUZZ, SX_BUY, SX_NOPE, SX_WAVE, SX_CLEAR, SX_HEART,
   SX_DEATH, SX_GASP, SX_PA, SX_DRIP, SX_RAT, SX_SHUFFLE, SX_STEP_TILE, SX_LANDTILE, SX_TRAINHORN, SX_RAILJOINT, SX_KIT, SX_LIMB, SX_HIT, SX_KILL, SX_HEADSHOT, SX_RADIO, SX_MARCY,
+  SX_WARDEN_START, SX_WARDEN_FIRE, SX_WATCH_LOCK, SX_GLASS_ARC, SX_GLASS_COIL, SX_GLASS_EDGE, SX_KESTREL_RAMP, SX_WARDEN_STOP, SX_ARC_BEGIN, SX_COIL_BEGIN, SX_WATCH_IDLE, SX_JET_WASH,
+  // Livewire hardware. Keep the six socket signatures in clinic order.
+  SX_TRACE_LINK, SX_CLOCK_LINK, SX_EDGE_LINK, SX_TENDON_LINK, SX_WEAVE_LINK, SX_SINK_LINK,
+  SX_LINK_ARM, SX_LINK_ON, SX_LINK_OFF, SX_LINK_DENY, SX_BUS_TRIP, SX_BUS_RESET,
+  SX_TRACE_IN, SX_TRACE_OUT, SX_CLOCK_IN, SX_CLOCK_OUT, SX_SPRING, SX_DEFLECT, SX_VENT,
+  SX_EDGE_OUT, SX_EDGE_IN, SX_EDGE_CUT, SX_EDGE_RISE, SX_EDGE_BODY, SX_EDGE_SOLID,
   SX_N
 };
 
@@ -144,6 +150,33 @@ typedef std::vector<float> Wave;
 
 // City foley and voices. PCM16 with frame counts, in front of the campaign
 // payload. The audio thread only sees immutable, native-rate floating samples.
+#include "career/Voice.hpp"
+namespace NightBand {
+  struct Clip {std::vector<int16_t> pcm;};
+  inline Clip takes[69];
+  inline bool load(FILE *f,long long after){
+    struct End {char id[8]; uint32_t bytes,n;} tail{};
+    if(after<16||_fseeki64(f,after-16,SEEK_SET)||fread(&tail,16,1,f)!=1||memcmp(tail.id,"HCPD0001",8)
+       ||tail.n!=std::size(takes)||tail.bytes>18000000||after<16+tail.bytes||_fseeki64(f,after-16-tail.bytes,SEEK_SET))return false;
+    for(auto &c:takes){
+      uint32_t n=0;if(fread(&n,4,1,f)!=1||n<4800||n>24000*7||_ftelli64(f)+2*n>after-16)return false;
+      c.pcm.resize(n);if(fread(c.pcm.data(),2,n,f)!=n)return false;
+      if(*std::max_element(c.pcm.begin(),c.pcm.end())<600)return false;
+    }
+    return _ftelli64(f)==after-16 && (after==16+tail.bytes||CareerVoice::load(f,after-16-tail.bytes));
+  }
+}
+namespace RaceVoice {
+inline std::vector<int16_t> pcm;
+inline bool load(FILE *f,long long after) {
+  struct Tail{char magic[8]; uint32_t size,count;} h{};
+  if(after<16||_fseeki64(f,after-16,SEEK_SET)||fread(&h,16,1,f)!=1||
+     memcmp(h.magic,"ULRACE01",8)||h.count!=108||h.size<4800000||h.size>48000000||
+     (h.size&1)||after<16+h.size||_fseeki64(f,after-16-h.size,SEEK_SET))return false;
+  pcm.resize(h.size/2);
+  return fread(pcm.data(),1,h.size,f)==h.size&&NightBand::load(f,after-16-h.size);
+}
+}
 namespace DistrictAudio {
 enum ClipOffset { Platform=0, Dispatch=16, Street=24, Alarm=44, Hail=52, Patrol=54, Infected=60, Crowd=65, Walla=69, Host=73, Caller=86, Network=94, Bark=109, Sole=111, Count=121 };
 inline std::array<Wave,Count> takes;
@@ -167,7 +200,7 @@ inline bool load(FILE *f, long long storyStart) {
     }
     if(peak<256 || peak>=32767)return false;
   }
-  return _ftelli64(f)==end;
+  return _ftelli64(f)==end&&RaceVoice::load(f,end-h.bytes);
 }
 inline const Wave& sound(int i){return takes.at(i);}
 inline float duration(int i){return sound(i).size()/44100.f;}

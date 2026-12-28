@@ -3,6 +3,8 @@
 #include "weapons/Response.hpp"
 #include "halcyon/Mouse.hpp"
 #include "vehicles/Models.hpp"
+#include "world/DroneModels.hpp"
+#include "hcpd/MachineModel.hpp"
 #include "audio/Mixer.hpp"
 #include "missions/Race.hpp"
 #include "ui/Dash.hpp"
@@ -11,6 +13,7 @@
 
 static float gTime = 0;  // world time in seconds; drives water, signs and signals (rewinds during replay)
 
+#include "career/API.inc"
 #include "render/Geometry.inc"
 #include "render/Programs.inc"
 #include "render/Renderer.inc"
@@ -33,6 +36,8 @@ static float gTime = 0;  // world time in seconds; drives water, signs and signa
 #include "world/Sidewalks.inc"
 #include "world/BlockParty.inc"
 #include "world/Landmarks.inc"
+#include "world/Quarters.inc"
+#include "world/QuayBlocks.inc"
 #include "world/WestSide.inc"
 #include "world/Retail.inc"
 #include "world/Venues.inc"
@@ -52,12 +57,21 @@ static float gTime = 0;  // world time in seconds; drives water, signs and signa
 #include "world/World.inc"
 #include "world/Events.inc"
 #include "story/Episodes.inc"
+#include "career/FieldAPI.inc"
+namespace NW { namespace Stop {
+ void tick(Input &,float);
+ void clear();
+ void releaseActive();
+ bool busy();
+ void pose(Snap &);
+}}
 #include "actors/Skeleton.inc"
 #include "actors/Heads.inc"
 #include "actors/Hair.inc"
 #include "actors/Expressions.inc"
 #include "actors/Hands.inc"
 #include "actors/Skin.inc"
+#include "chrome/Implants.inc"
 #include "actors/Outfit.inc"
 #include "actors/Skater.inc"
 #include "actors/Movement.inc"
@@ -86,8 +100,10 @@ static float gTime = 0;  // world time in seconds; drives water, signs and signa
 #include "simulation/Navigation.inc"
 #include "vehicles/Pilot.inc"
 #include "simulation/StreetLife.inc"
+#include "hcpd/Channel.inc"
 #include "simulation/Police.inc"
 #include "simulation/Skating.inc"
+#include "chrome/RazorMotion.inc"
 #include "simulation/Player.inc"
 #include "simulation/Law.inc"
 #include "simulation/Camera.inc"
@@ -100,6 +116,7 @@ static float gTime = 0;  // world time in seconds; drives water, signs and signa
 #include "ui/Ink.inc"
 #include "ui/Hud.inc"
 #include "ui/Travel.inc"
+#include "underline/Fleet.inc"
 #include "halcyon/Saves.inc"
 #include "ui/Frontend.inc"
 #include "phone/Display.inc"
@@ -137,6 +154,25 @@ namespace HAL {
 #include "story/Crew.inc"
 #include "story/LastCall.inc"
 #include "story/Opening.inc"
+#include "chrome/News.inc"
+#include "simulation/Responders.inc"
+#include "chrome/Art.inc"
+#include "world/LightWalk.inc"
+#include "world/SkyLanes.inc"
+#include "chrome/Network.inc"
+#include "chrome/Display.inc"
+#include "chrome/Fittings.inc"
+#include "chrome/Surgery.inc"
+#include "underline/Routes.inc"
+#include "underline/Places.inc"
+#include "underline/Line.inc"
+#include "career/State.inc"
+#include "career/Field.inc"
+#include "career/Watch.inc"
+#include "career/Street.inc"
+#include "career/Stations.inc"
+#include "career/Service.inc"
+#include "career/Interface.inc"
 #include "halcyon/Game.inc"
 #include "halcyon/Window.inc"
 

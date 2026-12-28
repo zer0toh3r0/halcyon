@@ -38,11 +38,21 @@ struct BikeGeo {
   vec3 grip, foot, pivot, bb;
   float crankR, susF, susR;
 };
-static const BikeGeo BIKE[4] = {{{.410f, .880f, 0}, .420f, {.262f, .925f, .275f}, {-.300f, .400f, .185f}, {-.235f, .425f, 0}, {}, 0, .115f, .105f},
+// Two disjoint save-ID ranges. Slot 0..3 within a set selects the riding style.
+static constexpr int BIKE_N = 8;
+static constexpr int bikeIdx(int kind) {
+  return twoWheeler(kind) ? (kind >= VK_NEEDLE ? 4 : 0) + bikeFamily(kind) - VK_SPORTBIKE : 0;
+}
+static constexpr int bikeKind(int b) { return b < 4 ? VK_SPORTBIKE + b : VK_NEEDLE + b - 4; }
+static_assert(bikeIdx(VK_PISTON) == BIKE_N - 1 && bikeKind(4) == VK_NEEDLE);
+static const BikeGeo BIKE[BIKE_N] = {{{.410f, .880f, 0}, .420f, {.262f, .925f, .275f}, {-.300f, .400f, .185f}, {-.235f, .425f, 0}, {}, 0, .115f, .105f},
                                 {{.520f, .860f, 0}, .660f, {.140f, 1.060f, .335f}, {.420f, .330f, .235f}, {-.270f, .300f, 0}, {}, 0, .120f, .080f},
                                 {{.310f, .860f, 0}, .450f, {.215f, .985f, .285f}, {.160f, .262f, .135f}, {-.250f, .300f, 0}, {}, 0, .080f, .070f},
-                                {{.342f, .640f, 0}, .270f, {.300f, .955f, .315f}, {}, {-.095f, .285f, 0}, {-.095f, .285f, 0}, .172f, .050f, .046f}};
-static int bikeIdx(int kind) { return kind >= VK_SPORTBIKE && kind <= VK_BMX ? kind - VK_SPORTBIKE : 0; }
+                                {{.342f, .640f, 0}, .270f, {.300f, .955f, .315f}, {}, {-.095f, .285f, 0}, {-.095f, .285f, 0}, .172f, .050f, .046f},
+                                {{.431f, .875f, 0}, .417f, {.267f, .903f, .268f}, {-.292f, .387f, .192f}, {-.213f, .396f, 0}, {}, 0, .112f, .102f},
+                                {{.495f, .886f, 0}, .654f, {.164f, 1.070f, .322f}, {.395f, .324f, .224f}, {-.253f, .309f, 0}, {}, 0, .104f, .074f},
+                                {{.340f, .852f, 0}, .408f, {.223f, .992f, .271f}, {.152f, .249f, .139f}, {-.242f, .291f, 0}, {}, 0, .078f, .072f},
+                                {{.350f, .640f, 0}, .278f, {.311f, .934f, .274f}, {}, {-.081f, .286f, 0}, {-.081f, .286f, 0}, .169f, .049f, .049f}};
 
 struct BikeFrame {  // a rigid placement; at() takes points of the straight, unladen bike
   vec3 p;
@@ -66,15 +76,16 @@ struct BikeRig {
     s = &VEH[o.kind];
     const vec3 Z{0, 0, 1}, X{1, 0, 0};
     axis = {-sinf(g->rake), cosf(g->rake), 0};
-    base = {o.p, o.q};
+    const float stance=UL::drop(o.kind,o.tune);
+    base = {o.p+qrot(o.q,{0,stance,0}), o.q};
     if (o.ex[BX_KICK] > 0) base = base.turn({0, 0, 0}, qaxis(X, -.19f * o.ex[BX_KICK]));
     if (float t = o.ex[BX_TABLE]; t != 0) base = base.turn({.05f, .80f, 0}, qmul(qaxis({0, 1, 0}, .35f * t), qaxis(X, 1.25f * t)));
     body = base.turn(g->head, qaxis(axis, o.ex[BX_WHIP]));
     bars = base.turn(g->head, qaxis(axis, -(o.steer + o.ex[BX_BARS])));
-    legs = bars.shift(axis * ((o.susp[0] - BIKE_SAG) * g->susF));
+    legs = bars.shift(axis * ((o.susp[0] - BIKE_SAG) * g->susF-stance/cosf(g->rake)));
     vec3 af{s->axF, s->wheelR, 0}, ar{s->axR, s->wheelR, 0};
     wheelF = legs.turn(af, qaxis(Z, -fmodf(o.spinF, TAU)));
-    arm = body.turn(g->pivot, qaxis(Z, -(o.susp[2] - BIKE_SAG) * g->susR / std::max(.2f, g->pivot.x - s->axR)));
+    arm = body.turn(g->pivot, qaxis(Z, (stance-(o.susp[2]-BIKE_SAG)*g->susR) / std::max(.2f, g->pivot.x - s->axR)));
     wheelR = arm.turn(ar, qaxis(Z, -fmodf(o.spinR, TAU)));
     crank = body.turn(g->bb, qaxis(Z, -o.ex[BX_CRANK]));
   }

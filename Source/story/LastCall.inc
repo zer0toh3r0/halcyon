@@ -52,27 +52,42 @@ static bool ready(){
 static bool nearHost(){
   return !mission&&announced&&progress<21&&progress!=6&&progress!=20&&close(host(progress+1),2.85f);
 }
-// BETWEEN JOBS. Transient state belongs to this free-roam interval, never to a save.
+// BETWEEN JOBS. Persist only the number of the explicitly silenced job.
 static const char *offerText(int n) {
   if(n==1) return "You still drive? Ironworks, Rustline. Don't make me send a map.";
   return ep[n].open.empty() ? "Meet your contact." : ep[n].open.front().text;
 }
 struct StorySMS {
-  static constexpr float w=156,h=112,bar=74,button=31,split=78;
+  static constexpr float w=156,h=138,bar=74,button=31,split=78,muteY=109,muteH=23;
   float age=0,x=0,y=0,mx=42,my=90,scale=1,lastHealth=-1;
   bool shown=false,dismissed=false,held=false,pointed=false,press=false,pinged=false;
+  bool lineCard=false,preferLine=false;
+  bool jobOffer() const {
+    return started&&announced&&progress<21&&!broker&&!dismissed&&UL::data.quietJob!=progress+1;
+  }
+  bool raceOffer() const {
+    auto &d=UL::data;
+    return d.invited&&d.quietLine!=d.chapter+1;
+  }
   std::string route;
   void sleep() {
     age=0; shown=held=pointed=press=false; scale=1;
   }
   void dismiss() { sleep(); dismissed=true; }
+  void silence(){
+    if(lineCard)UL::data.quietLine=UL::data.chapter+1;
+    else UL::data.quietJob=progress+1;
+    saves.due=.1f;
+    preferLine=!lineCard;pinged=false;sleep();
+  }
+  bool overDismiss()const{return mx>=7&&mx<w-7&&my>=muteY&&my<muteY+muteH;}
   void reset() {
     if(!route.empty()&&gDash.task==route)gDash.task.clear();
     *this=StorySMS();
     smsOpen=false;
   }
   bool freeRoam() const {
-    return started && progress<21 && !broker && !mission && !scene && !dismissed && ready()
+    return (jobOffer()||raceOffer()) && !opening && !mission && !scene && ready() && !UL::onTrial()
       && (hero.mode==PM_FOOT||hero.mode==PM_BOARD||hero.riding())
       && !IFone::phone.active() && !visitHall.active() && !rapid.active && rapid.fade<=0
       && !hud.help && hud.helpA<.05f && missions.roll<0 && hero.aim<.15f
@@ -90,9 +105,12 @@ struct StorySMS {
     return pointed;
   }
   void input(Input &in,float dt) {
-    // A real F2 open, even between repeats or before the first ping, reads this offer.
-    if(started&&!mission&&progress<21&&IFone::phone.active())dismiss();
     if(!freeRoam()){sleep();return;}
+    // One point target. Keep the sender fixed while pointing or holding Alt.
+    if(!shown||!(lineCard?raceOffer():jobOffer())){
+      bool next=raceOffer()&&(!jobOffer()||preferLine);
+      if(lineCard!=next){lineCard=next;sleep();pinged=false;}
+    }
     const float hp=hero.hp+hero.armor;
     bool hurt=lastHealth>=0&&hp+.0001f<lastHealth;
     lastHealth=hp;
@@ -111,26 +129,38 @@ struct StorySMS {
         in.down[k]=in.hit[k]=in.rel[k]=false;
       }
     }else held=false;
+    // The D-pad Down edge is routed to Help in street mode. Consume only
+    // this visible card's shortcut and leave Tab and board tricks alone.
+    const Key quietKey=Gamepad::connected?K_HELP:K_SHOVE;
+    if(shown&&(in.hit[quietKey]||(click&&overDismiss()))){
+      in.hit[quietKey]=in.down[quietKey]=in.rel[quietKey]=false;
+      silence();return;
+    }
     if(hurt||in.hit[K_PHONE]||in.hit[K_PAUSE]||in.hit[K_METHOD]||in.hit[K_HELP]||
        in.down[K_AIM]||in.hit[K_FIRE]||in.down[K_FIRE]||in.hit[K_KICK]||in.hit[K_HEEL]){
       sleep();return;
     }
-    if(click&&shown&&inside()&&announced){
+    if(click&&shown&&inside()){
       bool take=start();
-      dismiss();
-      if(take)pinOffer();
-      else {smsOpen=true;in.hit[K_PHONE]=true;}
+      if(take){
+        if(!lineCard)pinOffer();
+        else UL::link=UL::data.joined&&UL::data.seen>UL::data.chapter?UL::GRID_OPEN:UL::PIT_PIN;
+      }else{
+        UL::smsTab=lineCard?3:1;
+        smsOpen=true;in.hit[K_PHONE]=true;
+      }
+      preferLine=!lineCard;pinged=false;sleep();
       return;
     }
     age+=dt;
     // Do not lose the prompt to a clock tick while a player is pointing at it.
     if(mouse||pointed)age=std::min(age,11.65f);
+    if(age>=12.f&&shown){shown=false;preferLine=!lineCard;}
     if(age>=29.f){age=2;pinged=false;}
-    if(age>=12.f)shown=false;
   }
   void draw(GLuint fb,int pw,int ph,const Snap &s,const View &v,float dt) {
     if(!freeRoam()){sleep();return;}
-    if(!announced||age<2||age>=12||pw<1||ph<1)return;
+    if(!(lineCard?raceOffer():jobOffer())||age<2||age>=12||pw<1||ph<1)return;
     ink.begin(fb,pw,ph);
     float ax=ink.W*.5f,ay=ink.H*.495f;
     if(!v.streetEyes){
@@ -152,8 +182,8 @@ struct StorySMS {
     float t=age-2.f,pop=sat(t/.15f);
     scale=1-.14f*(1-pop)*(1-pop);
     const bool active=(held||pointed)&&inside();
-    const bool go=active&&start(),open=active&&!go;
-    const unsigned cyan=0x60f7ff,white=0xf5fbff,night=0x061124;
+    const bool go=active&&start(),mute=active&&overDismiss(),open=active&&!go&&!mute;
+    const unsigned cyan=lineCard?0x61ffcb:0x60f7ff,white=0xf5fbff,night=0x061124;
     auto C=[](unsigned c,float a=1.f){return Ink::C(c,a);};
     {
       Ink::Dim fade(ink,sat((12-age)/.48f)*(.6f+.4f*pop));
@@ -172,12 +202,12 @@ struct StorySMS {
       ink.box(x+8,y+6,13,9,2,C(cyan));
       ink.poly({{x+10,y+13},{x+15,y+13},{x+10,y+18}},C(cyan));
       for(int k=0;k<3;++k)ink.disc(x+11.5f+3*k,y+10.5f,.85f,C(night));
-      ink.text(FN_CAPS,10.5f,x+26,y+11,C(cyan),"NEW SMS");
+      ink.text(FN_CAPS,10.5f,x+26,y+11,C(cyan),lineCard?"THE UNDERLINE":"LAST CALL");
       ink.text(FN_CAPS,9,x+w-9,y+11,C(0xaccadb),"IFONE",1);
       ink.box(x+8,y+25,2,12,1,C(GOLD));
-      ink.fit(FN_CAPS,13,x+14,y+31,C(GOLD),ep[progress+1].giver,w-22);
+      ink.fit(FN_CAPS,13,x+14,y+31,C(GOLD),lineCard?std::string("SPIN  /  ")+UL::chapter(UL::data.chapter):ep[progress+1].giver,w-22);
       // The HUD font atlas is ASCII-only, so use three dots for the ellipsis.
-      auto text=ink.wrap(FN_BODY,12.5f,offerText(progress+1),w-18);
+      auto text=ink.wrap(FN_BODY,12.5f,lineCard?UL::textMessage(UL::data.chapter):offerText(progress+1),w-18);
       if(text.size()>2){
         auto &l=text[1];
         while(!l.empty()&&ink.width(FN_BODY,12.5f,l+"...")>w-18)l.pop_back();
@@ -192,7 +222,11 @@ struct StorySMS {
       ink.text(FN_CAPS,12,x+(Gamepad::connected?50:41),y+bar+button*.5f,C(open?white:cyan),"OPEN",0);
       ink.box(x+81,y+bar,68,button,3,C(go?0xfff9d5:0xffe6a4),C(go?0xffe3a8:GOLD),go?1.f:0,C(white));
       if(Gamepad::connected)ink.key(x+85,y+bar+button*.5f,"@RIGHT",10);
-      ink.text(FN_CAPS,12,x+(Gamepad::connected?124:115),y+bar+button*.5f,C(night),"START",0);
+      ink.text(FN_CAPS,12,x+(Gamepad::connected?124:115),y+bar+button*.5f,C(night),lineCard&&UL::data.joined&&UL::data.seen>UL::data.chapter?"RACE":"ACCEPT",0);
+      ink.box(x+7,y+muteY,w-14,muteH,3,C(mute?0x344c61:0x122334),C(mute?0x263e52:0x0d1b2d),1,C(mute?white:0x526a80));
+      const float mid=y+muteY+muteH*.5f;
+      ink.key(x+34,mid,Gamepad::connected?"@DOWN":"L",10);
+      ink.text(FN_CAPS,12,x+92,mid,C(mute?white:0xc2d6e8),"DISMISS",0);
       if(!held&&!pointed){
         ink.box(x+w-116,y+h+3,116,15,3,C(night,.89f));
         ink.fit(FN_CAPS,9.5f,x+w-58,y+h+10.5f,C(white),Gamepad::connected?"D-PAD   /   UP OR RIGHT":"HOLD LEFT ALT  +  CLICK",106,0);
@@ -218,11 +252,12 @@ static StorySMS sms;
 
 
 static void phoneRead(){
-  if(started&&!mission&&progress<21)sms.dismiss();
+  sms.sleep();
 }
 static void pinOffer(){
   if(!mission&&progress<21){
     sms.dismiss();
+    if(UL::data.quietJob==progress+1){UL::data.quietJob=0;saves.due=.1f;}
     const int n=progress+1;
     gDash.pin=host(n);pinned=gDash.pinOn=true;
     if(!progress&&!announced)idle=20.f;else if(ready())announced=true;

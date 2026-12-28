@@ -19,10 +19,14 @@ struct BikeTune {
   float lean, leanK, steer, accel, turn, balance, spin, flip, wall, drop;
 };  // steepest lean, how fast it leans, steering lock, best acceleration, cornering bonus, wheelie angle, air spin and flip speed, wall and landing speeds that
     // throw the rider
-static const BikeTune BTUNE[4] = {{.98f, 7.5f, .50f, 8.8f, 1.45f, .74f, 2.4f, 5.4f, 9.0f, 14.5f},
+static const BikeTune BTUNE[BIKE_N] = {{.98f, 7.5f, .50f, 8.8f, 1.45f, .74f, 2.4f, 5.4f, 9.0f, 14.5f},
                                   {.72f, 5.5f, .46f, 5.6f, 1.30f, .60f, 1.4f, 4.0f, 9.0f, 12.0f},
                                   {.78f, 8.0f, .62f, 3.8f, 1.35f, .66f, 1.9f, 4.8f, 8.0f, 11.5f},
-                                  {.60f, 10.0f, .72f, 3.6f, 1.25f, .62f, 7.4f, 8.4f, 6.8f, 13.0f}};
+                                  {.60f, 10.0f, .72f, 3.6f, 1.25f, .62f, 7.4f, 8.4f, 6.8f, 13.0f},
+                                  {1.01f, 8.0f, .49f, 9.40f, 1.47f, .75f, 2.45f, 5.55f, 9.0f, 14.5f},
+                                  {.68f, 5.2f, .44f, 6.05f, 1.28f, .58f, 1.35f, 3.92f, 9.0f, 12.0f},
+                                  {.81f, 8.3f, .64f, 4.12f, 1.36f, .68f, 1.96f, 4.97f, 8.0f, 11.5f},
+                                  {.62f, 10.4f, .76f, 3.75f, 1.27f, .64f, 7.72f, 8.60f, 6.8f, 13.0f}};
 
 struct Bike {
   uint32_t gen = 0;
@@ -128,7 +132,7 @@ struct BikeSim {  // one tick of one bike
   float lost = 0;
   int over = -1;  // lost: speed that knocking things over cost this tick; over: the vehicle it hit hardest
   BikeSim(Vehicle &v, Bike &bb, float d)
-      : c(v), b(bb), s(v.s()), g(BIKE[bikeIdx(v.kind)]), t(BTUNE[bikeIdx(v.kind)]), k(bikeIdx(v.kind)), bmx(k == 3), me(v.driver == DR_PLAYER), dt(d) {}
+      : c(v), b(bb), s(v.s()), g(BIKE[bikeIdx(v.kind)]), t(BTUNE[bikeIdx(v.kind)]), k(bikeFamily(v.kind) - VK_SPORTBIKE), bmx(k == 3), me(v.driver == DR_PLAYER), dt(d) {}
   bool hit(int key) const { return me && gBikeIn.id == c.id && gBikeIn.in.hit[key]; }
   bool down(int key) const { return me && gBikeIn.id == c.id && gBikeIn.in.down[key]; }
   vec3 F() const { return yawDir(b.yaw); }
@@ -364,6 +368,7 @@ struct BikeSim {  // one tick of one bike
       float N = on[i] ? std::max(0.f, share * (BG / sag * comp + (cv < 0 ? 2.0f : 1.0f) * sqrtf(BG / sag) * cv) +
                                           std::max(0.f, comp - tr[i]) * (cv < 0 ? 300 : 1500) * share)
                       : 0;
+      if(on[i]&&c.tune.stance)N=std::max(0.f,N+(c.tune.stance==1?.17f:-.08f)*(N-BG*share));
       b.comp[i] = comp;
       // the rider shifts his weight, so a bump alone never tips the bike over
       float arm = X + h * st;
@@ -390,6 +395,7 @@ struct BikeSim {  // one tick of one bike
     }
     bool gr = on[0] || on[1];
     if (!gr) mu = 0;
+    if(c.tune.tyres==2)mu*=1.f+.07f*gEnv.wet;
     b.vy = std::min(b.vy + (sumN - BG) * dt, .5f * fabsf(b.s) + 1.2f);
     if ((b.landT += dt) < .22f && w[0].n.y > .97f && w[1].n.y > .97f && gr) b.vy = std::min(b.vy, .7f);  // the rider soaks up a landing
     // engine, brakes and drag
@@ -397,7 +403,7 @@ struct BikeSim {  // one tick of one bike
     float sp = b.s, asp = fabsf(sp), a = 0, dec = 0;
     bool drive = on[1] && c.driver >= 0;
     if (drive && in.thr > 0) {
-      a = std::min(s.power * 1000 / s.mass / std::max(asp, bmx ? 3.f : 5.f), t.accel) * in.thr * std::min(1.f, mu * 1.1f);
+      a = std::min(s.power * 1000 / s.mass / std::max(asp, bmx ? 3.f : 5.f), t.accel*(c.tune.gears==1?1.12f:c.tune.gears?1.04f:1.f)*(c.tune.motor==2?1.07f:c.tune.motor?1.04f:1.f)) * in.thr * std::min(1.f, mu * 1.1f);
       if (sp > s.vmax) a = 0;
       if (b.man > 0) a *= .45f;
     } else if (drive && in.thr < 0 && sp > -1.6f)

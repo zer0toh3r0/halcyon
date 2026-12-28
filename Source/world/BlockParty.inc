@@ -492,6 +492,7 @@
   }
   static void halParking(const Block &b,std::vector<Spot>& spot,std::vector<vec3>& stops,
                          std::vector<Item>& rack,Kit *self=nullptr){
+    if(b.special==BK_OLD_TOWN||b.special==BK_ROOKERY)return;
     if(RoadMap::canalPlot(b.i,b.n)||RoadMap::reservedPlot(b.i,b.n)||b.i==3)return;
     int sideId=0;
     for(const Poly &p:b.pad)for(const auto &s:sides(p)){
@@ -542,6 +543,15 @@
     vec3 d=norm(b-a),n{-d.z,0,d.x};
     a+=d*r.stop[0];b=b-d*r.stop[1];
     float L=dot(d,b-a);if(L<3)return;
+    // Inlaid gutters stop before the raised crossings. Keep all tyre paths on asphalt.
+    if(r.hw<6 && nearDetail){
+      bool old=districtAt((a+b)*.5f)==DS_OLD_TOWN;
+      for(float s:{-1.f,1.f}){
+        vec3 u=n*(s*(r.hw-.53f));
+        halPaint(a+u,b+u,1.02f,old?S(0x756653,M_PAVER,.71f):S(0x454954,M_CONCRETE,.76f,0,.81f),.006f);
+        halPaint(a+u-n*(s*.48f),b+u-n*(s*.48f),.065f,S(old?0xb08d56:0x887563,M_STEEL,.45f,0,.67f),.012f);
+      }
+    }
     Finish amber=S(0xe4ac4b,M_PAINT,.6f,.016f),white=S(0xcfd8d9,M_PAINT,.6f,.008f);
     for(float side:{-1.f,1.f}){
       vec3 u=n*side;
@@ -640,7 +650,9 @@
       housing(m,h.p,atan2f(h.n.z,h.n.x),h.walk);
     }
   }
+
   void halPad(const Block &b,bool nearDetail){
+    if(b.special==BK_OLD_TOWN||b.special==BK_ROOKERY){quayBlock(b,nearDetail);return;}
     int i=b.i,n=b.n,ix=0;
     bool yard=RoadMap::reservedPlot(i,n),canal=RoadMap::canalPlot(i,n);
     bool garage=(i==6&&n==38)||(i==19&&n==46)||(i==0&&n==40);
@@ -749,19 +761,23 @@
     wallX(-1770,-470,450);wallX(-1290,-470,-21);wallX(-1290,21,450);wallZ(-470,-1770,-1290);
     wallZ(450,-1770,-1553);wallZ(450,-1553,-1527,false);wallZ(450,-1527,-1290);
     walk(-1158,-1118,-154,-13);walk(-1158,-1118,13,162);
-    walk(-1118,-1012,-154,-117);walk(-1118,-1012,126,162);
-    walk(-1012,-976,-154,-13);walk(-1012,-976,13,162);
+    walk(-1118,-1012,-154,-117);walk(-1118,-1040,126,162);walk(-1040,-1025.4f,124.4f,162);
+    walk(-1012,-976,-154,-13);walk(-1012,-976,13,113.6f);
     wallX(-1158,-154,-21);wallX(-1158,21,162);wallX(-976,-154,-21);wallX(-976,21,24);
-    wallX(-976,24,44,false);wallX(-976,44,162);wallZ(-154,-1158,-976);wallZ(162,-1158,-976);
+    wallX(-976,24,44,false);wallX(-976,44,100);wallZ(-154,-1158,-976);wallZ(162,-1158,-1040);
+    wallZ(100,-976,-850);wallX(-1040,162,414);wallZ(414,-1040,-850);
+    walk(-976,-850,100,113.6f);walk(-1040,-1025.4f,162,414);walk(-1025.4f,-791,400.4f,414);
+    walk(-850,-791,100,113.6f);
     for(float a:{-1290.f,-976.f}){
       float b=a==-1290?-1158.f:-850.f;
       clipped(a,b,-21,21,2);
       walk(a,b,-21,-13);walk(a,b,13,21);
       wallZ(-21,a,b);wallZ(21,a,b);
     }
-    walk(-850,-791,-981,-298);walk(-850,-791,-254,-13);walk(-850,-791,13,735);
+    walk(-850,-791,-981,-298);walk(-850,-791,-254,-13);walk(-850,-791,13,100);walk(-850,-791,414,735);
     walk(1621,1670,-981,432);walk(1621,1670,486,735);
-    walk(-625,1460,-1180,-1109);walk(-612,1460,861,920);
+    walk(-625,1460,-1180,-1109);walk(-612,300,861,920);walk(710,1460,861,920);
+    walk(300,314.6f,861,1096);walk(695.4f,710,861,1096);walk(314.6f,695.4f,1081.4f,1096);
     // Mitred outer shoulders continue around the Ring's four corner cuts.
     for(const auto &c:RoadMap::cuts)if(c.ring){
       vec2 a,b;RoadMap::rayEnds(c,a,b);
@@ -776,8 +792,9 @@
       if(nearDetail)solidPoly(p,0,CURB,SF_CONCRETE,true);
     }
     wallX(-850,-1180,-298);wallX(-850,-254,-21);wallX(-850,21,24);wallX(-850,24,44,false);
-    wallX(-850,44,920);wallX(1670,-1180,432);wallX(1670,486,920);
-    wallZ(-1180,-850,1670);wallZ(920,-850,-638);wallZ(920,-638,-612,false);wallZ(920,-612,1670);
+    wallX(-850,44,100);wallX(-850,414,920);wallX(1670,-1180,432);wallX(1670,486,920);
+    wallZ(-1180,-850,1670);wallZ(920,-850,-638);wallZ(920,-638,-612,false);wallZ(920,-612,300);wallZ(920,710,1670);
+    wallX(300,920,1096);wallX(710,920,1096);wallZ(1096,300,710);
     wallX(170,-298,-254);wallX(790,432,486);
     // Independent tidal gates. Each bridge has an actual deck, sides and
     // uninterrupted footways. Streets that stop here end at a protected quay.

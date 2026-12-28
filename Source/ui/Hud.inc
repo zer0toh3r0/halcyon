@@ -31,7 +31,8 @@ static const KeySheet &padSheet(int g){
     {"ON FOOT",IC_WALK,
       {{"@LS","Move"},{"@RS","Look"},{"@A","Jump"},{"@X","Use"},{"@Y","Ride"},{"@LEFT","Board"},{"@RT","Punch"},{"@LB @RB","Weapons"},{"@UP","IFONE"},{"@VIEW","Map"}},
       {{"MOVE",{{"@LS","Move / click to sprint"},{"@RS",true?"Look / click for first person":"Look / click for camera"},{"@A","Jump, vault, climb"},{"@B","Crouch"},{"@X","Use, enter, talk"},{"@Y","Enter vehicle"},{"@LEFT","Skateboard"}}},
-       {"FIGHT",{{"@LT","Aim"},{"@RT","Fire / melee"},{"@LB @RB","Previous / next weapon"},{"@VIEW+LT","Lock on"},{"@VIEW+RT","Kick"},{"@VIEW+LS","Look back"}}},shared}},
+       {"FIGHT",{{"@LT","Aim"},{"@RT","Fire / melee"},{"@LB @RB","Previous / next weapon"},{"@VIEW+LT","Lock on"},{"@VIEW+RT","Kick"},{"@VIEW+LS","Look back"}}},
+       {"CHROME",{{"@VIEW+A","Livewire"},{"@VIEW+LB","Trace scan"},{"@VIEW+RB","Reflex"}}},shared}},
     {"SKATEBOARD",IC_BOARD,{{"@LS","Steer"},{"@RT","Push"},{"@LT","Brake"},{"@A","Ollie"},{"@B","Flip"},{"@LS","Click for manual"},{"@LEFT","Step off"}},
       {{"BOARD",{{"@LS","Push / steer / balance"},{"@RT @LT","Push / slow"},{"@A","Hold, release to ollie"},{"@LS","Click and hold for manual"},{"@X","Grab bumper"},{"@LEFT","Dismount"},{"@VIEW+Y","Reset"}}},tricks,shared}},
     {"BICYCLE",IC_BMX,bike,{two,tricks,shared}},
@@ -85,7 +86,7 @@ static const KeySheet &keySheet(int g) {
        {{"W A S D", "Move"}, {"SHIFT", "Sprint"}, {"SPACE", "Jump"}, {"F", "Take a ride"}, {"G", "Skateboard"}, {"J", "Punch"}, {"Y", "First person"}, {"M", "Map"}},
        {{"MOVE",
          {{"W A S D", "Walk"}, {"SHIFT", "Sprint"}, {"SPACE", "Jump, climb, vault"}, {"X", "Crouch, sneak"}, {"MOUSE", "Look around"}, {"V", "Look back"}, {"Y", "First person on / off"}, {"C", "Cycle cameras"}}},
-        {"RIDES, SHOPS", {{"F", "Get in, steal it"}, {"G", "Drop the skateboard"}, {"E", "Buy, answer, go in, work a pin"}}},
+        {"RIDES, SHOPS", {{"F", "Get in, steal it"}, {"G", "Drop the skateboard"}, {"E", "Buy, answer, go in, work a pin"}, {"N", "Livewire, clinics and city news"}, {"I", "Trace scan"}, {"U", "Reflex implant"}}},
         {"HUSTLE PINS", {{"E", "Sell to a buyer, hit or grab a stash, trade at the Night Market"}, {"M", "Map: green buyer, red stash, yellow Night Market"}}},
         {"FIGHT",
          {{"J", "Punch, swing, fire, saw"},
@@ -1272,7 +1273,7 @@ struct Hud {
     float x = xr - 78;
     int m = (int)(fmodf(gEnv.hour + 24, 24.f) * 60), hh = m / 60 % 12;
     std::string clk = fmt("%d:%02d %s", hh ? hh : 12, m % 60, m >= 720 ? "PM" : "AM");
-    const float ga = cashT < 2.6f && gain ? sat(cashT * 8) * sat((2.6f - cashT) * 5) : 0;
+    const float ga = !NW::active() && cashT < 2.6f && gain ? sat(cashT * 8) * sat((2.6f - cashT) * 5) : 0;
     {
       Ink::Dim d(ink, 1 - ga);
       ink.text(FN_DIN, 25, x, y + 11, C(Ink::PAPER), clk, 1, ol(2, Ink::NIGHT, 1));
@@ -1281,7 +1282,8 @@ struct Hud {
     bool up = gain > 0;
     float fl = sat(1 - cashT / 1.2f);
     vec3 cc = lerpM(rgb(Ink::PAPER), rgb(up ? Ink::GO : Ink::STOP), fl);
-    roll(FN_STEN, 37, x, y + 43, cash, {cc.x, cc.y, cc.z, 1}, ol(2.6f, Ink::NIGHT, 2), "$");
+    if(NW::active())ink.text(FN_STEN,27,x,y+44,C(0x71edff),"ON DUTY",1,ol(2,Ink::NIGHT,1));
+    else roll(FN_STEN, 37, x, y + 43, cash, {cc.x, cc.y, cc.z, 1}, ol(2.6f, Ink::NIGHT, 2), "$");
     if (ga > 0)
       ink.text(FN_STEN, 23, x, y + 9 + 6 * (1 - sat(cashT * 6)), C(up ? Ink::GO : Ink::STOP, ga), std::string(up ? "+$" : "-$") + commas(labs(gain)), 1,
                ol(2.4f, Ink::NIGHT, 1));
@@ -1304,6 +1306,7 @@ struct Hud {
       y += 9;
     }
     // wanted
+    if(NW::active())return;
     int st = hero.stars();
     if (st > starsWas) {
       starK = 1;
@@ -1365,9 +1368,9 @@ struct Hud {
     ink.disc(cx, cy, r, C(0x0b1633, .90f));
     ink.ring(cx, cy, r + 3.4f, 1.3f, C(Ink::CAB, .95f));
     if (!pedal) {
-      float red = c->kind < VK_SPORTBIKE    ? FEEL[c->kind].red
-                  : c->kind == VK_SPORTBIKE ? 11500.f
-                  : c->kind == VK_CHOPPER   ? 5600.f
+      float red = roadCar(c->kind)    ? FEEL[c->kind].red
+                  : bikeFamily(c->kind) == VK_SPORTBIKE ? 11500.f
+                  : bikeFamily(c->kind) == VK_CHOPPER   ? 5600.f
                                             : 8200.f,
             u = sat(c->rpm / red);
       ink.arc(cx, cy, r - 5, 6, a0, a0 + sp * .86f, C(0x2a3050));
@@ -1420,7 +1423,7 @@ struct Hud {
   // The car from above: each part takes the colour of its state.
   void shape(const Vehicle &c, float cx, float cy) {
     const float L = clampf(c.s().half.x * 11.5f, 27, 42), B = clampf(c.s().half.z * 14.5f, 12, 17);
-    bool wag = c.kind == VK_VAN || c.kind == VK_TRUCK || c.kind == VK_BUS;
+    bool wag = c.kind == VK_VAN || workTruck(c.kind) || coachBus(c.kind);
     ink.shade(cx - B - 9, cy - L - 9, 2 * B + 18, 2 * L + 18, 12, 6, C(0, .34f));
     ink.box(cx - B - 7, cy - L - 7, 2 * B + 14, 2 * L + 14, 10, C(Ink::NIGHT, .80f));
     auto worn = [&](float x0, float x1, float z0, float z1) {
@@ -1723,6 +1726,11 @@ struct Hud {
   float taskT = 9, taskA = 0, tipA = 0, tipIn = 0;
   std::vector<std::vector<Tok>> tipSet;
   float task(float y, float dt) {
+    // The registered race timing plate already identifies the event.
+    // Keep the mission column for remount prompts and the original races.
+    if(missions.race.registeredGrid&&!missions.race.over&&hero.riding()){
+      take(26,18,253,106);return std::max(y,132.f);
+    }
     if (gDash.task != taskSeen) {
       if (!gDash.task.empty()) taskT = 0;
       taskSeen = gDash.task;
@@ -1796,7 +1804,11 @@ struct Hud {
   }
   float topCentre(const Snap &s, float dt) {
     const float X = ink.W * .5f;
-    float y = 20;
+    // Reserve the first row for the race compass, before camera/radio toasts.
+    const Race &qRace=missions.race;
+    const bool racing=!qRace.over&&qRace.gate.size()>1&&qRace.at<=qRace.last();
+    const bool timingBoard=racing&&qRace.registeredGrid&&hero.riding();
+    float y = racing ? 94.f : 20.f;
     static const char *BM[] = {"CHASE CAMERA", "WIDE CAMERA", "LOW CAMERA"}, *CM[] = {"NORMAL CAMERA", "FAR CAMERA", "HOOD CAMERA"},
                       *FM[] = {"NORMAL CAMERA", "FAR CAMERA", "SHOULDER CAMERA"};
     if (!seeded) {
@@ -1840,6 +1852,7 @@ struct Hud {
       if (!tm.empty()) c.push_back({0, digitW(FN_STEN, 31) * 3 + ink.width(FN_STEN, 31, ":") + (gDash.timer > 599 ? digitW(FN_STEN, 31) : 0) + 26});
       if (!gDash.countName.empty()) c.push_back({1, ink.width(FN_CAPS, 14, gDash.countName) + 10 + ink.width(FN_STEN, 25, ct) + 28});
       if (gDash.meter >= 0) c.push_back({2, std::max(130.f, ink.width(FN_CAPS, 12.5f, gDash.meterName)) + 28});
+      if(timingBoard)c.clear();
       const float room = ink.W - 2 * 362;
       size_t i = 0;
       while (i < c.size()) {
@@ -1869,7 +1882,8 @@ struct Hud {
         y += 46;
       }
     }
-    if (tuneT < 4 && !station.empty()) {
+    bool signalling=racing&&(qRace.count>0||qRace.t<.75f);
+    if (!signalling && tuneT < 4 && !station.empty()) {
       float a = sat(tuneT * 5) * sat((4 - tuneT) * 2), w = std::max(ink.width(FN_MARK, 23, station), ink.width(FN_BODY, 15, song)) + 66,
             h = song.empty() ? 36.f : 50.f;
       Ink::Dim d(ink, a);
@@ -1880,7 +1894,7 @@ struct Hud {
       take(X - w * .5f, y, w, h);
       y += h + 8;
     }
-    if (toastT < 1.6f) {
+    if (!signalling && toastT < 1.6f) {
       float a = sat(toastT * 9) * sat((1.6f - toastT) * 4), w = ink.width(FN_CAPS, 15, toast, .06f) + 56;
       Ink::Dim d(ink, a);
       Fx f;
@@ -1925,10 +1939,19 @@ struct Hud {
       gDash.bigT = 0;
       return;
     }
+    // Race signals are already keyed to the live count. Still drain their
+    // normal queue above so a held title cannot block a mission message.
+    if(missions.race.gate.size()>1&&!missions.race.over&&b.b.empty()&&
+       (b.a=="3"||b.a=="2"||b.a=="1"||b.a=="GO!"))return;
     // a small card in the bottom-right corner: out of the way of the street
     const bool wheel = hero.mode == PM_CAR || hero.mode == PM_BIKE;
-    const float X = ink.W - (wheel ? 196.f : 28.f), y = ink.H - 116.f, room = std::min(ink.W * .42f, 430.f);
-    float z = 34, w = ink.width(FN_STEN, z, b.a);
+    // Reserve the dial and the centre subtitle lane during board races.
+    // City updates still expire on the same clock while the race is live.
+    const bool racingCard=missions.race.registeredGrid&&!missions.race.over;
+    const float X=ink.W-(racingCard?32.f:wheel?196.f:28.f);
+    const float y=ink.H-(racingCard?349.f:116.f);
+    const float room=std::min(ink.W*(racingCard?.29f:.42f),racingCard?322.f:430.f);
+    float z=racingCard?24.f:34.f,w=ink.width(FN_STEN,z,b.a);
     if (w > room) {
       z *= room / w;
       w = room;
@@ -2028,7 +2051,7 @@ struct Hud {
     float at;
   };
   Lesson book[L_N] = {{"Swim to a bank or a wall, press SPACE to climb out", false, 0, -999},
-                      {"Hurt? Eat a hot dog from a cart", false, 0, -999},
+                      {"Find a lit food cart for healing and coolant", false, 0, -999},
                       {"A spray shop takes the stars off. Look for the blue can on the map", false, 0, -999},
                       {"Hold Q to aim, press J to fire. [1] to [8] change weapons", false, 0, -999},
                       {"Press SPACE at a wall or a fence to climb it", false, 0, -999},
@@ -2198,6 +2221,7 @@ struct Hud {
     // left column. Advice waits while a big title needs the room
     {
       float y = score(k, s, dt, 24);
+      if(!NW::active()){
       Ink::Dim calm(ink, 1 - helpA);
       y = task(y, dt);
       const bool wait = false;  // banners sit bottom-right now; they no longer crowd the left column
@@ -2235,6 +2259,7 @@ struct Hud {
         y += 43;
       }
       notes(k, y + 2);
+      }
     }
     // from the foot of the screen upwards
     float yb = H - 14;
@@ -2252,14 +2277,40 @@ struct Hud {
             if (gun()) row.insert(row.begin() + (long)i + 1, {"Q", "Aim"});
             break;
           }
+      if(g==GU_FOOT){
+        if(!hero.weapon && Chrome::blades())for(auto &r:row)if(!strcmp(r.d,"Punch"))r.d="Slash";
+        row.insert(row.begin()+std::min<size_t>(6,row.size()),{Gamepad::connected?"@VIEW+A":"N","Livewire"});
+      }
+      if (missions.race.registeredGrid && (g==GU_CAR||g==GU_MOTO||g==GU_BMX))
+        for(auto &r:row)if(!strcmp(r.k,"F")||!strcmp(r.k,"@Y")){
+          r={Gamepad::connected?"@X":"E","Hold to quit"};
+          break;
+        }
       if (g == GU_CAR && s.veh >= 0 && cars.v[s.veh].kind == VK_POLICE)
         for (auto &r : row)
           if (!strcmp(r.d, "Horn")) r.d = "Siren";
+      if(NW::active()){
+        bool pad=Gamepad::connected;
+        row.erase(std::remove_if(row.begin(),row.end(),[](auto r){
+          return !strcmp(r.d,"Board")||!strcmp(r.d,"Skateboard")||!strcmp(r.d,"Livewire")||!strcmp(r.d,"IFONE")||!strcmp(r.d,"Radio")||!strcmp(r.d,"Punch");
+        }),row.end());
+        for(auto &r:row){
+          if(!strcmp(r.d,"Horn"))r.d="Siren";
+          if(!strcmp(r.d,"Ride")||!strcmp(r.d,"Take a ride"))r.d="Duty car";
+        }
+        row.insert(row.begin(),{pad?"@UP":"F2","Dispatch"});
+        if(g==GU_FOOT){
+          if(!pad)row.insert(row.begin()+1,{"E","Interact"});
+          row.insert(row.begin()+1,{pad?"@LEFT":"G","Tackle"});
+          if(!hero.weapon)row.insert(row.begin()+1,{pad?"@RT":"J","Taser"});
+        }
+      }
       strip((x0 + x1) * .5f, yb - 15 + 20 * (1 - stripA), x1 - x0, row);
       yb -= 38 * stripA;
     }
     {
       Ink::Dim calm(ink, 1 - helpA);
+      if(!NW::active()){
       yb -= talk(yb, dt);
       int nv = missions.pull >= 0 && missions.reach(missions.pull) ? missions.pull : player.nearVeh;
       bool ride = nv >= 0 && nv < VEH_MAX && cars.v[nv].on && (s.mode == PM_FOOT || s.mode == PM_BOARD || s.mode == PM_SWIM) && !over;
@@ -2294,6 +2345,7 @@ struct Hud {
       combo(k, yb - 4, dt);
       if (gDash.big.empty()) banner(k, yc + 14);
       title(dt);
+      }
     }
     sheet(g, helpA);
     if (replay.back < .32f) {

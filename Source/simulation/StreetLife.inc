@@ -92,10 +92,11 @@ SAY(L_BIZ, "Outta the way, I'm late.", "Move it, people!", "Sell. SELL!", "I nee
 SAY(L_WALK, "Smells like pretzels.", "Pigeons. Rats with wings.", "Where'd I park?", "Love this town.", "Eight million people and I step in gum.",
     "Is that a cloud? I don't trust it.", "Coffee first. Then the world.", "They're digging up the street AGAIN?", "I walked thirty blocks today. Thirty!",
     "Every shoe store has a going-out-of-business sale. For ten years.", "Best city in the world. Worst parking.", "Home team lost again.")
-SAY(L_VEND, "Hot dogs! Get 'em while they're hot!", "Mustard, onions, the works!", "Pretzels here! Pretzels!", "Three dollars, my friend!",
-    "Cold soda! Ice cold!", "Hey boss, you hungry?", "Best dog in the city! Ask anybody!", "Who's next? You? You!", "No sauerkraut? Who raised you?")
-SAY(L_BUY, "One with everything.", "Extra mustard, chief.", "That's a hot dog.", "Three dollars? It was one-fifty!", "Mmm. Worth it.",
-    "Hold the onions, I got a date.", "Keep the change.")
+SAY(L_VEND, "Coil's hot. Who's next?", "Chilli dog, iced tonic, three down.", "Extra hot? Got you.", "Two for the night shift!", "Cash or tap, friend.")
+SAY(L_DRIFT, "Coffee on ice! Three for the set.", "Buns are fresh! Last batch before shift change.", "Your chrome running hot?", "Got time for coffee?")
+SAY(L_DRIFT_DONE, "Easy on those circuits.", "Here. Take the corner one.", "Careful, the lid's loose.", "Cup's cold. Bun's warm.")
+SAY(L_COIL_DONE, "Extra sauce. On me.", "Drink up, chrome.", "Mind that first bite.", "See you next shift!")
+SAY(L_BUY, "One set, please.", "Same as yesterday.", "One for the road.", "Keep the change.", "First break in nine hours.")
 SAY(L_HAIL, "TAXI!", "Yo, taxi!", "Hey! Over here!", "He was empty! He was EMPTY!", "The Spire! I'm going to the Spire!", "Come on, light's on!",
     "Fifteen minutes. Fifteen!")
 SAY(L_PAPER, "Huh. Page Six is all lies.", "They blew it in the ninth.", "Says here it might rain.", "Seven letters... 'nuisance'...", "Rents are up. Shocker.",
@@ -399,9 +400,17 @@ enum Hold {
   HD_TONGS,
   HD_POINT,
   HD_FOLD,
-  HD_LIMP
+  HD_LIMP,
+  HD_STIR,
+  HD_CHECK, HD_RAIN, HD_SIP, HD_ORDER, HD_DRIP, HD_CASCADE,
+  HD_RIBBON, HD_MITTS, HD_CHART, HD_FAN
 };                                                                       // DIVE: rolling out of the way, NpcS::a seconds into it. DANCE: b which dance
 enum KitBits { KT_UMBRELLA = 1, KT_DOG = 2, KT_PRAM = 4, KT_LEFT = 8 };  // LEFT: the right hand is loaded, so gestures use the left
+
+#include "actors/StreetRoles.inc"
+#include "actors/StreetGear.inc"
+#include "actors/AfterDark.inc"
+#include "simulation/SidewalkLife.inc"
 
 // Everybody drawn lately, so that a snapshot can name its clothes even after its owner is gone.
 struct Wardrobe {
@@ -436,42 +445,12 @@ static Mood moodOf(const NpcS &n) {
   if (n.pose == PK_SEX) m.brow = .9f, m.smile = -.5f, m.shut = .35f;
   return m;
 }
-// Somebody a long way off: a coat, four sticks and a hat, a third of the work of drawPerson's coarsest level.
+// The long-distance stream uses the same fitted silhouette as the last full
+// crowd level. These calls also run on the cast workers. Never request a
+// face, enqueue another actor, or issue a GL call from this path.
 static void drawFar(MB &b, const Skel &s, const Look &L) {
-  const vec3 *j = s.j;
-  const vec3 up = norm(j[J_CHEST] - j[J_PELVIS]), hr = norm(j[J_HIPR] - j[J_HIPL]), sr = norm(j[J_SHR] - j[J_SHL]), f = norm(cross(up, hr)),
-             T = L.top * std::min(1.f, .62f / std::max(L.top.x, std::max(L.top.y, L.top.z)));
-  const float w = L.bulk * (L.topT == 0 ? 1 : 1.1f);
-  const bool longs = L.topT == 3 || L.skirt, bare = (L.wear & (WR_SHORTS | WR_NUDITY)) != 0;
-  vec3 lo = j[J_PELVIS] - up * (longs ? .50f : .14f), c = L.wear & WR_VEST ? vec3{.80f, .30f, .04f} : T, leg = L.skirt ? L.trim : L.pants,
-       arm = L.topT == 0 && !L.longS ? L.skin : T;
-  Ring r[] = {{lo, f * (.13f * w), hr * (.185f * w), L.skirt ? L.pants : c * .85f, M_CLOTH},
-              {j[J_PELVIS] + up * .13f, f * (.115f * w), hr * (.165f * w), c, M_CLOTH},
-              {j[J_CHEST] + up * .02f, f * (.125f * w), sr * (.20f * w), c, M_CLOTH},
-              {j[J_NECK] - up * .01f, f * .055f, sr * .075f, c * .9f, M_CLOTH}};
-  b.loft(r, 4, 5);
-  for (int q = 0; q < 2; q++) {
-    int h = q ? J_HIPR : J_HIPL, a = q ? J_SHR : J_SHL;
-    b.st = S(leg, M_CLOTH, .9f);
-    b.cyl(j[h], j[h + 1], .085f, .068f, 4, false);
-    b.st = S(bare ? L.skin : leg, M_CLOTH, .9f);
-    b.cyl(j[h + 1], j[h + 2], .066f, .054f, 4, false);
-    b.st = S(L.shoe, M_CLOTH, .7f);
-    b.cyl(j[h + 2] - vec3{0, .035f, 0}, j[q ? J_TOER : J_TOEL], .050f, .030f, 3, false);
-    b.st = S(T, M_CLOTH, .9f);
-    b.cyl(j[a], j[a + 1], .056f * w, .050f * w, 3, false);
-    b.st = S(arm, M_CLOTH, .9f);
-    b.cyl(j[a + 1], j[a + 2], .048f, .036f, 3, false);
-  }
-  vec3 fw = norm(j[J_LOOK] - j[J_HEAD]);
-  b.st = S(L.skin, M_SKIN, .55f);
-  b.ball(j[J_HEAD] + fw * .012f, {.088f, .122f, .088f}, 5, 4);
-  b.st = S(L.hatT ? L.hat : L.hair, M_CLOTH, .9f);
-  b.ball(j[J_HEAD] - fw * .025f + vec3{0, .045f, 0}, {.098f, .100f, .098f}, 5, 3);
-  if (L.bag == 1) {
-    b.st = S(L.bagC, M_CLOTH, .9f);
-    b.box(j[J_CHEST] - f * .19f - up * .06f, {.09f, .19f, .09f});
-  }
+  const Outfit silhouette{2,0,false,nullptr};
+  drawPerson(b,s,L,2,Mood(),&silhouette);
 }
 static vec3 petCoat(int id) {
   static const unsigned c[] = {0x8a5c34, 0x2a2420, 0xb09468, 0xc8bca8, 0x5a4030, 0xa8743c};
@@ -482,7 +461,14 @@ static float petSize(int id) {
   return s[(unsigned)id * 7 % 6];
 }
 
+// A leased pedestrian still uses the normal wardrobe, interpolated snapshot
+// and skinning path. No second, coincident body for street stops.
+namespace NW { namespace Stop {
+  constexpr int detainedPose=73;
+  Skel civilian(const NpcS &n,const Look &l,const Snap &s);
+} }
 static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
+  if(n.pose==NW::Stop::detainedPose)return NW::Stop::civilian(n,L,s);
   if (n.hold == HD_DIVE) return clipSkel(n.p, n.yaw, CL_ROLL, n.a, L);
   if (n.pose == PK_SIT && n.a < .98f) {
     vec3 f = yawDir(n.yaw), g = n.p + f * ((n.b < 0 ? -.55f : .55f) * (1 - n.a));
@@ -490,6 +476,7 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
     return blendSkel(walkSkel(g, n.yaw, n.phase, 0, 0, 0, false, L, 0), walkSkel(n.p, n.yaw, n.phase, 0, 0, 0, true, L, 0), smooth(0, 1, n.a));
   }
   Skel k = npcSkel(n, L, s);
+  if(RescueMotion::service(n.pose))return k;
   if (n.pose == PK_SIT)
     for (int h : {(int)J_HIPL, (int)J_HIPR})
       if (float g = W.ground(k.j[h + 2].x, k.j[h + 2].z, n.p.y).y + .085f - k.j[h + 2].y; g > .005f && g < .5f) {
@@ -549,7 +536,83 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
   const vec3 ch = j[J_CHEST], hd = j[J_HEAD];
   float w = smooth(0, 1, n.phone);
   const vec3 out = Rt * S0;
+  // At a food counter b is relative to the instant a meal changes hands.
+  // Match the forward reach on either side of that instant.
+  auto take=[&](){return ch+(F*.46f+out*.114f-U*.059f)*sc;};
+  float receive=n.a>1.5f&&n.pose==PK_NONE?1.f-smooth(0,.68f,n.b):0.f;
   if (w > 0) switch (n.hold) {
+      case HD_RIBBON:case HD_MITTS:case HD_CHART:case HD_FAN:
+        WalkActs::motion(n,s,L,j,lk,w,reach);
+        break;
+      case HD_CASCADE: {
+        StreetShow show(t0,n,L);
+        float beat=show.t*PI/show.beat;
+        // Settle into the catch, shift onto the other foot, then extend.
+        float sway=sinf(beat-1.09f),load=.5f+.5f*cosf(beat*2+2.35f);
+        StreetHands::lean(j,F,Rt,sc,.033f*sway*w,.067f*w,(.012f+.024f*load)*w);
+        for(int q=0;q<2;q++){
+          float side=q?1.f:-1.f;
+          reach(q,show.wrist(show.t,side),w,Rt*(side*.75f)-U,U*.087f);
+        }
+        // Look up at the crossing arcs. Suppress the base walk's idle scan.
+        vec3 focus=norm(F+U*(.7f+.135f*sinf(2*beat)) +Rt*(.26f*sinf(beat+.65f)));
+        lk=norm(lerpM(lk,focus,w));
+        break;
+      }
+      case HD_RAIN: {
+        // The elbow comes forward to cover the brow. Preserve the cadence
+        // of the walk and the motion of the free hand.
+        reach(fr,hd+(F*.181f+U*.044f+out*.067f)*sc,w,out+F*.22f,-out*.092f,true);
+        lk=norm(lk-U*w*.32f);
+        break;
+      }
+      case HD_ORDER: {
+        float ask=smooth(.04f,.32f,n.a)*smooth(1.38f,.84f,n.a);
+        float extend=smooth(-.44f,0,n.b);
+        vec3 palm=ch+(F*.27f+out*.114f-U*(.145f-.15f*ask))*sc;
+        reach(fr,lerpM(palm,take(),extend),w,out*.64f-U,lerpM(-out,U,ask)*(.077f+.024f*extend));
+        lk=norm(lk-U*w*(.1f*ask+.15f*extend));
+        break;
+      }
+      case HD_SIP: {
+        float sip=StreetHands::sip(t0,id);
+        float sway=sinf(n.phase)*sat(n.speed);
+        vec3 low=ch+(F*(.257f+.022f*sway)+out*.145f-U*(.09f-.013f*sway))*sc;
+        vec3 high=hd+(F*.13f+out*.092f-U*.261f)*sc;
+        reach(fr,lerpM(lerpM(low,high,sip),take(),receive),w,out*.64f-U,-out*.101f);
+        lk=norm(lk-U*(w*lerpM(sip*.225f,.15f,receive)));
+        break;
+      }
+      case HD_TONGS:
+      case HD_DRIP: {
+        // A service beat travels continuously from prep to presentation
+        // and back. The cook keeps the hot tongs in the other hand.
+        bool grill=n.hold==HD_TONGS;
+        float a=t0*(grill?2.54f:1.88f)+id,sw=sinf(a),lift=.5f-.5f*cosf(a*2);
+        float offer=StreetHands::offer(n.a),side=grill?-1.f:1.f;
+        float move=lerpM(.027f*sinf(a*.59f),.071f*n.b,offer);
+        StreetHands::lean(j,F,Rt,sc,move*w,(.094f+.154f*offer)*w,(.015f+.01f*lift)*w);
+        vec3 base=j[J_CHEST];
+        vec3 wait=base+(F*(.285f+.052f*sw)+Rt*(side*(.21f+.058f*cosf(a))))*sc;
+        wait.y=n.p.y+(grill?1.147f:1.228f)+.058f*lift;
+        vec3 serve=base+(F*.508f+Rt*(side*.195f+n.b*.088f))*sc;
+        serve.y=n.p.y+1.294f+.012f*sinf(a);
+        reach(grill?0:1,lerpM(wait,serve,offer),w,Rt*side-U,-Rt*(side*.105f));
+        if(grill) {
+          vec3 tool=base+(F*(.381f+.066f*cosf(a)-.094f*offer)+Rt*(.211f+.137f*sw))*sc;
+          tool.y=n.p.y+1.277f+.067f*lift+.079f*offer;
+          reach(1,tool,w,Rt*.81f-U,-U*.109f);
+        } else {
+          vec3 free=base+(F*(.363f+.03f*cosf(a))-Rt*(.168f+.094f*sw))*sc;
+          free.y=n.p.y+1.169f+.045f*lift;
+          reach(0,free,w,-Rt-U,-U*.081f);
+        }
+        vec3 focus=norm(F+Rt*(.2f*sw+side*.05f)-U*(.63f-.25f*lift));
+        vec3 greet=norm(F+U*.095f+Rt*(.35f*n.b));
+        vec3 eyes=lerpM(focus,lk,sat(n.talk*1.6f));
+        lk=norm(lerpM(lk,lerpM(eyes,greet,offer),w));
+        break;
+      }
       case HD_CALL:
       case HD_BOOTH: {
         // Relax the shoulder toward the ribs as the receiver comes up.
@@ -558,9 +621,7 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
         j[fr ? J_SHR : J_SHL] += (F * .009f - U * .015f) * (w * sc);
         // The case rests against the hair at the ear. Leave space for
         // longer cuts and headphones without changing the hand grip.
-        const int cut = L.cut >= 0 ? L.cut : whoIs(L).cut;
-        const bool thick = cut == CT_BOB || cut == CT_WAVY || cut == CT_LONG || cut == CT_SHAG || cut == CT_DREADS;
-        const float ear = cut == CT_AFRO || L.phones ? .154f : thick ? .142f : .125f;
+        const float ear = NeonPortrait::receiverOffset(L);
         const vec3 wrist = hd + out * ear + F * (.057f - .045f * turn) - U * .080f;
         const vec3 guide = F - U * .50f + out * (.54f - .24f * turn + 2.4f * w * (1 - w));
         reach(fr, wrist, w, guide, out * -.075f);
@@ -577,20 +638,27 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
       }
       case HD_EAT: {
         float u = fmodf(t0 * .30f + id * .61f, 1.f), up = smooth(0, .18f, u) * smooth(.45f, .32f, u);
-        reach(fr, lerpM(ch + F * .24f + out * .08f - U * .14f, hd + F * .135f - U * .08f, up), w, out * .6f - U, F * -.05f + U * -.05f);
+        vec3 bite=lerpM(ch+F*.24f+out*.08f-U*.14f,hd+F*.135f-U*.134f,up);
+        reach(fr,lerpM(bite,take(),receive),w,out*.64f-U,lerpM(F*-.05f-U*.05f,-out*.101f,receive));
         break;
       }
       case HD_CAMERA:
       case HD_PAPER:
       case HD_MAP: {
         bool cam = n.hold == HD_CAMERA;
-        vec3 c = cam ? hd + F * .175f - U * .02f : ch + F * .34f + U * (n.pose == PK_SIT ? .02f : .06f);
-        float g = cam ? .055f : .25f;
+        // Lift the camera from the chest as one object. Both hands
+        // close around it before it approaches the face.
+        float lift=smooth(.63f,.99f,n.phone);
+        vec3 camera=lerpM(ch+F*.225f-U*.083f,hd+F*.138f-U*.047f,lift);
+        camera+=F*(.096f*lift*(1-lift))+Rt*(.019f*sinf(1.37f*t0+id));
+        vec3 c = cam ? camera : ch + F * .34f + U * (n.pose == PK_SIT ? .02f : .06f);
+        float g = cam ? .096f : .25f;
         for (int q = 0; q < 2; q++) {
           if (!q && L.hold) continue;
           if (q && left && !cam) continue;
           float z = q ? 1.f : -1.f;
-          reach(q, c + Rt * (z * g), w, Rt * z * .8f - U, cam ? Rt * (z * -.06f) : Rt * (z * -.03f) + U * .07f);
+          reach(q, c + Rt * (z * g),cam?smooth(.01f,.56f,n.phone):w,Rt*z*.8f-U,
+                cam?Rt*(z*-.098f):Rt*(z*-.03f)+U*.07f);
         }
         if (!cam) lk = lerpM(lk, norm(F * .8f - U * .45f), w * .9f);
         break;
@@ -605,16 +673,6 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
         reach(1, ch - Rt * .115f + F * .185f - U * .145f, w, Rt * .7f - U, F * -.07f);
         reach(0, ch + Rt * .085f + F * .165f - U * .205f, w, Rt * -.7f - U, F * -.07f);
         break;
-      case HD_TONGS: {
-        float a = t0 * 1.4f + id;
-        for (int q = 0; q < 2; q++) {
-          float z = q ? 1.f : -1.f;
-          reach(q, ch + F * (.36f + .05f * sinf(a * (q ? 1.f : .7f))) + Rt * (z * .15f + .06f * sinf(a * .6f)) - U * (.26f - .03f * sinf(a * 2.1f)), w,
-                Rt * z * .8f - U, U * -.07f);
-        }
-        lk = lerpM(lk, norm(F * .8f - U * .5f), w * .5f * (1 + sinf(a * .3f)));
-        break;
-      }
       case HD_LIMP: {
         float d = .5f + .5f * sinf(n.phase);
         for (int q : {J_CHEST, J_NECK, J_HEAD, J_SHL, J_SHR, J_ELL, J_ELR, J_HAL, J_HAR, J_PML, J_PMR})
@@ -657,7 +715,7 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
       default:
         break;
     }
-  if (n.talk > 0 && n.hold != HD_PAPER && n.hold != HD_CAMERA) {
+  if (n.talk > 0 && n.hold < HD_RIBBON && n.hold != HD_PAPER && n.hold != HD_CAMERA && n.hold!=HD_CASCADE && n.hold!=HD_DRIP && n.hold!=HD_TONGS && n.hold!=HD_ORDER) {
     float t = t0 * 2.3f + id;
     for (int q = 0; q < 2; q++) {
       if ((!q && L.hold) || (q && left)) continue;
@@ -699,6 +757,29 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
   if ((n.kit & KT_DOG) && !(n.kit & KT_UMBRELLA && left)) {
     vec3 d = norm(n.pet - n.p);
     reach(0, j[J_HIPL] - Rt * .12f + d * .16f + U * .05f, 1, -F - U * .4f - Rt * .4f, Rt * .07f);
+  }
+  // The right hand supports the load. The left stays free to gesture,
+  // work a ladle, or inspect a receiver without detaching the luggage.
+  if (L.streetRole && StreetCast::occupied(L) && StreetCast::carrying(n)) {
+    const auto gear=StreetCast::gear(L.streetRole);
+    float wave=sinf(n.phase)*sat(n.speed);
+    if(gear==StreetCast::Pennant) {
+      reach(1,ch+(F*.25f+Rt*.29f+U*(.036f+wave*.020f))*sc,1,Rt-U, -Rt*.095f);
+    } else if(gear==StreetCast::Tray) {
+      reach(1,ch+(F*.315f+Rt*.082f-U*(.185f+.012f*wave))*sc,1,Rt-U,U*.090f);
+      if(n.hold==HD_STIR) {
+        float a=t0*3.f+n.id;
+        reach(0,ch+(F*(.295f+.035f*cosf(a))-Rt*(.055f-.045f*sinf(a))+U*.087f)*sc,w,-Rt-U,-U*.086f);
+        lk=norm(lk-U*(.65f*w));
+      }
+    } else {
+      float show=gear==StreetCast::Lantern?.6f+.35f*sinf(.68f*t0+n.id):0.f;
+      reach(1,j[J_SHR]+(Rt*(.12f+.03f*L.bulk)-U*(.495f-.28f*show)+F*(.084f+.04f*wave+.285f*show))*sc,1,Rt-F-U*.25f,-Rt*.101f);
+      if(n.hold==HD_CHECK) {
+        reach(0,ch+(F*.255f-Rt*.154f+U*(.046f+.033f*sinf(1.7f*t0+n.id)))*sc,w,-Rt-U,Rt*.088f);
+        lk=norm(lk+(F*.3f-Rt*.30f-U*.45f)*w);
+      }
+    }
   }
   j[J_LOOK] = j[J_HEAD] + norm(lk) * (.2f * sc);
   return k;
@@ -762,6 +843,60 @@ static void leash(MB &b, vec3 a, vec3 c) {
   }
 }
 
+// A rain canopy is often the largest visible part of a nearby crowd
+// member. Share the scallop, silhouette and panel colours at every distance.
+// This runs on the cast workers too, so no renderer or simulation state here.
+static void rainCanopy(MB &b,const NpcS &n,const Look &l,vec3 hand,vec3 head,vec3 fwd,bool fine){
+  const vec3 ax=norm(vec3{0,1,0}+fwd*.115f),h=hand-ax*.096f;
+  vec3 apex=h+ax*.922f;
+  apex+=ax*std::max(0.f,head.y+.303f-apex.y);
+  const vec3 right=norm(cross(ax,fwd)),fw=cross(ax,right);
+  const unsigned pattern=(unsigned(n.id)*5u+unsigned(l.style))%9u;
+  constexpr unsigned ripstop[]={0x192138,0x243147,0x1f3842,0x882c38,0x1e504c,0xc28323,0x3a5387,0x37313f,0x4c263f};
+  constexpr unsigned selvedge[]={0x5fdce5,0xaecaf0,0x55d6a4,0xffac66,0xeccd8a,0xffdd94,0x71ddff,0xd4c4fc,0xef82b4};
+  auto metal=S(0x838991,M_METAL,.27f,0,.79f),black=S(0x141920,M_RUBBER,.47f),paint=S(selvedge[pattern],M_METAL,.35f,.036f,.48f);
+  b.st=metal;b.cyl(h,apex+ax*.028f,.007f,.005f,6,false);
+  b.st=black;b.cyl(h,h+ax*.136f,.012f,.014f,7);
+  if(fine){
+    b.cyl(apex-ax*.24f,apex-ax*.197f,.017f,.012f,8);
+    b.st=paint;b.cyl(h+ax*.12f,h+ax*.134f,.0145f,.0145f,7);
+    b.cyl(apex-ax*.015f,apex+ax*.046f,.024f,.012f,8);
+  }
+  const int panels=8,cols=fine?4:1,rows=fine?6:2;
+  for(int k=0;k<panels;k++){
+    const vec3 a=right*cosf(TAU*k/panels)+fw*sinf(TAU*k/panels);
+    const vec3 c=right*cosf(TAU*(k+1)/panels)+fw*sinf(TAU*(k+1)/panels);
+    auto at=[&](float u,float v){
+      float sag=4*u*(1-u);
+      return apex+lerpM(a,c,u)*(.568f*v*(1+.024f*sag))-ax*(.026f*v+.17f*v*v+.013f*v*sag);
+    };
+    // Each fabric quadrant has a slight tension crease riding over the rib.
+    vec3 col=rgb(ripstop[pattern])*(k%2?.83f:1.f);
+    if(pattern%4==0 && (k==1||k==5))col=lerpM(col,paint.col,.28f);
+    b.st=S(col,M_GARB,.42f,0,.219f);
+    auto start=uint32_t(b.out->v.size());
+    for(int y=0;y<=rows;y++)for(int x=0;x<=cols;x++){
+      float u=float(x)/cols,v=float(y)/rows;
+      vec3 d=norm(lerpM(a,c,u));
+      vec3 nn=norm(ax+d*(.05f+.61f*v)+(c-a)*((.5f-u)*.25f*v));
+      b.vert(at(u,v),nn,{.43f*u,.58f*v});
+    }
+    b.grid(start,rows,cols);
+    if(!fine)continue;
+    b.st=black;b.cyl(apex-ax*.212f,at(0,.58f)-ax*.009f,.004f,.003f,4,false);
+    for(int k0=0;k0<rows;k0++){
+      b.st=metal;
+      b.cyl(at(0,k0/float(rows))-ax*.005f,at(0,(k0+1)/float(rows))-ax*.005f,.0032f,.0028f,4,false);
+    }
+    b.st=paint;
+    for(int x=0;x<cols;x++){
+      float u=float(x)/cols,w=(x+1.f)/cols;
+      b.quad(at(u,1)+ax*.001f,at(w,1)+ax*.001f,at(w,.984f)+ax*.001f,at(u,.984f)+ax*.001f);
+    }
+    b.cyl(at(0,.979f),at(0,1.016f),.006f,.0046f,6);
+  }
+}
+
 // What n has in his hands. k is his skeleton after personSkel.
 static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap &s, bool fine) {
   const vec3 F = yawDir(n.yaw), U{0, 1, 0}, Rt{-F.z, 0, F.x}, *j = k.j;
@@ -769,6 +904,7 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
   const int ha = left ? J_HAL : J_HAR;
   const float S0 = left ? -1.f : 1.f;
   const bool up = n.pose == PK_NONE || n.pose == PK_SIT;
+  if(L.streetRole) StreetCast::props(b,n,L,k,s,fine);
   // Show the receiver while it is still low, before the hand crosses the chest.
   const bool phone = n.hold == HD_CALL || n.hold == HD_TEXT;
   if (up && n.phone > (phone ? .10f : .50f)) switch (n.hold) {
@@ -808,18 +944,27 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
         if (!fine)
           b.box({0, 0, 0}, {.051f, .010f, .022f});
         else {
-          b.roundBox({0, 0, 0}, {.053f, .010f, .022f}, .004f);
-          b.st = S(0xa6b1b8, M_METAL, .34f, 0, .63f);
-          b.roundBox({0, .007f, 0}, {.051f, .004f, .0215f}, .003f);
-          b.st = S(0x13181c, M_RUBBER, .56f);
-          b.box({.043f, .011f, 0}, {.0016f, .0006f, .008f});
-          b.box({.019f, .011f, 0}, {.016f, .0007f, .017f});
-          for (int i = 0; i < 4; i++)
-            for (int k = -1; k <= 1; k++) b.box({-.013f - i * .009f, .011f, k * .011f}, {.0026f, .0012f, .004f});
-          b.st = S(0x99ccaa, M_GLOW, .3f, n.hold == HD_TEXT ? .33f : .04f);
-          b.box({.019f, .0118f, 0}, {.013f, .0003f, .015f});
-          b.st = S(0x455665, M_PLAIN, .43f);
-          b.roundBox({-.008f, -.009f, 0}, {.038f, .002f, .0175f}, .0015f);
+          // Smoked glass over a narrow old-stock handset, side rails and a
+          // rear pickup lens. Keep the legacy 106 mm grip and ear contact.
+          b.st=S(0x82919b,M_METAL,.29f,0,.69f);
+          b.roundBox({0,0,0},{.053f,.0072f,.022f},.0044f);
+          b.st=S(0x101822,M_METAL,.12f,0,.53f);
+          b.roundBox({0,.0063f,0},{.0515f,.0021f,.0215f},.002f);
+          b.st=S(0x144553,M_GLOW,.16f,reading?.28f:.037f);
+          b.box({-.0005f,.00855f,0},{.044f,.0002f,.019f});
+          if(reading){
+            for(int i=0;i<5;i++){
+              float z=i%2?.004f:-.004f;
+              b.st=S(i%2?0x4ce4d4:0xee8580,M_GLOW,.29f,.22f);
+              b.box({.028f-i*.013f,.00886f,z},{.0038f,.00012f,.012f-(i%3)*.002f});
+            }
+          }
+          b.st=S(0x0d1524,M_PLAIN,.35f);
+          b.roundBox({0,-.006f,0},{.051f,.002f,.021f},.0018f);
+          b.st=S(0x364854,M_METAL,.21f,0,.84f);
+          for(float z:{-.010f,.002f})b.cyl({.039f,-.008f,z},{.039f,-.0103f,z},.0057f,.0053f,9);
+          b.st=S(0x08262c,M_METAL,.09f,0,.74f);
+          for(float z:{-.010f,.002f})b.cyl({.039f,-.0103f,z},{.039f,-.0106f,z},.0041f,.0041f,9);
         }
         b.X = save;
         break;
@@ -830,6 +975,64 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
         b.cyl(c, c + F * .05f, .0042f, .0042f, 4);
         b.st = S(0xff6a20, M_GLOW, .5f, 1.2f);
         b.cyl(c + F * .05f, c + F * .056f, .0045f, .004f, 4);
+        break;
+      }
+      case HD_RIBBON:case HD_MITTS:case HD_CHART:case HD_FAN:
+        WalkActs::props(b,n,L,k,s,fine);
+        break;
+      case HD_CASCADE: {
+        StreetShow show(s.t,n,L);
+        for(int i=0;i<3;i++){
+          vec3 pos=show.ball(i);
+          b.st=S(i==0?0xff5478:i==1?0x55ffe9:0xffb032,M_GLOW,.31f,.95f);
+          b.ball(pos,{.056f,.056f,.056f},fine?12:7,fine?8:4);
+          if(fine){
+            float angle=(show.t+i*2.7f)*(i==1?-8.8f:9.55f);
+            vec3 axis=norm(U*cosf(angle)+Rt*sinf(angle)+F*.29f);
+            b.st=S(0xffedc6,M_GLOW,.31f,.89f);
+            b.cyl(pos-axis*.005f,pos+axis*.005f,.059f,.059f,12,false);
+            b.st=S(0x282534,M_METAL,.25f,0,.68f);
+            b.cyl(pos+axis*.054f,pos+axis*.058f,.016f,.013f,8);
+          }
+        }
+        break;
+      }
+      case HD_TONGS:
+      case HD_DRIP:
+      case HD_SIP: {
+        bool grill=n.hold==HD_TONGS,drink=n.hold==HD_SIP;
+        int q=drink?(left?0:1):grill?0:1;
+        vec3 p=StreetHands::grip(j,q,L,.053f)-U*.052f;
+        vec3 straw=U*.096f-F*.022f;
+        if(drink){
+          float sip=StreetHands::sip(s.t,n.id);
+          vec3 mouth=j[J_HEAD]+norm(j[J_LOOK]-j[J_HEAD])*(.093f*L.scale)-U*(.061f*L.scale);
+          vec3 delta=mouth-(p+U*.117f);
+          // Flexible straw follows the lower lip without stretching when
+          // an interrupted sip lowers the cup.
+          straw=lerpM(straw,delta*(std::min(1.f,.132f/std::max(.001f,len(delta)))),sip*smooth(.8f,1,n.phone));
+        }
+        if(fine)Kit::counterCup(b,p,grill?0xbb462b:0x228d87,.117f,straw);
+        else {
+          b.st=S(0x9be5da,M_PLAIN,.52f);
+          b.cyl(p,p+U*.12f,.034f,.046f,6);
+        }
+        if(grill){
+          vec3 c=StreetHands::grip(j,1,L,.026f);
+          float squeeze=.5f+.5f*sinf(s.t*5.08f+n.id*2);
+          // Keep the jaws of the tongs above the grate through the sweep.
+          float lift=.5f-.5f*cosf(s.t*5.08f+n.id*2);
+          float goal=n.p.y+1.233f+.033f*lift+.087f*StreetHands::offer(n.a);
+          float drop=clampf(c.y-goal,-.056f,.172f);
+          float length=sqrtf(.254f*.254f-drop*drop);
+          for(float z:{-1.f,1.f}){
+            vec3 tip=c+F*length-U*drop+Rt*((.018f+.013f*squeeze)*z);
+            b.st=S(0xc0c4c8,M_METAL,.3f,0,.9f);
+            b.cyl(c-F*.068f,tip,.008f,.006f,6,false);
+            b.st=S(0x1f1b1a,M_RUBBER,.53f);
+            b.cyl(tip,tip+F*.039f-U*.013f,.012f,.011f,7);
+          }
+        }
         break;
       }
       case HD_EAT: {
@@ -843,16 +1046,27 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
         break;
       }
       case HD_CAMERA: {
-        vec3 c = (j[J_HAL] + j[J_HAR]) * .5f;
-        c = lerpM(c, j[J_HEAD] + F * .17f, .6f);
+        vec3 c=(StreetHands::grip(j,0,L,.034f)+StreetHands::grip(j,1,L,.034f))*.5f;
+        float pitch=lerpM(-.32f,.043f,smooth(.62f,.98f,n.phone))+.026f*sinf(s.t*1.6f+n.id);
         mat4 X = b.X;
-        b.X = mTrans(c) * mQuat(qbasis(F, U));
+        b.X = mTrans(c) * mQuat(qbasis(norm(F+U*pitch),U));
         b.st = S(0x202226, M_PLAIN, .4f);
-        b.box({0, 0, 0}, {.030f, .040f, .065f});
+        if(fine)b.roundBox({0,0,0},{.030f,.040f,.065f},.008f);
+        else b.box({0,0,0},{.030f,.040f,.065f});
         b.st = S(0xb8bcc0, M_METAL, .3f, 0, .7f);
         b.cyl({.03f, 0, 0}, {.065f, 0, 0}, .028f, .026f, 8);
+        if(fine){
+          b.st=S(0x0f1015,M_RUBBER,.48f);
+          b.cyl({.038f,0,0},{.056f,0,0},.030f,.029f,16);
+          b.cyl({.064f,0,0},{.073f,0,0},.027f,.027f,16);
+          b.st=S(0x18394a,M_METAL,.095f,0,.91f);
+          b.ball({.072f,0,0},{.004f,.022f,.022f},16,7);
+          b.st=S(0x727c80,M_METAL,.31f,0,.61f);
+          b.cyl({.008f,.038f,-.039f},{.008f,.049f,-.039f},.013f,.013f,10);
+          b.roundBox({.003f,.044f,0},{.022f,.009f,.021f},.005f);
+        }
         float u = fmodf(s.t * .29f + n.id * .43f, 1.f);
-        if (u < .02f) {
+        if (u < .02f && n.phone>.89f) {
           b.st = S(0xffffff, M_GLOW, .5f, 9);
           b.box({.034f, .032f, .04f}, {.006f, .02f, .03f});
         }
@@ -894,37 +1108,11 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
         }
         break;
       }
-      case HD_TONGS: {
-        vec3 c = j[J_HAR] + F * .04f;
-        b.st = S(0xc0c4c8, M_METAL, .3f, 0, .9f);
-        for (float z : {-.012f, .012f}) b.cyl(c, c + F * .20f - U * .06f + Rt * z, .005f, .005f, 4, false);
-        break;
-      }
       default:
         break;
     }
-  if (n.kit & KT_UMBRELLA && up && len2(j[J_HEAD]-gLens)>2.89f) {  // eight ribs, tipped a little forward
-    static const unsigned col[] = {0x17181c, 0x17181c, 0x1c2438, 0x6a1a20, 0x1f3a2c, 0xc8a020, 0x24407a, 0x2a2a2e};
-    vec3 ax = norm(U + F * .12f), h = j[ha] - ax * .10f, t = h + ax * .92f;
-    if (t.y < j[J_HEAD].y + .30f) t = t + ax * (j[J_HEAD].y + .30f - t.y);
-    b.st = S(0x9a9ea2, M_METAL, .3f, 0, .8f);
-    b.cyl(h, t + ax * .05f, .007f, .006f, 5, false);
-    b.st = S(0x2a1a12, M_WOOD, .5f);
-    b.cyl(h, h + ax * .10f, .013f, .013f, 6);
-    vec3 e = norm(cross(ax, F)), f = cross(e, ax);
-    b.st = S(col[(unsigned)n.id * 5 % 8], M_CLOTH, .55f);
-    const int N = fine ? 8 : 6;
-    for (int i = 0; i < N; i++) {
-      float p = TAU * i / N, q = TAU * (i + 1) / N;
-      auto R0 = [&](float a, float r, float d) { return t + (e * cosf(a) + f * sinf(a)) * r - ax * d; };
-      vec3 a0 = R0(p, .32f, .05f), a1 = R0(q, .32f, .05f), c0 = R0(p, .56f, .19f), c1 = R0(q, .56f, .19f);
-      uint32_t v = b.vert(t, ax, {0, 0});
-      b.vert(a0, a0 - h, {0, 0});
-      b.vert(a1, a1 - h, {0, 0});
-      b.tri(v, v + 2, v + 1);
-      b.quad(a0, a1, c1, c0);
-    }
-  }
+  if(n.kit & KT_UMBRELLA && up && len2(j[J_HEAD]-gLens)>2.89f)
+    rainCanopy(b,n,L,j[ha],j[J_HEAD],F,fine);
   if (n.kit & KT_PRAM && up) {
     static const unsigned col[] = {0x24407a, 0x6a1a20, 0x2f4a3a, 0x26262c};
     mat4 X = b.X;
@@ -1103,7 +1291,7 @@ struct Cast {
     }
     if (kit.face && kit.face->cached) {  // the stiff part of the head is a mesh of its own, placed as drawPerson would
       const vec3 rise = norm(sk.j[J_NECK] - sk.j[J_CHEST]) * HEAD_UP, hd = sk.j[J_HEAD] + rise, fw = norm(sk.j[J_LOOK] + rise - hd), hu = norm(projPlane(norm(hd - sk.j[J_NECK]), fw));
-      placeHead(*kit.face, frame(fw, hu, cross(fw, hu), hd, L.fem ? .95f : 1));
+      placeHead(*kit.face, frame(fw, hu, cross(fw, hu), hd, NeonPortrait::headSize(L)));
     }
     if (kit.lod < 2) post();
     for (kit.only = split; kit.only < 6; kit.only += split ? 1 : 6) {
@@ -1304,8 +1492,12 @@ struct Life {
     AC_WATCH,
     AC_COPS,
     AC_MAP,
-    AC_REST
+    AC_REST,
+    AC_GUIDE, AC_CHECK, AC_SERVE, AC_WAIT, AC_OFFER, AC_CASCADE, AC_CROWD,
+    AC_RIBBON, AC_MITTS, AC_CHART, AC_FAN, AC_FILM, AC_MEET
   };
+  static bool sideAct(int a){return a>=AC_RIBBON&&a<=AC_FAN;}
+  static int actHold(int a){return int(HD_RIBBON)+(a-AC_RIBBON);}
   struct Call {
     vec3 p;
     float t;
@@ -1325,7 +1517,10 @@ struct Life {
     const Lines *lines = nullptr;  // lk: his clothes in gWardrobe. lead: of a pair, the one who picks the way. pal: who sits next to him. by: who floored him.
                                    // mood: gets up angry. lines: what he will say when it sinks in. pose: for a puppet
     Call report{};  // Dodging traffic can change "from" during the call. Keep the original incident together.
-    float cheerPose = 0, clapPose = 0;
+    bool brew=false;
+    int focus=-1,focusId=-1;
+    float nextStop=0;
+    float cheerPose = 0, clapPose = 0, handOff = 0, handSide = 0;
     float lat = 0, t = 0, think = 0, stopT = 20, stun = 0, cool = 0, hp = 1, cheer = 0, clap = 0, phone = 0, talk = 0, gaze = 0, hype = 0, hypeT = 0,
           guts = .5f, stuck = 0, limp = 0, a = 0, b = 0, face = 0, bite = 0, eyeT = 0, dread = 0, downT = 0, fuss = 0, slow = 1, petYaw = 0, petPh = 0,
           petV = 0, gy = 0, sexA = 0;
@@ -1340,6 +1535,7 @@ struct Life {
     float yaw;
     int who = -1;
     float cool = 0;
+    bool brew=false;
   };  // a place to do something: see survey()
   enum SiteKind {
     ST_SEAT,
@@ -1376,6 +1572,11 @@ struct Life {
   bool wasBailed = false;
   const char *heard[32] = {};
   int heardAt = 0;
+  struct Reply {
+    int a=-1,b=-1,idA=0,idB=0;
+    float after=0;
+    const Overheard *line=nullptr;
+  } reply;
   std::vector<Call> calls;  // people who got through to the police: where the trouble was, and when (gTime). The police module empties it
 
   template <class T>
@@ -1418,10 +1619,21 @@ struct Life {
       {1.19f,1.02f,.75f}, {1.02f,1.25f,1.15f}, {1.12f,1.21f,.89f},
       {.92f,.86f,.69f}, {.97f,1.06f,.74f}, {.98f,.86f,.65f},
       {.89f,.78f,.51f}, {.78f,.74f,.60f}, {1.03f,1.05f,.82f},
-      {.74f,.72f,.55f}, {.70f,.68f,.53f}, {.76f,.79f,.65f}
+      {.74f,.72f,.55f}, {.70f,.68f,.53f}, {.76f,.79f,.65f},
+      {.43f,.39f,.31f}, {1.19f,1.31f,1.28f}
     };
-    auto mix=foot[districtAt(p)];
+    static_assert(sizeof(foot)/sizeof(*foot)==DS_COUNT);
+    const int ds=districtAt(p);
+    auto mix=foot[ds];
     float a=hourly(gEnv.hour,mix.day,mix.evening,mix.night);
+    // Shift change at ten and two. Homes, late trade and shelter also
+    // change how busy a pavement feels after midnight.
+    float h=gEnv.hour;
+    float shift=1-smooth(.10f,1.3f,std::min(fabsf(h-22),fabsf(h-2)));
+    if(ds==DS_RUSTLINE||ds==DS_CINDERFIELDS||ds==DS_BLACKWATER)a*=.86f+.48f*shift;
+    if(ds==DS_STACKS&&h<5)a*=.75f;
+    if(ds==DS_LANTERN_ROW||ds==DS_LOWMARKET)a*=1.08f;
+    if(ds==DS_ROOKERY&&fabsf(p.x-520)<42&&fabsf(p.z-963)<37)return a*1.12f;
     return a*(1-.14f*gEnv.rain);
   }
   void leave(Npc &n) {
@@ -1455,6 +1667,7 @@ struct Life {
   void reset() {
     for (int i = 0; i < NPC_N; i++)
       if (npc[i].on && !((npc[i].want == 0 || npc[i].mode == M_PUPPET) && len(npc[i].p - me) < 60)) drop(i);
+    reply=Reply{};
     sites.clear();
     seenVer = -1;
     for (Bird &b : bird) b.st = -1;
@@ -1516,6 +1729,12 @@ struct Life {
     wantIn=std::min(NPC_N-10.f,inner*.83f);
     for(rOut=150;rOut>90 && (mass(rOut)-inner)*.71f>FAR_N-20;rOut-=6){}
     wantFar=clampf((mass(rOut)-inner)*.71f,0,FAR_N-20.f);
+    // The usual radius grows until the actor budget is full. Cap the
+    // heritage quarter separately so widening the radius cannot undo the quiet.
+    if(districtAt(me)==DS_OLD_TOWN) {
+      wantIn=std::min(wantIn,50.f);
+      wantFar=std::min(wantFar,211.f);
+    }
     nearWalk.clear(); farWalk.clear();
     auto add=[&](std::vector<WalkSlice>&pool,const Run &u,float lo,float hi){
       lo=std::max(0.f,lo); hi=std::min(hi,at(u.link).len);
@@ -1564,12 +1783,14 @@ struct Life {
     n.p = p;
     n.dir = l.d;
     n.yaw = toYaw(l.d);
-    const bool family=(gEnv.hour>6 && gEnv.hour<20.5f && districtAt(p)!=DS_LANTERN_ROW);
+    const int ds=districtAt(p);
+    const bool lateMarket=ds==DS_STACKS||ds==DS_LOWMARKET||ds==DS_ROOKERY;
+    const bool family=(gEnv.hour>6 && (gEnv.hour<20.5f || (lateMarket&&gEnv.hour<23.5f)) && ds!=DS_LANTERN_ROW);
     cast(n, family && r.chance(.05f));
     n.sp = n.want;
     n.v = l.d * n.want;
     n.gy = p.y;
-    if (!(n.jog || n.kit || n.tourist || !r.chance(.24f))) {
+    if (!(n.jog || (n.kit&~KT_UMBRELLA) || n.tourist || !r.chance(.26f))) {
       int m = slot();
       vec3 e = p + side(l.d) * (lat > 0 ? -.72f : .72f);
       if (m >= 0 && stand(e) && !crowded(e,.69f,i) && carAt(e,.43f)<0) {
@@ -1582,7 +1803,7 @@ struct Life {
         o.gy = e.y;
         o.dir = l.d;
         o.yaw = n.yaw;
-        o.look = randomLook(r);
+        o.look = companion(ds);
         if (o.look.bag > 1) o.look.bag = 0;
         o.look.hold = 0;
         o.want = n.want = std::min(n.want, 1.25f);
@@ -1591,11 +1812,11 @@ struct Life {
         o.sp = n.sp;
         o.guts = r.f();
         o.lk = gWardrobe.put(o.look);
-        if (gEnv.rain > .3f && r.chance(.6f)) shelter(o);
+        if (gEnv.rain > .3f && !(n.kit&KT_UMBRELLA) && r.chance(.6f)) shelter(o);
       }
     }
     // A kid with its parent, trotting along just behind.
-    if (family && r.chance(.26f)) {
+    if (family && n.look.scale>.86f && !n.tourist && r.chance(gEnv.hour<20.5f?.26f:.13f)) {
       int c = slot();
       if (c >= 0) {
         vec3 q = p - l.d * .85f + side(l.d) * (lat > 0 ? -.55f : .55f);
@@ -1655,12 +1876,26 @@ struct Life {
     }
     n.hold = HD_NONE;
   }
+  // Keep the companion's hands free for conversation. No new props
+  // or other roster changes when a pair crosses a district line.
+  Look companion(int ds) {
+    auto job=StreetCast::select(ds,r);
+    Look l=StreetCast::dress(job,r);
+    if(StreetCast::occupied(l)) {
+      for(auto k:StreetCast::pools[ds].pick) {
+        auto g=StreetCast::gear(k);
+        if(g==StreetCast::None||g>StreetCast::Tray) {l=StreetCast::dress(k,r); break;}
+      }
+    }
+    return l;
+  }
   // Makes somebody of him: clothes, pace, temper and what he carries, by place and hour.
   void cast(Npc &n, bool kid = false) {
     const vec3 p = n.p;
     const int ds = districtAt(p), kind = at(n.link).kind;
     const float h = gEnv.hour, u = r.f();
-    const bool light = h > 6.2f && h < 20, times = ds == DS_LANTERN_ROW && p.x > 200;
+    // A night-only clock used to suppress all dog walkers and runners.
+    const bool walkingHour = (h>18 || h<1.6f || h>4.5f&&h<6.5f) && gEnv.rain<.82f;
     n.want = kid ? r.r(.85f, 1.15f) : r.r(1.05f, 1.62f);
     n.lat = clampf(n.lat, at(n.link).lo, at(n.link).hi);
     if (kid) {
@@ -1679,21 +1914,18 @@ struct Life {
       n.lk = gWardrobe.put(n.look);
       return;
     }
-    n.look = randomLook(r);
-    const bool green = kind == WalkNet::PATH || kind == WalkNet::DRIVE || kind == WalkNet::PIER,
+    const auto job=StreetCast::select(ds,r);
+    n.look=StreetCast::dress(job,r);
+    n.want*=StreetCast::pools[ds].pace;
+    const bool green = kind == WalkNet::PATH || kind == WalkNet::DRIVE || kind == WalkNet::PIER || ds==DS_GREENHOLLOW,
                home = kind == WalkNet::TOWN || ds == DS_STACKS || ds == DS_CURRENT;
-    if ((ds==DS_RUSTLINE || ds==DS_CINDERFIELDS || ds==DS_BLACKWATER) && u<.32f)
-      n.look=roleLook(RL_WORKER,r);
-    else if (ds==DS_GLASSWORKS && u<.16f)
-      n.look=roleLook(RL_NURSE,r);
-    else if ((ds==DS_LOWMARKET || ds==DS_CURRENT) && u<.13f)
-      n.look=roleLook(RL_COURIER,r);
-    else if ((times || ds == DS_SPAN) && u < .34f) {
-      n.look = roleLook(RL_TOURIST, r);
-      n.tourist = true;
-    } else if (ds == DS_SPIRE_CORE && u < (light?.49f:.25f))
-      n.look = roleLook(RL_CLERK, r);
-    else if (light && u < (kind == WalkNet::DRIVE ? .55f : green ? .20f : home ? .05f : ds == DS_SPAN ? .5f : .012f)) {
+    if(job!=StreetCast::Visitor) {
+      n.tourist=job==StreetCast::Sightseer||job==StreetCast::Traveller;
+      if(StreetCast::occupied(n.look))n.kit|=KT_LEFT;
+      if(n.look.age>.55f)n.want*=.87f;
+      if(job==StreetCast::Runner||job==StreetCast::Courier)n.want*=1.14f;
+    }
+    else if (walkingHour && u < (green ? .36f : home ? .23f : ds == DS_SPAN ? .29f : .065f)) {
       Look &l = n.look;
       l = citizenLook(r);
       l.topT = r.chance(.5f) ? 0 : 6;
@@ -1711,29 +1943,29 @@ struct Life {
       l.bulk = std::min(l.bulk, 1.02f);
       n.jog = true;
       n.want = r.r(2.7f, 3.5f);
-    } else if (u > (green || home ? .84f : .965f) && light) {
+    } else if (u > (green || home ? .66f : .915f) && walkingHour) {
       n.kit = KT_DOG;
       n.look.bag = n.look.bag > 1 ? 0 : n.look.bag;
       n.look.hold = 0;
       n.pet = n.p + n.dir * .8f;
       n.petYaw = n.yaw;
       n.want = r.r(.95f, 1.2f);
-    } else if (u > (green || home ? .74f : .945f) && light) {
+    } else if (u > (green || home ? .57f : .898f) && h>18 && h<21.6f && gEnv.rain<.2f) {
       n.kit = KT_PRAM;
       n.look = citizenLook(r);
       n.look.bag = n.look.hold = 0;
       n.want = r.r(.95f, 1.2f);
     }
     n.guts = r.f();
-    n.jay = r.chance(.42f);
-    n.stopT = r.r(3, 38);
+    n.jay = r.chance(ds==DS_OLD_TOWN?.07f:ds==DS_GLASSWORKS?.22f:.42f);
+    n.stopT = n.tourist||ds==DS_ROOKERY||ds==DS_OLD_TOWN?r.r(3,18):r.r(3,38);
     n.phase = r.r(0, 6);
     if (n.look.bag == 2 || n.look.bag == 3) n.kit |= KT_LEFT;
-    if (gEnv.rain > .3f && !n.jog) {
+    if (gEnv.rain > .3f && !n.jog && !StreetCast::occupied(n.look)) {
       if (r.chance(.68f))
         shelter(n);
       else
-        n.want = std::min(2.05f, n.want * 1.4f);
+        n.want = std::min(2.05f, n.want * (ds==DS_OLD_TOWN?1.06f:1.32f));
     }
     if (!n.kit && !n.look.hold && r.chance(.07f)) {
       n.hold = HD_CALL;
@@ -1838,12 +2070,15 @@ struct Life {
           vec3 f = yawDir(q.yaw), s = side(f);
           if (q.kind == PR_PHONE)
             put(ST_BOOTH, q.p + f * .74f, wrapPi(q.yaw + PI));
-          else if (q.kind == PR_HOTDOG) {
-            put(ST_VEND, q.p + f * .1f - s * .86f, wrapPi(q.yaw + PI / 2));
-            for (float x : {-.35f, .45f}) put(ST_COUNTER, q.p + f * x + s * 1.02f, wrapPi(q.yaw - PI / 2));
-          } else if (q.kind == PR_CART) {
-            put(ST_VEND, q.p + f * .1f + s * .10f, wrapPi(q.yaw - PI / 2));
-            for (float x : {-.4f, .45f}) put(ST_COUNTER, q.p + f * x - s * 1.42f, wrapPi(q.yaw + PI / 2));
+          else if (q.kind==PR_HOTDOG || q.kind==PR_CART) {
+            Kit::Counter window{q.kind,q.p,q.yaw};
+            put(ST_VEND,window.cook(),toYaw(window.face()));
+            sites.back().brew=q.kind==PR_CART;
+            for(float end:{-1.f,1.f}) {
+              vec3 place=window.queue(end);
+              put(ST_COUNTER,place,toYaw(window.cook()-place));
+              sites.back().brew=q.kind==PR_CART;
+            }
           } else if (q.kind == PR_NEWSSTAND)
             for (float z : {-1.f, .2f, 1.2f}) put(ST_NEWS, q.p + f * 1.15f + s * z, wrapPi(q.yaw + PI));
           else if (q.kind == PR_SHELTER) {
@@ -1865,7 +2100,10 @@ struct Life {
     for (auto &n : folk())
       if (n.on && n.site >= 0) {
         n.site = n.site < (int)to.size() ? to[n.site] : -1;
-        if (n.site < 0 && n.mode != M_WALK) resume(n);
+        if (n.site < 0) {
+          n.vendor=false;
+          if(n.mode==M_STAND||n.mode==M_ACT||n.mode==M_GO||n.mode==M_SIT)resume(n);
+        }
       }
   }
   // The regulars of the skate block, who are always there.
@@ -1874,6 +2112,7 @@ struct Life {
     float yaw;
     int act, mode;
     bool fan;
+    StreetCast::Job job=StreetCast::Visitor;
   };
   static const std::vector<Post> &posts() {
     static const std::vector<Post> o = {
@@ -1888,7 +2127,43 @@ struct Life {
       {HX_Block.p+vec3{1,0,-28}, -1.7f, AC_WATCH, M_STAND, true},
       {HX_Block.p+vec3{3,0,-28}, -1.9f, AC_WATCH, M_STAND, true},
       {HX_Block.p+vec3{5,0,16}, -2.8f, AC_WATCH, M_STAND, true},
-      {HX_Block.p+vec3{-15,0,16}, -1.0f, AC_WATCH, M_STAND, true}
+      {HX_Block.p+vec3{-15,0,16}, -1.0f, AC_WATCH, M_STAND, true},
+      // Small after-hours shows leave both aprons and routes to the
+      // station clear. Their audience is drawn from the passing crowd.
+      {{-905,CURB,285},-.35f,AC_CASCADE,M_STAND,false,StreetCast::Dancer},
+      {{503,CURB,970},.67f,AC_CASCADE,M_STAND,false,StreetCast::Dancer},
+      {{40,CURB,302},.13f,AC_CASCADE,M_STAND,false,StreetCast::Dancer},
+      {{729,CURB,-204},1.63f,AC_CASCADE,M_STAND,false,StreetCast::Dancer},
+      {{64,CURB,-747},2.91f,AC_CASCADE,M_STAND,false,StreetCast::Dancer},
+      // Founders' Square. Leave the north-south pedestrian route, the
+      // statue plinth and the space in front of fast travel unobstructed.
+      {{-895,CURB,249},-1.91f,AC_GUIDE,M_STAND,false,StreetCast::Docent},
+      {{-893,CURB,251},-1.98f,AC_PHOTO,M_STAND,false,StreetCast::Sightseer},
+      {{-898,CURB,251},-1.69f,AC_PHOTO,M_STAND,false,StreetCast::Sightseer},
+      {{-896,CURB,252},-1.30f,AC_MAP,M_STAND,false,StreetCast::Heir},
+      {{-900,CURB,272},-1.57f,AC_PHOTO,M_STAND,false,StreetCast::Sightseer},
+      {{-917,CURB,277}, .08f,AC_OFFER,M_STAND,false,StreetCast::Books},
+      {{-915.6f,CURB,277.2f},-3.00f,AC_CHAT,M_STAND,false,StreetCast::Heir},
+      {{-883.1f,CURB,253},0,AC_REST,M_STAND,false,StreetCast::Lamp},
+      {{-889,CURB,284},2.68f,AC_WAIT,M_STAND,false,StreetCast::Keeper},
+      {{-882.8f,CURB,277.5f},.12f,AC_SHOP,M_STAND,false,StreetCast::Heir},
+      // Water tokens, a shared supper and two open-air repair stalls.
+      {{496,CURB,958},3.14f,AC_WAIT,M_STAND,false,StreetCast::Water},
+      {{497.35f,CURB,958.16f},-3.04f,AC_WAIT,M_STAND,false,StreetCast::Water},
+      {{498.7f,CURB,957.94f},3.02f,AC_WAIT,M_STAND,false,StreetCast::Roofer},
+      {{500,CURB,958.10f},-3.06f,AC_WAIT,M_STAND,false,StreetCast::Water},
+      {{501.4f,CURB,958.44f},-2.95f,AC_WAIT,M_STAND,false,StreetCast::Courier},
+      {{542.2f,CURB,960},3.14f,AC_SERVE,M_STAND,false,StreetCast::Kitchen},
+      {{542.1f,CURB,958.6f},2.84f,AC_SERVE,M_STAND,false,StreetCast::Kitchen},
+      {{540.5f,CURB,960.1f},-.03f,AC_CHAT,M_STAND,false,StreetCast::Roofer},
+      {{539.1f,CURB,960.8f},-.44f,AC_WAIT,M_STAND,false,StreetCast::Salvager},
+      {{496,CURB,975},-.04f,AC_CHECK,M_STAND,false,StreetCast::Repair},
+      {{497.6f,CURB,974.9f},3.03f,AC_CHAT,M_STAND,false,StreetCast::Salvager},
+      {{542,CURB,975.6f},3.08f,AC_OFFER,M_STAND,false,StreetCast::Roofer},
+      {{540.5f,CURB,975.7f},-.02f,AC_CHAT,M_STAND,false,StreetCast::Courier},
+      {{522,CURB,977},2.38f,AC_SERVE,M_STAND,false,StreetCast::Kitchen},
+      {{520.6f,CURB,978.1f},-.70f,AC_CHAT,M_STAND,false,StreetCast::Roofer},
+      {{527,CURB,967},.58f,AC_CHECK,M_STAND,false,StreetCast::Repair}
     };
     return o;
   }
@@ -1919,41 +2194,82 @@ struct Life {
       return d < 85 && !crowded(p, .6f) && (now || d > 60 || !seen(p));
     };
     const auto &ps = posts();
-    if (len(me - HX_Block.p) < 110)
-      for (size_t k = 0; k < ps.size(); k++) {
+    for (size_t k = 0; k < ps.size(); k++) {
+        if(len2(ps[k].p-me)>=85*85)continue;
         bool has = false;
         for (auto &n : folk()) has |= n.on && n.post == (int)k;
         if (has || !free_(ps[k].p)) continue;
-        int i = settle(ps[k].p, ps[k].yaw, ps[k].mode, ps[k].act);
+        vec3 p=ps[k].p;
+        bool local=ps[k].job!=StreetCast::Visitor;
+        // Never place a regular on a car, near the player, in debris or
+        // floating over a crater if the square has since been damaged.
+        if(local && (len2(p-me)<4||carAt(p,.55f)>=0||!stand(p)||fabsf(p.y-CURB)>.23f))continue;
+        int i = settle(p, ps[k].yaw, ps[k].mode, ps[k].act);
         if (i < 0) return;
         Npc &n = npc[i];
+        if(local){
+          n.look=StreetCast::dress(ps[k].job,r);
+          if(ps[k].act==AC_CASCADE) {
+            n.look.bag=0;
+            n.look.phones=true;
+            n.hold=HD_CASCADE;
+            n.phone=1;
+            // Each resident has a stage palette derived from the location.
+            static constexpr unsigned signs[]{0x61ffc5,0xffae43,0x44eaff,0xff68cd,0x7aff8d};
+            n.look.trim=rgb(signs[districtAt(p)%5]);
+          }
+          if(StreetCast::occupied(n.look))n.kit|=KT_LEFT;
+          n.tourist=ps[k].job==StreetCast::Sightseer;
+          n.gy=p.y;
+        }
         n.post = (int)k;
         n.fan = ps[k].fan;
         n.look.hold = 0;
         n.b = (float)(k % 3);
         n.lk = gWardrobe.put(n.look);
+        if(n.act==AC_CASCADE){
+          // A show that is already underway when the square streams in.
+          // Count these two against the usual walking budget, then let
+          // them drift back into that stream on separate timers.
+          int last=-1;
+          for(float angle:{-.87f,-.48f}){
+            vec3 q=p+yawDir(n.yaw+angle)*3.04f;
+            if(!free_(q)||len2(q-me)<2.25f||!stand(q)||fabsf(q.y-p.y)>.06f||carAt(q,.5f)>=0||
+               !W.clear(p+vec3{0,.9f,0},q+vec3{0,.9f,0}))continue;
+            int id=settle(q,toYaw(p-q),M_ACT,AC_CROWD);
+            if(id<0)break;
+            Npc &watch=npc[id];
+            watch.look=companion(districtAt(q));
+            watch.look.hold=watch.look.bag=0;
+            watch.gy=q.y;
+            watch.fuss=r.r(8.4f,15.f);
+            watch.lk=gWardrobe.put(watch.look);
+            if(last>=0){watch.pal=last;npc[last].pal=id;}
+            last=id;
+          }
+        }
       }
-    const float busy = sat(bustle(me)), h = gEnv.hour;
+    const float busy = sat(bustle(me));
     int sat_ = 0;
     for (auto &n : folk()) sat_ += n.on && n.site >= 0 && n.mode == M_SIT;
     for (size_t k = 0; k < sites.size(); k++) {
       Site &s = sites[k];
       if (s.who >= 0 || (s.cool > 0 && (s.cool -= 1) > 0) || !free_(s.p)) continue;
       if (s.kind == ST_VEND) {
-        if (h < 6 || (h > 23 && busy < .5f)) continue;
-        int i = settle(s.p, s.yaw, M_STAND, AC_VEND);
-        if (i < 0) return;
-        Npc &n = npc[i];
-        Look &l = n.look;
-        l = roleLook(RL_COOK, r);
-        l.top = rgb(r.chance(.5f) ? 0xf0ede4 : 0x3a5a8a);
-        l.topT = 0;
-        l.longS = r.chance(.5f);
-        l.hatT = 2;
-        l.hat = rgb(r.chance(.5f) ? 0xc21d1d : 0xe0b020);
-        l.wear = WR_APRON;
-        n.vendor = true;
-        n.hold = HD_TONGS;
+        vec3 position=s.p;
+        if(!stand(position)||len2(position-s.p)>.077f||carAt(position,.34f)>=0)continue;
+        int i=settle(position,s.yaw,M_STAND,AC_VEND);
+        if(i<0)return;
+        Npc &n=npc[i];
+        Look &l=n.look;
+        l=StreetCast::dress(s.brew?StreetCast::Diner:StreetCast::Cook,r);
+        l.top=rgb(s.brew?0x173b4c:0x462127);
+        l.top2=l.trim=rgb(s.brew?0x52e6bf:0xfa923d);
+        l.hatT=2;l.hat=l.trim*.69f;
+        l.wear=WR_APRON;l.hold=l.bag=0;
+        n.gy=position.y;
+        n.vendor=true;n.brew=s.brew;
+        n.hold=s.brew?HD_DRIP:HD_TONGS;
         n.phone = 1;
         n.site = (int)k;
         s.who = i;
@@ -1963,7 +2279,10 @@ struct Life {
         int i = settle(s.p, s.yaw, M_SIT, r.chance(.25f) ? AC_PAPER : r.chance(.2f) ? AC_BUY : AC_REST);
         if (i < 0) return;
         Npc &n = npc[i];
-        n.look.bag = n.look.bag == 1 ? 0 : n.look.bag;
+        n.look = companion(districtAt(s.p));
+        n.look.bag = n.look.hold = 0;
+        // A seated resident leaves pack and tools out of the seat back.
+        if(StreetCast::gear(n.look.streetRole)!=StreetCast::None)n.look.streetRole=0;
         n.site = (int)k;
         s.who = i;
         n.t = r.r(30, 160);
@@ -2149,6 +2468,11 @@ struct Life {
         vec3 a = flat((k < 0 ? me : per[k]->p) - n.p), rel = d * speed - (k < 0 ? flat(mv) : per[k]->v);
         float ww = dot(rel, rel), t = ww > 1e-3f ? clampf(dot(a, rel) / ww, 0, 2.4f) : 0, md = len(a - rel * t),
               R = k < 0 ? .8f : .66f + (per[k]->kit & (KT_PRAM | KT_DOG) ? .3f : 0) + (n.kit & KT_PRAM ? .2f : 0);
+        if(k>=0 && per[k]->mode==M_STAND && (per[k]->vendor||per[k]->act==AC_CASCADE))
+          R+=per[k]->vendor?.26f:.44f;
+        if(k>=0 && per[k]->mode==M_ACT && sideAct(per[k]->act))R+=.38f;
+        if(k>=0 && per[k]->mode==M_PUPPET && per[k]->pose==NW::Stop::detainedPose)
+          R+=per[k]->a>.95f?.28f:.93f;
         if (md < R) c += (R - md) / R * 2.4f / (.35f + t);
       }
       if (c < bc) {
@@ -2275,6 +2599,7 @@ struct Life {
   // Back to the ordinary business of the day.
   void resume(Npc &n) {
     if (!n.vendor) leave(n);
+    n.focus=n.focusId=-1;
     n.act = AC_NONE;
     n.hold = HD_NONE;
     n.t = n.a = n.b = 0;
@@ -2288,6 +2613,7 @@ struct Life {
     if (n.vendor) {
       n.mode = M_STAND;
       n.act = AC_VEND;
+      n.handOff=n.handSide=0;
       return;
     }
     if (n.post >= 0) {
@@ -2466,6 +2792,12 @@ struct Life {
     wasBailed = bailed;
     calling -= dt;
     for (const Event &e : gEvents.last) switch (e.type) {
+        case EV_PROP:
+          if(e.who>=0 && e.who<(int)W.props.size()){
+            int k=W.props[e.who].kind;
+            if(k==PR_HOTDOG||k==PR_CART)seenVer=-1;
+          }
+          break;
         case EV_SHOT:
           alarm(e.p, 44, L_GUN, 11);
           if (e.by == 0) report(e.p, 60, .3f);
@@ -2752,7 +3084,7 @@ struct Life {
   // What the owner has to say depends on what he has just lost.
   static const Lines &robbed(int car) {
     const int k = car >= 0 ? cars.v[car].kind : 0;
-    return k >= VK_SPORTBIKE ? L_JACKBIKE : k == VK_BUS ? L_JACKBUS : k == VK_TRUCK || k == VK_VAN ? L_JACKTRUCK : k == VK_POLICE ? L_JACKCOP : L_JACKED;
+    return twoWheeler(k) ? L_JACKBIKE : coachBus(k) ? L_JACKBUS : workTruck(k) || k == VK_VAN ? L_JACKTRUCK : k == VK_POLICE ? L_JACKCOP : L_JACKED;
   }
   // Puts somebody on the ground here who was somewhere else until now: a driver pulled out of his car. from: his pose this instant; car: what he fell out of.
   int eject(vec3 p, float yaw, const Look &k, const Skel *from = nullptr, vec3 v = {0, 0, 0}, int car = -1) {
@@ -2965,6 +3297,334 @@ struct Life {
     }
     (void)dt;
   }
+  // Conversations are attached to a live pair. Match both generation IDs
+  // again before speaking so replacement walkers never inherit a reply.
+  static bool canChat(const Npc &n){
+    return up(n)&&!upset(n)&&!n.puppet&&n.dread<=0&&n.stun<=0&&n.cool<=0&&
+           n.hold!=HD_CALL&&(n.hold!=HD_CAMERA||n.act==AC_CROWD)&&n.hold!=HD_TEXT&&n.hold!=HD_CASCADE;
+  }
+  static bool paired(const Npc &a,const Npc &b,int i,int j){
+    return canChat(a)&&canChat(b)&&len2(a.p-b.p)<7.84f&&
+           ((a.mate==j&&b.mate==i)||(a.mode==M_SIT&&b.mode==M_SIT&&(a.pal==j||b.pal==i))||
+            (a.act==AC_CROWD&&b.act==AC_CROWD&&a.pal==j&&b.pal==i)||
+            (a.mode==M_ACT&&b.mode==M_ACT&&a.act==AC_MEET&&b.act==AC_MEET&&
+             a.focus==j&&b.focus==i&&a.focusId==b.id&&b.focusId==a.id));
+  }
+  bool exchange(){
+    if(reply.line){
+      Reply q=reply;
+      if(gTime<q.after)return true;
+      reply=Reply{};
+      Npc &a=npc[q.a],&b=npc[q.b];
+      if(a.id==q.idA&&b.id==q.idB&&paired(a,b,q.a,q.b)&&len2(b.p-me)<17*17&&a.say==q.line->ask){
+        speak(b,Lines{&q.line->answer,1});
+        look(a,b.p,1.52f);look(b,a.p,1.04f);
+        hushT=std::max(hushT,b.sayT+.63f);
+        return true;
+      }
+    }
+    if(hushT>0||spd>6||hero.dead||hero.heat>0||r.f()>.57f)return false;
+    int first=-1,second=-1;float best=13*13;
+    for(int i=0;i<NPC_N;i++){
+      const Npc &a=npc[i];
+      if(!a.on||a.sayT>0)continue;
+      int j=a.mate>=0?a.mate:a.act==AC_MEET?a.focus:(a.mode==M_SIT||a.act==AC_CROWD?a.pal:-1);
+      if(j<0||j>=NPC_N||npc[j].sayT>0||!paired(a,npc[j],i,j))continue;
+      float d=len2(me-a.p);
+      if(d<best){best=d;first=i;second=j;}
+    }
+    if(first<0)return false;
+    Npc &a=npc[first],&b=npc[second];
+    for(int k=0;k<8;k++){
+      const auto &line=k==0&&r.chance(.58f)?localTalk[districtAt(a.p)]:
+        gEnv.rain>.3f && r.chance(.35f)?wetTalk[r.i(int(std::size(wetTalk)))]:offDuty[r.i(int(std::size(offDuty)))];
+      if(std::find(std::begin(heard),std::end(heard),line.ask)!=std::end(heard))continue;
+      speak(a,Lines{&line.ask,1});
+      if(a.sayT<=0)return false;
+      reply={first,second,a.id,b.id,gTime+a.sayT+.18f,&line};
+      look(a,b.p,1.64f);look(b,a.p,1.9f);
+      hushT=a.sayT+.52f;
+      return true;
+    }
+    return false;
+  }
+  // There are two approach points, but one server. Keep the centre
+  // free for the player and do not send a customer through them.
+  bool counterReady(const Site &counter) const {
+    if(len2(counter.p-me)<2.89f||carAt(counter.p,.41f)>=0)return false;
+    for(const Site &q:sites)if(q.kind==ST_COUNTER&&q.who>=0&&len2(q.p-counter.p)<6.25f)return false;
+    return true;
+  }
+  static bool crosses(vec3 start,vec3 finish,vec3 p,float radius){
+    vec3 travel=finish-start;
+    float t=sat(dot(travel,p-start)/std::max(.0001f,len2(travel)));
+    return len2(start+travel*t-p)<radius*radius;
+  }
+  static bool shortWalk(vec3 start,vec3 finish){
+    if(fabsf(finish.y-start.y)>.085f||!W.clear(start+vec3{0,.74f,0},finish+vec3{0,.74f,0}))return false;
+    for(int p=1;p<8;p++){
+      vec3 q=lerpM(start,finish,p*.125f);
+      if(fabsf(W.ground(q.x,q.z,q.y+.24f).y-finish.y)>.08f)return false;
+    }
+    return true;
+  }
+  void present(Npc &vendor,vec3 to) {
+    vendor.handOff=StreetHands::duration;
+    vendor.handSide=clampf(dot(side(yawDir(vendor.face)),to-vendor.home),-1.f,1.f);
+  }
+  // An occasional passer-by stops at a performance or crosses the short
+  // last metre to an open counter. No new population and no road crossings.
+  void windowTrade(){
+    if(tick%72!=0)return;
+    for(auto &vendor:folk()){
+      if(!vendor.on||vendor.mode!=M_STAND||(!up(vendor)||vendor.stun>0||vendor.dread>0)||len2(vendor.p-me)>42*42)continue;
+      bool show=vendor.act==AC_CASCADE;
+      if(!show&&!vendor.vendor)continue;
+      if(show) {
+        if(!r.chance(.63f))continue;
+        int watching=0;
+        for(auto &a:folk())if(a.on&&a.act==AC_CROWD&&len2(a.goal-vendor.p)<20)++watching;
+        if(watching>=4)continue;
+      }
+      Site *counter=nullptr;
+      if(!show){
+        if(vendor.handOff>0||len2(vendor.p-vendor.home)>.095f)continue;
+        for(auto &s:sites)if(s.kind==ST_COUNTER&&len2(s.p-vendor.home)<9&&s.who<0&&s.cool<=0&&counterReady(s)) {
+          if(!counter||((tick/72+vendor.id)&1))counter=&s;
+        }
+        if(!counter)continue;
+      }
+      vec3 goal=counter?counter->p:vendor.p+yawDir(vendor.yaw+r.r(-.81f,.81f))*r.r(2.2f,3.8f);
+      if(!stand(goal)||fabsf(goal.y-vendor.p.y)>.07f||carAt(goal,.4f)>=0||crowded(goal,.89f)||len2(me-goal)<3.24f)continue;
+      int picked=-1;float best=9*9;
+      for(int i=0;i<NPC_N;i++){
+        Npc &a=npc[i];
+        if(!a.on||a.mode!=M_WALK||a.link<0||a.jog||a.mate>=0||a.site>=0||a.post>=0||a.limp>0||
+            a.vendor||a.look.hold||(a.kit&~KT_UMBRELLA)||(a.hold&&a.hold!=HD_RAIN)||a.stopT>30||StreetCast::occupied(a.look)||!canChat(a))continue;
+        int kind=at(a.link).kind;
+        if(kind==WalkNet::CROSS||kind==WalkNet::DRIVE)continue;
+        vec3 delta=goal-a.p;float d=len2(delta);
+        if(d>best||fabsf(delta.y)>.085f||dot(delta,a.dir)<-1.6f)continue;
+        if(crosses(a.p,goal,me,.74f)||(show&&crosses(a.p,goal,vendor.p,.98f)))continue;
+        if(shortWalk(a.p,goal)){picked=i;best=d;}
+      }
+      if(picked<0)continue;
+      Npc &c=npc[picked];
+      if(counter){
+        c.site=int(counter-sites.data());counter->who=picked;c.brew=counter->brew;
+      }
+      c.pal=-1;c.hold=HD_NONE;
+      c.act=show?AC_CROWD:AC_BUY;c.mode=M_GO;c.goal=goal;c.face=toYaw(vendor.p-goal);
+      c.fuss=show?r.r(5,11):r.r(4.5f,7);c.t=c.think=0;c.slow=1;
+    }
+  }
+  // A short-lived stop belongs to a real civilian. A camera operator or
+  // conversation partner remembers the generation as well as the slot.
+  static bool stopped(const Npc &n) {
+    return n.on && (n.mode==M_GO||n.mode==M_ACT) && up(n) && !n.puppet && !n.lured;
+  }
+  bool freeWalker(const Npc &n,bool allowShelter=false) const {
+    if(!n.on || n.mode!=M_WALK || n.link<0 || n.jog || n.mate>=0 || n.post>=0 || n.site>=0 ||
+       n.vendor || n.look.scale<.88f || n.look.age>.69f || n.look.hold || n.limp>0 || n.lured ||
+       n.sayT>0 || n.cheer>0 || n.want<=0 || n.nextStop>gTime || (n.kit && (!allowShelter||n.kit!=KT_UMBRELLA)) || n.look.bag>1 ||
+       (n.hold && n.hold!=HD_RAIN) || StreetCast::occupied(n.look) || !canChat(n))return false;
+    const auto &l=at(n.link);
+    float d=dot(n.p-l.p,l.d);
+    return l.kind!=WalkNet::CROSS && l.kind!=WalkNet::DRIVE && d>2.7f && d<l.len-2.7f;
+  }
+  static void faceStop(Npc &a,int act,vec3 p,float yaw,float seconds,int focus=-1,int id=-1) {
+    a.mode=M_GO;a.act=act;a.goal=p;a.face=yaw;a.fuss=seconds;
+    a.think=a.t=a.a=a.b=0;a.slow=1;a.next=-1;a.hold=HD_NONE;
+    a.focus=focus;a.focusId=id;
+    a.nextStop=gTime+seconds+39;
+  }
+  // Score open, same-level pavement in the direction of travel. Never
+  // materialise actors in view. Only the initial population may use settle.
+  void sidewalk(bool fresh) {
+    if(hero.dead||hero.busted||hero.heat>0||spd>9||hero.veh>=0||nearWalk.empty())return;
+    if(hero.mode!=PM_FOOT && hero.mode!=PM_BOARD)return;
+    const vec3 u{0,1,0},view=norm(flat(hero.look));
+    auto bias=[&](vec3 p){
+      vec3 rel=p-me;
+      float d=len(rel);
+      return fabsf(d-14.f)+27.f*(1-dot(view,rel)/std::max(1.f,d));
+    };
+    auto safe=[&](vec3 p,float radius,int skip=-1){
+      vec3 q=p;
+      return !crowded(p,radius,skip) && carAt(p,.55f)<0 && stand(q) && len2(q-p)<.075f*.075f;
+    };
+    // Dense markets support multiple small audiences. Workshops have
+    // fewer performers, leaving more room for commuters and conversations.
+    static constexpr int crowdLimit[]={2,3,3,2,2,2,2,2,3,2,1,2,2,3};
+    static_assert(std::size(crowdLimit)==DS_COUNT);
+    const int limit=crowdLimit[districtAt(me)];
+    int seenActs[4]={},playing=0,meeting=0;
+    for(auto &a:folk())if(stopped(a)){
+      if(sideAct(a.act)&&len2(a.goal-me)<43*43){++seenActs[a.act-AC_RIBBON];++playing;}
+      if(a.act==AC_MEET&&len2(a.goal-me)<31*31)++meeting;
+    }
+    // A show gets one or two companions. A projected map is shared with one
+    // person, who checks the route and points down the pavement in reply.
+    auto gather=[&](int owner){
+      Npc &a=npc[owner];
+      int visitors=0;
+      for(auto &q:folk())if(stopped(q)&&q.focus==owner&&q.focusId==a.id&&q.act==AC_FILM)++visitors;
+      bool map=a.act==AC_CHART;
+      if(visitors>=(map?1:2)||(!fresh&&a.fuss-a.t<5))return;
+      const auto &l=at(a.link);
+      const vec3 f=yawDir(a.face);
+      for(float z:{1.f,-1.f}){
+        vec3 p=a.goal+f*(map?.92f:1.36f)+l.d*(z*(map?.66f:1.42f));
+        float distance=dot(p-l.p,l.d);
+        if(distance<1.6f||distance>l.len-1.6f||len2(p-me)<8||!safe(p,.70f)||!shortWalk(a.goal,p))continue;
+        float yaw=toYaw(a.goal-p);
+        if(fresh){
+          if(tally()+2>=std::min(wantIn,79.f))return;
+          int i=settle(p,yaw,M_ACT,AC_FILM);
+          if(i<0)return;
+          auto &q=npc[i];
+          q.gy=p.y;q.link=a.link;q.focus=owner;q.focusId=a.id;
+          q.look=companion(districtAt(p));q.look.hold=q.look.bag=0;
+          q.lk=gWardrobe.put(q.look);
+          q.fuss=r.r(7,14);q.nextStop=gTime+45;
+          return;
+        }
+        int pick=-1;
+        float best=6.f*6.f;
+        for(int i=0;i<NPC_N;i++){
+          auto &n=npc[i];
+          float d=len2(p-n.p);
+          if(d>=best||!freeWalker(n,true)||(n.link!=a.link&&n.link!=l.rev)||dot(p-n.p,n.dir)<-1.2f)continue;
+          if(crosses(n.p,p,me,.85f)||crosses(n.p,p,a.goal,.95f)||!shortWalk(n.p,p))continue;
+          best=d;pick=i;
+        }
+        if(pick>=0){
+          auto &q=npc[pick];
+          faceStop(q,AC_FILM,p,yaw,r.r(6,12),owner,a.id);
+          look(q,a.p,1.35f);
+          return;
+        }
+      }
+    };
+    if(!fresh)for(int i=0;i<NPC_N;i++){
+      auto &a=npc[i];
+      if(!stopped(a)||!sideAct(a.act)||a.mode!=M_ACT||a.link<0||len2(a.p-me)>33*33)continue;
+      gather(i);
+      // A passer-by can notice the spectacle without stopping or unfolding
+      // an umbrella. Keep couples talking and never distract at crossings.
+      for(auto &b:folk())if(b.on && b.mode==M_WALK && b.mate<0 && !b.puppet &&
+          b.link>=0 && (b.link==a.link||b.link==at(a.link).rev) && b.eyeT<=0 &&
+          ((tick/48+b.id)%4)==0 && len2(a.p-b.p)<39 && dot(a.p-b.p,b.dir)>.5f)
+        look(b,a.p,1.3f);
+    }
+    // Choose the next local act from the district's specialties, filling in
+    // missing beats first. A group counts against the ordinary crowd limit.
+    auto kind=[&](vec3 p){
+      static constexpr int local[]={AC_CHART,AC_FAN,AC_RIBBON,AC_MITTS,AC_MITTS,AC_CHART,AC_FAN,
+                                    AC_CHART,AC_RIBBON,AC_CHART,AC_MITTS,AC_RIBBON,AC_FAN,AC_MITTS};
+      static_assert(std::size(local)==DS_COUNT);
+      int pref=local[districtAt(p)]-AC_RIBBON;
+      if(!seenActs[pref]&&r.chance(.69f))return pref;
+      int k=r.i(4);
+      for(int q=0;q<4;q++,k=(k+1)%4)if(!seenActs[k])return k;
+      return pref;
+    };
+    for(int pass=0;pass<(fresh?limit:1)&&playing<limit;++pass) {
+      if(fresh&&tally()+3>=std::min(wantIn,79.f))break;
+      struct Spot {int link,who;vec3 p;float angle,score;};
+      Spot best{-1,-1,{},0,1e6f};
+      auto tryAt=[&](int link,float along,float side_,int i){
+        const auto &l=at(link);
+        if(along<3.6f||along>l.len-3.6f||l.kind==WalkNet::CROSS||l.kind==WalkNet::DRIVE)return;
+        vec3 across=side(l.d)*side_;
+        vec3 p=l.p+l.d*along+across*1.03f;
+        float d=len2(me-p);
+        if(d<6*6 || d>37*37 || fabsf(p.y-me.y)>3.7f)return;
+        float score=bias(p);
+        if(score>=best.score)return;
+        for(auto &a:folk())if(a.on){
+          if(stopped(a)&&sideAct(a.act)&&len2(p-a.goal)<18*18)return;
+          if((a.vendor||a.post>=0)&&len2(a.p-p)<(a.act==AC_CASCADE?13*13:4*4))return;
+        }
+        for(auto &a:sites)if(a.kind==ST_COUNTER&&len2(a.p-p)<16)return;
+        if(!safe(p,.85f,i))return;
+        if(i>=0&&(crosses(npc[i].p,p,me,.95f)||!shortWalk(npc[i].p,p)))return;
+        if(!W.clear(me+u*1.58f,p+u*1.26f))return;
+        for(float z:{-1.f,1.f})
+          if(!W.clear(p+u*1.18f,p+u*1.23f+l.d*(z*.95f)-across*.42f))return;
+        float turn=dot(me-p,l.d)<0?-.41f:.41f;
+        best={link,i,p,toYaw(l.d*turn-across),score};
+      };
+      if(fresh){
+        for(const auto &q:nearWalk){
+          float span=q.hi-q.lo;
+          int count=1+int(span/5.6f);
+          for(int k=0;k<count;k++){
+            float pos=q.lo+span*((k+.5f)/count);
+            for(float z:{-1.f,1.f})tryAt(q.link,pos,z,-1);
+          }
+        }
+      } else {
+        for(int i=0;i<NPC_N;i++){
+          auto &a=npc[i];
+          if(!freeWalker(a))continue;
+          auto &l=at(a.link);
+          float ahead=dot(a.p-l.p,l.d)+1.4f;
+          tryAt(a.link,ahead,a.lat<0?-1.f:1.f,i);
+        }
+      }
+      if(best.link<0)break;
+      int k=kind(best.p),act=k+AC_RIBBON;
+      if(fresh){
+        int i=settle(best.p,best.angle,M_ACT,act);
+        if(i<0)return;
+        auto &a=npc[i];
+        a.link=best.link;a.gy=best.p.y;
+        auto role=act==AC_CHART?StreetCast::Analyst:act==AC_MITTS?StreetCast::Pit:StreetCast::Dancer;
+        a.look=StreetCast::dress(role,r);
+        a.look.bag=a.look.hold=0;
+        a.lk=gWardrobe.put(a.look);
+        a.hold=actHold(act);a.phone=1;
+        a.fuss=r.r(19,35);a.nextStop=gTime+78;
+        gather(i);
+      } else {
+        auto &a=npc[best.who];
+        faceStop(a,act,best.p,best.angle,r.r(13,25));
+      }
+      ++playing;++seenActs[k];
+    }
+    if(fresh||meeting>=4||tick%144!=16)return;
+    // Passing acquaintances recognise one another. Only use same-walk pairs
+    // already approaching one another, and let either party break off first.
+    int first=-1,second=-1;vec3 left,right;float rank=1e6f;
+    for(int i=0;i<NPC_N;i++){
+      auto &a=npc[i];
+      if(!freeWalker(a,true)||len2(a.p-me)>28*28)continue;
+      auto &l=at(a.link);
+      for(int j=i+1;j<NPC_N;j++){
+        auto &b=npc[j];
+        if(b.link!=l.rev||!freeWalker(b,true))continue;
+        float gap=dot(b.p-a.p,l.d);
+        if(gap<2.1f||gap>5.85f||fabsf(a.lat+b.lat)>1.65f)continue;
+        vec3 ctr=(a.p+b.p)*.5f;
+        float score=bias(ctr);
+        if(score>=rank||len2(me-ctr)<25)continue;
+        vec3 edge=side(l.d);
+        ctr+=edge*((dot(ctr-l.p,edge)>0?.84f:-.84f)-dot(ctr-l.p,edge));
+        vec3 x=ctr-l.d*.71f,y=ctr+l.d*.71f;
+        if(!safe(x,.7f,i)||!safe(y,.7f,j)||!shortWalk(a.p,x)||!shortWalk(b.p,y)||!shortWalk(x,y))continue;
+        if(crosses(a.p,x,me,.72f)||crosses(b.p,y,me,.72f))continue;
+        left=x;right=y;first=i;second=j;rank=score;
+      }
+    }
+    if(first>=0){
+      auto &a=npc[first],&b=npc[second];
+      float seconds=r.r(6.5f,12);
+      faceStop(a,AC_MEET,left,toYaw(right-left),seconds,second,b.id);
+      faceStop(b,AC_MEET,right,toYaw(left-right),seconds,first,a.id);
+      look(a,b.p,2);look(b,a.p,2);
+    }
+  }
   // Now and then somebody near the player says something that fits what he is doing.
   void chatter() {
     if (hushT > 0) return;
@@ -2974,7 +3634,7 @@ struct Life {
       if (!up(n) || upset(n) || n.sayT > 0 || n.puppet) continue;
       float d = len(n.p - me);
       if (d > 17) continue;
-      if (d < 1.5f && spd < .3f && hero.veh < 0 && n.sp < .3f) {
+      if (d < 1.5f && spd < .3f && hero.veh < 0 && n.sp < .3f && !n.vendor) {
         speak(n, L_STARE);
         return;
       }
@@ -2989,7 +3649,7 @@ struct Life {
       else if (n.hold == HD_CALL || n.hold == HD_BOOTH)
         l = &L_PHONE;
       else if (n.vendor)
-        l = &L_VEND;
+        l = n.brew?&L_DRIFT:&L_VEND;
       else if (n.hold == HD_HAIL)
         l = &L_HAIL;
       else if (n.act == AC_BUY || n.hold == HD_EAT)
@@ -2998,6 +3658,7 @@ struct Life {
         l = &L_PAPER;
       else if (n.act == AC_PHOTO)
         l = n.mode == M_GAWK ? &L_LOOK : &L_PIC;
+      else if(n.act==AC_CASCADE||n.act==AC_CROWD||sideAct(n.act)||n.act==AC_FILM)continue;
       else if (n.act == AC_DANCE || n.act == AC_NOD)
         l = &L_DANCE;
       else if (n.fan && hero.mode == PM_BOARD)
@@ -3064,11 +3725,13 @@ struct Life {
                   : gEnv.rain > .3f     ? 0.f
                                         : .22f;
         if (n.kit && q.kind != ST_BUS) w = 0;
+        if(q.kind==ST_COUNTER&&(n.look.hold||n.hold||StreetCast::occupied(n.look)||!counterReady(q)))w=0;
         if (!r.chance(w)) continue;
         if (q.kind == ST_COUNTER) {
           bool open = false;
           for (auto &m : folk()) open |= m.on && m.vendor && m.mode == M_STAND && len(m.p - q.p) < 3.2f;
-          if (!open) continue;
+          if(!open || crosses(n.p,q.p,me,.74f) || !shortWalk(n.p,q.p))continue;
+          n.brew=q.brew;
         }
         n.site = (int)k;
         q.who = i;
@@ -3089,6 +3752,34 @@ struct Life {
       }
     const bool street = l.kind == WalkNet::SIDE || l.kind == WalkNet::TOWN;
     const float ks = kerbSide(l), u = r.f();
+    // Prefer a work or leisure stop to a random phone call. Stay within
+    // this pavement, away from the crossing and the walking stream.
+    if(alone && !n.hold && u<.56f && n.look.streetRole && s>2 && s<l.len-3) {
+      int act=AC_NONE;
+      float face=toYaw(rt*(street?-ks:1.f));
+      switch(n.look.streetRole) {
+        case StreetCast::Docent: act=AC_GUIDE;break;
+        case StreetCast::Repair: case StreetCast::SpanTech: case StreetCast::Lock: case StreetCast::Fitter:act=AC_CHECK;break;
+        case StreetCast::Kitchen: case StreetCast::Diner: case StreetCast::Cook:act=AC_SERVE;break;
+        case StreetCast::Books: case StreetCast::Hawker: case StreetCast::Shopper: case StreetCast::Resident: case StreetCast::Heir:act=AC_SHOP;break;
+        case StreetCast::Dancer: case StreetCast::Patron: if(hands)act=AC_DANCE;break;
+        case StreetCast::Door: case StreetCast::Watch: case StreetCast::Keeper: case StreetCast::Marshal: case StreetCast::Customs: act=AC_WAIT;face=toYaw(rt*ks);break;
+        case StreetCast::Sightseer: case StreetCast::Traveller:
+          if(hands){
+            act=AC_PHOTO;
+            auto hub=hHub[districtAt(n.p)];
+            face=toYaw(vec3{hub.x,0,hub.y}-n.p);
+          }
+          break;
+        case StreetCast::Analyst: case StreetCast::Lab: case StreetCast::Inspect: case StreetCast::Botanist: case StreetCast::Research: case StreetCast::Design:if(hands)act=AC_TEXT;break;
+        default:break;
+      }
+      vec3 g=l.p+l.d*(s+1.4f)+rt*(street?-ks*1.12f:1.04f);
+      if(act!=AC_NONE&&!crowded(g,.95f,i)&&stand(g)&&carAt(g,.48f)<0) {
+        go(g,face,act,r.r(4,11));
+        return;
+      }
+    }
     if (hero.mode == PM_BOARD && len(n.p - me) < 17 && r.chance(.6f)) {
       go(n.p + l.d * .8f, toYaw(me - n.p), AC_WATCH, r.r(5, 14));
       return;
@@ -3334,6 +4025,15 @@ struct Life {
         look(n, hero.p, 1);
       }
     }
+    if((n.mode==M_GO||n.mode==M_ACT)&&(n.act==AC_FILM || n.act==AC_MEET)){
+      if(n.focus<0 || n.focus>=NPC_N)resume(n);
+      else {
+        const auto &target=npc[n.focus];
+        bool active=target.id==n.focusId && stopped(target) &&
+          (n.act==AC_MEET ? target.act==AC_MEET && target.focus==i : sideAct(target.act));
+        if(!active || len2(n.p-target.p)>10*10)resume(n);
+      }
+    }
     switch (n.mode) {
       case M_WALK: {
         if (n.link < 0) {
@@ -3351,7 +4051,14 @@ struct Life {
           n.hold = HD_NONE;
           n.act = AC_NONE;
         }
-        if (n.hold == HD_EAT && n.t > 28) n.hold = HD_NONE;
+        if ((n.hold == HD_EAT||n.hold==HD_SIP) && n.t > 28) n.hold = HD_NONE;
+        if(n.hold==HD_RAIN && ((gEnv.rain<.36f&&n.phone<.12f)||n.kit))n.hold=HD_NONE;
+        if(!n.hold && n.limp<=0 && !n.kit && !n.look.hold && !n.jog && gEnv.rain>.46f &&
+           n.id%5<3 && !StreetCast::occupied(n.look))n.hold=HD_RAIN;
+        if(n.hold==HD_RAIN) {
+          float cover=smooth(-.87f,-.34f,sinf(gTime*(.59f+.05f*(n.id%5))+n.id));
+          arm=smooth(.37f,.54f,gEnv.rain)*cover*(.925f+.073f*sinf(gTime*1.6f+n.id));
+        }
         if (n.limp > 0 && n.hold == HD_NONE) n.hold = HD_LIMP;
         if (n.hold == HD_LIMP && n.limp <= 0) n.hold = HD_NONE;
         if (m && !n.lead) {
@@ -3378,7 +4085,7 @@ struct Life {
         }
         bool go = n.slow > 0 || slot_ ? follow(n, 2.6f, false) : true;
         const auto &l = at(n.link);
-        speed = n.want * (n.limp > 0 ? .56f : 1.f);
+        speed = n.want * (n.limp > 0 ? .56f : n.hold==HD_RAIN?1.16f:1.f);
         if (l.kind == WalkNet::CROSS) {
           bool late = l.nd < 0 || !gMap.walk(l.nd, l.ph, gTime, 2.5f);
           speed = std::max(speed, late ? 2.05f : 1.35f);
@@ -3401,6 +4108,10 @@ struct Life {
       }
       case M_GO: {
         float D = len(flat(n.goal - n.p));
+        if((n.act==AC_BUY||n.act==AC_CROWD||n.act>=AC_RIBBON) && len2(me-n.goal)<.64f) {
+          resume(n);
+          break;
+        }
         speed = std::min(n.want, D * 2.4f + .1f);
         if (D < .10f || (n.t > 5 && D < .4f)) {
           n.t = 0;
@@ -3451,7 +4162,30 @@ struct Life {
             n.hold = HD_PAPER;
             break;
           case AC_PHOTO:
-            n.hold = HD_CAMERA;
+            n.hold=HD_CAMERA;
+            if(stand)arm=.61f+.39f*smooth(-.86f,-.21f,sinf(n.t*1.19f+n.id));
+            else arm*=smooth(.04f,.59f,n.fuss-n.t);
+            break;
+          case AC_GUIDE:
+            n.hold=sinf(n.t*1.2f+n.id)>.25f?HD_POINT:HD_NONE;
+            talk=.55f;
+            break;
+          case AC_CHECK:
+            n.hold=sinf(n.t*.85f+n.id)>-.63f?HD_CHECK:HD_NONE;
+            break;
+          case AC_SERVE:
+            n.hold=HD_STIR;
+            if(near&&(tick+i*23)%74==0)
+              fx.add(n.p+yawDir(n.yaw)*.34f+vec3{0,1.26f,0},vec3{.03f,.23f,.01f},.85f,.02f,.078f,
+                     {.79f,.75f,.70f},.13f,Fx::VAPOUR,-.05f);
+            break;
+          case AC_WAIT:
+            if(d<3 && hero.veh<0)look(n,me,.3f);
+            n.hold=!n.kit && !n.look.hold ? HD_FOLD : HD_NONE;
+            break;
+          case AC_OFFER:
+            n.hold=sinf(n.t*1.72f+n.id)>.58f?HD_POINT:HD_NONE;
+            talk=sinf(n.t*1.15f)>.05f?.92f:0;
             break;
           case AC_MAP:
             n.hold = HD_MAP;
@@ -3461,12 +4195,96 @@ struct Life {
             arm = sinf(gTime * .8f + i) > -.45f ? 1.f : 0.f;
             break;
           case AC_BUY:
-            n.hold = n.t > n.fuss * .55f ? HD_EAT : HD_NONE;
-            if (n.t < n.fuss * .5f) talk = 1;
+            n.kit&=~KT_UMBRELLA;
+            n.hold=n.t>n.fuss*.55f?(n.brew?HD_SIP:HD_EAT):HD_ORDER;
+            if(n.t<n.fuss*.34f)talk=1;
             break;
-          case AC_VEND:
-            n.hold = HD_TONGS;
-            if (d < 3 && hero.veh < 0) look(n, me, .3f);
+          case AC_VEND: {
+            n.handOff=std::max(0.f,n.handOff-dt);
+            bool ready=len2(n.p-n.home)<.095f;
+            if(slot_&&near&&ready&&n.handOff<=0){
+              for(auto &c:folk())if(c.on&&c.mode==M_ACT&&c.act==AC_BUY&&len2(c.p-n.p)<9){
+                look(n,c.p,.31f);
+                float left=c.fuss*.55f-c.t;
+                if(left<=.64f&&left>.44f)present(n,c.p);
+                break;
+              }
+            }
+            n.hold=n.brew?HD_DRIP:HD_TONGS;
+            if(!ready)arm=0;
+            if(d<3 && hero.veh<0)look(n,me,.3f);
+            if(n.sayT>.22f)talk=.55f;
+            // Steam above the hot edge of the grate, never a fountain
+            // over the cook's face. Stops with the cook or a broken prop.
+            if(!n.brew&&near&&ready&&(tick+i)%18==0){
+              vec3 f=yawDir(n.face),r=side(f);
+              float u=sinf(gTime*2.54f+n.id);
+              fx.add(n.home+f*.79f+r*(.295f+.108f*u)+vec3{0,1.235f,0},
+                     r*.083f+vec3{0,.39f,.01f},.91f,.025f,.15f,
+                     {.79f,.75f,.70f},.106f,Fx::VAPOUR,-.05f);
+            }
+            break;
+          }
+          case AC_RIBBON:case AC_MITTS:case AC_CHART:case AC_FAN:
+            n.hold=actHold(n.act);
+            arm*=smooth(.09f,.76f,n.fuss-n.t)*smooth(.43f,.08f,D);
+            break;
+          case AC_FILM: {
+            auto &a=npc[n.focus];
+            face=toYaw(a.p-n.p);
+            float pulse=sinf(1.38f*n.t+n.id);
+            if(a.act==AC_CHART){
+              // A bystander peers over the navigator's shoulder, then
+              // points down the pavement and receives the directions.
+              bool point=!n.kit && n.t>2.3f&&n.t<4.75f;
+              n.hold=point?HD_POINT:HD_NONE;
+              if(point){
+                arm*=smooth(2.3f,2.77f,n.t)*smooth(4.75f,4.16f,n.t);
+                if(slot_ && a.link>=0)look(n,n.p+at(a.link).d*(dot(at(a.link).d,a.p-n.p)>0?7.f:-7.f),.24f);
+              }
+              talk=n.sayT>0?.92f:point?.22f:.04f;
+            }else if(n.kit || n.id%3==0){
+              n.hold=HD_NOD;
+              arm*=.68f;
+              if(!n.kit && n.t>1.8f&&(tick+i)%338==0)n.clap=.94f;
+            }else{
+              n.hold=HD_CAMERA;
+              arm*=smooth(.14f,.81f,n.fuss-n.t)*(.59f+.41f*smooth(-.83f,-.21f,pulse));
+            }
+            break;
+          }
+          case AC_MEET: {
+            auto &a=npc[n.focus];
+            face=toYaw(a.p-n.p);
+            if(slot_)look(n,a.p,.22f);
+            float elapsed=std::min(n.t,a.t);
+            bool leads=n.id<a.id;
+            bool speaking=n.sayT>0 || (a.sayT<=0 && ((sinf(elapsed*1.77f)>.0f)==leads));
+            talk=speaking?.82f:.07f;
+            // Greet an approaching acquaintance, then trade gestures
+            // and listen. Don't wave the instant they both depart.
+            if(!n.kit && leads&&elapsed<1.38f) {
+              n.hold=HD_HAIL;
+              arm*=smooth(.02f,.35f,elapsed)*smooth(1.38f,.76f,elapsed);
+            } else {
+              n.hold=HD_NOD;
+              arm*=speaking?0.f:.58f*smooth(.17f,.91f,sinf(n.t*2.15f));
+            }
+            break;
+          }
+          case AC_CASCADE:
+            n.hold=HD_CASCADE;
+            if(d<18&&(tick+i)%144==0)
+              for(auto &c:folk())if(c.on&&c.mode==M_ACT&&c.act==AC_CROWD&&len2(n.p-c.p)<38&&
+                 c.id%2&&!c.kit&&c.sayT<=0&&c.clap<.15f)c.clap=.96f;
+            break;
+          case AC_CROWD:
+            n.hold=n.id%2||n.kit?HD_NONE:HD_CAMERA;
+            if(n.hold==HD_CAMERA) {
+              float take=n.sayT>0?0.f:smooth(-.86f,-.21f,sinf(n.t*1.17f+n.id));
+              arm*=smooth(.12f,.72f,n.fuss-n.t)*(.61f+.39f*take);
+            }
+            talk=n.sayT>0?.89f:0.f;
             break;
           case AC_NOD:
             n.hold = HD_NOD;
@@ -3500,7 +4318,7 @@ struct Life {
             break;
         }
         if (!stand && n.t > n.fuss && !excited) {
-          int eat = n.act == AC_BUY ? HD_EAT : HD_NONE;
+          int eat = n.act == AC_BUY ? (n.brew?HD_SIP:HD_EAT) : HD_NONE;
           if (m) {
             npc[n.mate].stopT = 30;
             npc[n.mate].mode = M_WALK;
@@ -3789,6 +4607,24 @@ struct Life {
       }
       vec3 want = n.dir * (speed * (speed > 0 && n.next >= 0 && n.slow == 0 && n.mode == M_WALK ? 0.f : n.slow));
       if (speed <= .05f) want = {0, 0, 0};
+      // Leave space for a live stop. Deflect walking traffic gently around
+      // the shoulders of the officer without moving scripted actors or vendors.
+      if(level && d<4.2f && NW::active() && NW::Stop::busy() && n.mode==M_WALK &&
+         !n.puppet && !n.vendor && n.stun<=0 && n.post<0 && speed>.05f){
+        vec3 delta=flat(n.p-hero.p)-yawDir(hero.yaw)*.34f;
+        float range=len(delta);
+        if(range>.02f&&range<3.6f){
+          vec3 away=delta/range;
+          float toward=dot(want,away);
+          vec3 tangent=side(away);
+          if(dot(tangent,n.dir)<0)tangent=-tangent;
+          vec3 guide=tangent*.97f+away*clampf((2.46f-range)*1.48f,-.21f,1.3f);
+          if((toward<0||range<2.1f)&&!blocked(n.p+guide*.63f,.24f)){
+            float ramp=smooth(3.6f,2.1f,range);
+            want=lerpM(want,guide*std::min(speed,1.72f),ramp);
+          }
+        }
+      }
       n.v = damp(n.v, want, n.stun > 0 ? 5 : n.mode == M_FLEE ? 4 : 6.5f, dt);
     }
     n.slide = damp(n.slide, {0, 0, 0}, 5.2f, dt);
@@ -3860,7 +4696,8 @@ struct Life {
     const bool pals = m && len(m->p - n.p) < 2 && n.cool <= 0 && n.cheer < .05f && n.mode != M_FLEE;
     if (pals) {
       bool first = std::min(i, other) == i;
-      talk = (sinf(gTime * .55f + std::min(i, other) * 1.7f) > 0) == first ? 1.f : 0.f;
+      talk = n.sayT>0 ? .97f : m->sayT>0 ? 0.f :
+             (sinf(gTime * .55f + std::min(i, other) * 1.7f) > 0) == first ? .72f : 0.f;
     }
     float tr = n.stun > 0 ? .9f * smooth(.1f, 1.f, n.stun) : n.cool > .75f && n.cool < 1.6f ? .8f : 0;
     n.react = damp(n.react, tr, tr > n.react ? 12 : 2.2f, dt);
@@ -3882,7 +4719,7 @@ struct Life {
       gz = wrapPi(toYaw(look_ - n.p) - n.yaw);
     else if (n.mode == M_WALK && !n.jog)
       gz = .35f * sinf(gTime * .31f + n.id) * smooth(.4f, .9f, sinf(gTime * .17f + n.id * 2.3f));
-    if (fabsf(gz) > 2.0f || (n.phone > .5f && n.hold != HD_CALL && n.hold != HD_SMOKE && n.hold != HD_FOLD && n.hold != HD_POINT && n.hold != HD_TONGS)) gz = 0;
+    if (fabsf(gz) > 2.0f || (n.phone > .5f && n.hold != HD_CALL && n.hold != HD_SMOKE && n.hold != HD_FOLD && n.hold != HD_POINT && n.hold != HD_TONGS && n.hold!=HD_DRIP && n.hold!=HD_ORDER && !(n.hold==HD_CAMERA&&n.phone<.75f))) gz = 0;
     n.gaze = damp(n.gaze, clampf(gz, -1.15f, 1.15f), 5, dt);
     return hit_;
   }
@@ -3909,6 +4746,11 @@ struct Life {
         n.t = n.a = 0;
         n.fuss = 4;
       }
+    } else if(n.mode==M_STAND && n.vendor) {
+      // A server who cannot walk back after a scare should never start
+      // cooking in midair at the spot where they got stuck.
+      n.vendor=false;
+      resume(n);
     } else if (n.mode == M_STAND)
       n.home = n.p;
     else if (n.mode == M_GAWK)
@@ -4167,7 +5009,7 @@ struct Life {
     if (n.jog || n.kit || n.tourist || !r.chance(.24f)) return;
     int m = blank();
     if (m < 0 || !open(f.lat+(f.lat>0?-.68f:.68f))) return;
-    Look k = randomLook(r);
+    Look k = companion(districtAt(p));
     if (k.bag > 1) k.bag = 0;
     k.hold = 0;
     f.want = std::min(f.want, 1.25f);
@@ -4384,6 +5226,7 @@ struct Life {
     for (Fig &f : fig) f.link = -1;
     figs = 0;
     staff(true);
+    sidewalk(true);
     for (int k = 0; k < 900 && tally() < wantIn; k++) arrive(true);
     for (Npc &n : folk())
       if (n.on && n.mode == M_WALK) n.stopT *= r.f();
@@ -4409,7 +5252,7 @@ struct Life {
       else if (L > rIn + 45 || fabsf(d.y) > 40 || (hid && (L > rIn + 8 || (spd > 7 && L > 45) || count > wantIn + 14 || n.downT > 40))) {
         drop(i);
         count--;
-      } else if (n.on && gEnv.rain > .3f && !n.kit && !n.jog && n.mode == M_WALK && !n.look.hold && r.chance(.08f))
+      } else if (n.on && gEnv.rain > .3f && !n.kit && !n.jog && n.mode == M_WALK && (!n.hold||n.hold==HD_RAIN) && !n.look.hold && r.chance(.08f))
         shelter(n);
       else if (gEnv.rain < .1f)
         n.kit &= ~KT_UMBRELLA;
@@ -4440,7 +5283,9 @@ struct Life {
       populate(dt);
     hushT -= dt;
     fightT -= dt;
-    chatter();
+    windowTrade();
+    if(!fresh && (tick%48)==16)sidewalk(false);
+    if(!exchange())chatter();
     int hit = -1;
     for (int i = 0; i < NPC_N; i++)
       if (npc[i].on && person(i, dt, bailed)) hit = i;
@@ -4476,6 +5321,13 @@ struct Life {
       o.petPh = n.petPh;
       o.a = n.a;
       o.b = n.b;
+      if(n.mode==M_STAND && n.act==AC_VEND){
+        o.a=n.handOff;
+        o.b=n.handSide;
+      } else if(n.mode==M_ACT&&n.act==AC_BUY){
+        o.a=n.t;
+        o.b=n.t-.55f*n.fuss;
+      }
       if (n.rag >= 0) {
         o.pose = PK_RAGDOLL;
         o.a = (float)n.rag;
@@ -4615,14 +5467,18 @@ struct Life {
     // Those behind his back may be in the picture a moment from now: a few of them each time. After a sharp turn the helpers make several heads at once.
     for (int i = gShelf.clock & 7; i < NPC_N; i += 8)
       if (const NpcS &o = s.npc[i]; o.id >= 0 && len(o.p - v.eye) < 42) expectFace(gWardrobe[o.look], 0);
-    for (int k = 1; k < n && q[k].d < 25; k++) expectFace(gWardrobe[s.npc[q[k].i].look], 0, 99);
+    // Keep the hands and face for another storefront on full-quality streets.
+    // The concurrency caps and low-cost path stay the same.
+    const float detailed=R.coarse()>1?8.5f:10.25f, middle=R.coarse()>1?25.f:31.f;
+    for (int k = 1; k < n && q[k].d < middle; k++) expectFace(gWardrobe[s.npc[q[k].i].look], 0, 99);
     const bool lent = gCast.on && b.out == gCast.world;
     for (int k = 0; k < n; k++) {
       const NpcS &o = s.npc[q[k].i];
       const Look &l = gWardrobe[o.look];
-      const int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < 30 ? 1 : 2;
+      const int lod = q[k].d < detailed && k < 7 ? 0 :
+                      q[k].d < middle && k < 30 ? 1 : 2;
       const Skel sk = personSkel(o, l, s);
-      const bool hands = q[k].d < 60 && (o.hold || o.kit);
+      const bool hands = q[k].d < 60 && (o.hold || o.kit || StreetCast::gear(l.streetRole)!=StreetCast::None);
       if (o.gone) {
         const Mood mood = moodOf(o);
         const Skel body = goreBodySkel(sk, o.gone, l);
@@ -4632,8 +5488,14 @@ struct Life {
         goreParts(b, sk, l, o.gone, lod, mood);
         continue;
       }
-      if (lent) gCast.person(sk, l, true, 0x1000000u | (uint16_t)o.id, lod, moodOf(o), hands ? &o : nullptr, &s, lod == 0);
-      else drawPerson(b, sk, l, lod, moodOf(o));
+      // Lift the camera off its strap. The worker must own the temporary
+      // Look because this stack frame ends before its mesh may be consumed.
+      const bool lifted=o.hold==HD_CAMERA&&o.phone>.5f&&(l.wear&WR_CAMERA);
+      Look raised;
+      if(lifted){raised=l;raised.wear&=~WR_CAMERA;}
+      const Look &outfit=lifted?raised:l;
+      if (lent) gCast.person(sk, outfit, !lifted, 0x1000000u | (uint16_t)o.id, lod, moodOf(o), hands ? &o : nullptr, &s, lod == 0);
+      else drawPerson(b, sk, outfit, lod, moodOf(o));
       fx.feet(sk, len(o.p - v.eye));
       if (hands && !lent) carry(b, o, l, sk, s, lod == 0);
     }
@@ -4655,7 +5517,7 @@ struct Life {
       k.petYaw = k.yaw;
       k.petPh = o.s * 7.6f;
       Skel sk = personSkel(k, w, s);
-      const bool close_ = L * zoom < 58, hands = k.kit && L * zoom < 80;
+      const bool close_ = L * zoom < 58, hands = (k.kit && L * zoom < 80) || (close_&&StreetCast::gear(w.streetRole)!=StreetCast::None);
       if (close_) fx.feet(sk, L);
       const uint32_t who = 0x2000000u | (uint16_t)o.id;
       if (lent && close_) {
@@ -4859,6 +5721,7 @@ struct Traffic {
   void obstacles();
   void refill(vec3 c);
   float density(int lane) const;
+  bool fullEdition(int kind) const;
   int kindFor(int lane);
   bool put(int lane, float s, bool open);
   void drop(Agent &a);

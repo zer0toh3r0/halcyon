@@ -1,5 +1,9 @@
+#include "world/NightPrint.inc"
 #include "world/Noir.inc"
+#include "world/Streetscapes.inc"
+#include "chrome/Kit.inc"
   static void venueSigns(Sheet &A){
+    surgerySigns(A);
     for (int i=0;i<10;i++)vArt[i]=A.add(384,80,[&](Paint &p){
       unsigned c=vTone[i];
       venueMark(p,i,c);
@@ -9,8 +13,17 @@
       p.fill(c,302,9,48,3);
     });
   }
+#include "underline/Frontage.inc"
   bool publicBay(const WWall &w,float x,float bay,bool nr){
+    if(motorDoor(w,x,bay,nr))return true;
     vec3 anchor=wPt(w,x,0,0);
+    // Reserve the entire surveyed opening. halLocal builds the anchored front
+    // with its own structural supports, so the active contact and its fixtures
+    // stay together even when the floors of the parent tower collapse.
+    for(int i=0;i<ChromeArt::count;i++)if(ChromeArt::sites[i].owns(anchor,w.n,bay)){
+      if(nr)baysBehind.push_back({anchor,w.n,bay*.5f,surgeryHeader[i],ChromeArt::accent(i),districtAt(anchor)});
+      return true;
+    }
     for(auto &d:venues){
       if(len2(anchor-d.wall())>.01f || dot(w.n,d.normal())<.99f)continue;
       int k=d.type;
@@ -38,26 +51,28 @@
       for(int j=0;j<3;j++)for(float u:{-1.f,1.f})
         m.cyl({0,.028f,1.1f+j*.52f},{u*.44f,.028f,1.42f+j*.52f},.026f,.026f,6);
       venuePortal(m,w,x,half,k,c);
+      playbill(m,half,int(&d-venues),c);
       return true;
     }
     return false;
   }
   void hArcade(const WWall &w,int d,int seed,float top,bool nr,bool heroFront=false){
-    if(w.w<3.8f)return;
+    if(w.w<3.8f||d>DS_DROWNED_QUARTER)return;
     const bool workshop=d==3||d==7||d==10,market=d==2||d==8,club=d==1;
     const int bays=std::max(1,int(roundf(w.w/(market?8.8f:workshop?14.f:11.2f))));
     float bay=w.w/bays;
     MB m=wAt(w);
     Finish steel=S(0x243341,M_METAL,.31f,0,.68f), dark=S(0x111823,M_METAL,.4f,0,.5f);
     Rng rng(seed);
-    m.st=steel;
+    m.st=streetCornice(d,(unsigned(seed)*2654435761u)>>31);
     m.bbox({0,4.37f,-.2f},{w.w,4.84f,1.22f});
+    int lastMark=-1,previousMark=-1;
     for(int i=0;i<bays;i++){
       if(publicBay(w,bay*(i+.5f),bay,nr))continue;
       int key=seed+i*17,id=2*d+((key+i*2)&1);
       unsigned mixid=unsigned(key)*2654435761u;
       if(((mixid>>14)%11)==0)id=(mixid>>17)%24;
-      const bool resident=!heroFront && ((mixid>>19)%9<4);
+      bool resident=!heroFront && ((mixid>>19)%9<4);
       int occupant=d*2+((mixid>>27)&1);
       if(heroFront)id=i==0?4:i==1?2:i==2?5:19;
       unsigned col=id%2?hFill[d]:hKey[d];
@@ -70,6 +85,24 @@
       float e=lit?(display?.44f:.205f):.052f;
       bool local=!heroFront&&!resident&&((mixid>>27)%5==1);
       int shop=(mixid>>12)%tShop.size();
+      // The stride between bays gives long runs of the same high bit in
+      // mixid. Keep the two previous marks off the next sign. Leave the
+      // opening street and public doors authored. No simulation draws.
+      auto mark=[&](){return local?64+shop:resident?32+occupant:id;};
+      if(!heroFront){
+        if(local){
+          while(mark()==lastMark||mark()==previousMark)shop=(shop+1)%int(tShop.size());
+        }else if(mark()==lastMark||mark()==previousMark){
+          for(int k=0;k<4;k++){
+            int choice=(k+int(mixid>>29))&3;
+            resident=(choice&2)!=0;
+            if(resident)occupant=2*d+(choice&1);
+            else id=2*d+(choice&1);
+            if(mark()!=lastMark&&mark()!=previousMark)break;
+          }
+        }
+      }
+      previousMark=lastMark;lastMark=mark();
       if(resident)col=occupant%2?hFill[d]:hKey[d];
       else if(local)col=ndColour(shop+1);
       else col=id%2?hFill[id/2]:hKey[id/2];
@@ -100,9 +133,24 @@
           m.st=S(d==7?0xac96ff:j==0?0xe0f3ff:0xff9842,M_GLOW,.5f,j==0?.255f:.125f);
           m.box({x+(j-1.5f)*bay*.18f,2.38f,.154f},{bay*.064f,.17f,.035f});
         }
+        // Ribbed shutter end guides and a numbered plate. Keep hot panels
+        // below the workshop transom and clear of wall-mounted kiosks.
+        if(bay>7.5f){
+          float u=x+(key%2?-1.f:1.f)*bay*.171f;
+          m.st=dark;m.box({u,1.396f,.162f},{.565f,.566f,.053f},16);
+          if(workshop){
+            decal(m,{u-.51f,.886f,.224f},{1.02f,0,0},{0,1.02f,0},hUnit[(mixid>>20)&3],.134f);
+            for(float q:{-.72f,.72f}){
+              m.st=steel;m.box({u+q,1.38f,.182f},{.052f,.649f,.058f},16);
+            }
+          }else{
+            decal(m,{u-.447f,.77f,.224f},{.894f,0,0},{0,1.274f,0},hHoard[(mixid>>18)%6],.085f);
+          }
+        }
       } else {
         vec3 tint=lerpM(rgb(col),rgb(0xffe6c6),.80f);
-        decal(m,{a+.16f,.32f,.048f},{bay-.32f,0,0},{0,2.66f,0},tWin[local?shopArt(shop):(id*7+key%3)%WIN_N],lit?.135f:.059f,tint);
+        decal(m,{a+.16f,.32f,.048f},{bay-.32f,0,0},{0,2.66f,0},
+              local?tWin[shopArt(shop)]:nightShop[resident?occupant:id],lit?(local?.135f:.245f):.059f,tint);
         m.st=steel;
         m.box({x,.19f,.17f},{bay*.5f,.19f,.17f});
         m.box({x,2.98f,.15f},{bay*.5f,.10f,.13f});
@@ -138,11 +186,17 @@
         m.cyl({a+.21f,.22f,.52f},{a+.21f,4.4f,.52f},.069f,.069f,6,false);
       }
       if(!shutter||workshop)hTenantFront(m,d,key,x,bay);
+      // Quiet intervals between the windows with relief. Keep the starter
+      // bay and open public doors independent of the window equipment.
+      if(bay>=8.f && (!shutter||workshop) && ((mixid>>17)%5<2 || i==0) &&
+         !(d==DS_STACKS&&key%3==0) && !(d==DS_GLASSWORKS&&key%3==1))
+        streetWindow(m,d,key,x,bay);
       if(lit){
         m.st=S(col,M_GLOW,.37f,display?.35f:.108f);
         m.box({x,4.49f,1.24f},{bay*.48f,.032f,.024f});
       }
     }
+    streetCorner(w,d,seed,top,nr,bays);
     if(top<8||w.w<8)return;
     // The projecting blade is readable both ways down the street.
     int blades=(d==0||d==4||d==5||d==6)?0:std::max(1,(int)(w.w/(club||market?18:32)));
@@ -277,13 +331,19 @@
     int seed=b.id*67+piece*7+241;
     vec3 mid=hCentre(parcel);
     int d=districtAt(mid);
+    if(d>DS_DROWNED_QUARTER)return; // reclaimed parcels use their own authored block kit
     Rng rng(seed);
     float x0=1.e7f,x1=-1.e7f,z0=1.e7f,z1=-1.e7f;
     for(auto v:parcel){x0=std::min(v.x,x0);x1=std::max(v.x,x1);z0=std::min(v.y,z0);z1=std::max(v.y,z1);}
     const float width=x1-x0,depth=z1-z0;
     bool quad=parcel.size()==4&&fabsf(polyArea(parcel))>width*depth*.998f;
     if(quad&&hMonument(b.i,b.n,parcel,seed,nr))return;
-    if(d==9)return;
+    const auto &lease=HCPD::precincts[d];
+    const bool stationBlock=quad&&b.i==lease.avenue&&b.n==lease.street;
+    if(d==DS_SPAN){
+      if(stationBlock)hPrecinct(d,(z0+z1)*.5f+1.55f,nr);
+      return;
+    }
     bool port=d==7||d==10||d==3;
     int nx=quad?std::max(1,int(roundf(width/(d==4?67.f:port?60.f:49.f)))):1;
     int nz=quad&&depth>67?std::max(2,int(roundf(depth/56))):1;
@@ -294,8 +354,9 @@
       Poly p=quad?wRect(ax+(i?gap:0),bx-(i<nx-1?gap:0),az+(j?gap:0),bz-(j<nz-1?gap:0)):parcel;
       auto c=hCentre(p);
       int id=seed*13+i+j*4;
+      bool precinct=stationBlock && i==lease.column && j==nz-1;
       if(quad&&((d==6&&id%5==1)||id%47==11||(d==10&&id%3==2)||(d==7&&id%4==1))){
-        hCourt(p,d,nr,id);
+        if(precinct)hPrecinct(d,p[0].y,nr);else hCourt(p,d,nr,id);
         continue;
       }
       if(quad&&d!=4&&d!=7&&id%3!=0){
@@ -308,6 +369,13 @@
       if(d==11)top*=.72f;
       float base=std::max(8.f,std::min(top,rng.r(11,24)));
       unsigned wall[]={0x354e6c,0x5e243e,0x6a5246,0x623e32,0x956d59,0x55808e,0x385540,0x384459,0x395e66,0x4a4644,0x745345,0x4e5069};
+      if(precinct){
+        // Consume the same parcel draws to preserve adjacent shopfronts.
+        if(!port&&d!=0&&d!=5)rng.i(6);
+        if(!port&&top>base+5&&d!=4)rng.r(.68f,.9f);
+        hPrecinct(d,az+(j?gap:0),nr);
+        continue;
+      }
       auto frame=beginStructure(p,!port && top>base+5?top:base);
       wMass(p,0,base,wStyle(port?3:(d==0||d==5?13:rng.i(6)),wall[d]),id,nr,WM_PLAINTOP);
       for(auto &w:wWalls(p)){
@@ -608,6 +676,7 @@
     bool nr=nearDetail;
     auto owns=[&](vec3 p){return p.x>=x0&&p.x<x1&&p.z>=z0&&p.z<z1;};
     if(owns(transitPoint()))transferArch(nr);
+    for(int i=0;i<ChromeArt::count;++i)if(owns(ChromeArt::sites[i].base))surgery(i,nr);
     for(int i=0;i<H_STOP_N;++i)if(owns(hStopPoint(i)))hAccess(i,nr);
     MB m=mb();
     const auto steel=S(0x28323e,M_METAL,.34f,0,.71f), grey=S(0x434d56,M_CONCRETE,.59f,0,.57f), light=S(0x3dfded,M_GLOW,.38f,.58f),amber=S(0xff952f,M_GLOW,.39f,.53f);
@@ -684,6 +753,7 @@
     // span the full width of the causeway with no new columns on the road.
     for(float x:{-1220.f,-916.f}){
       if(!owns({x,0,0}))continue;
+      streetInspection(m,x,nr);
       m.st=steel;
       m.box({x,15.14f,0},{1.37f,1.31f,23.2f});
       for(float t:{-1.f,1.f}){
@@ -777,6 +847,7 @@
           if(fabsf(q.z)<50&&q.x<-770&&q.x>-1300)continue;
           if(!halLand(q.x,q.z))continue;
           int d=districtAt(q),id=(j+k*17+(s>0?13:0))%19;
+          if(d>DS_DROWNED_QUARTER)continue; // the quays have their own lanterns and street equipment
           put(PR_LAMP,q.x,q.z,yaw);
           vec3 t=q+u*4.8f;
           if(!halJobClear(t.x,t.z,2.3f)||!halLand(t.x,t.z))continue;

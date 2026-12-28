@@ -607,7 +607,7 @@ static const HalActivity *const halActivitiesList[]={
 };
 static bool halNearStop(float,float,float);
 static bool halJobClear(float x,float z,float r=0) {
-    if (halNearStop(x,z,r)) return false;
+    if (halNearStop(x,z,r)||HCPD::serviceApron(x,z,r)) return false;
     for (const HalActivity *a:halActivitiesList) {
         float b=r+a->clearance;
         if (fabsf(a->p.x-x)<b && fabsf(a->p.z-z)<b) return false;

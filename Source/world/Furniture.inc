@@ -571,11 +571,12 @@
         for (int k = 0; k < 5; k++) p.fill(0x888880, 102, 26 + k * 10.f, 70, 4);
       });
     tMenu = A.add(200, 200, [](Paint &p) {
-      p.all(0xffffff);
-      p.text("HOT DOG  1.00", F_HELV, 26, 100, 165, 0x111111, 184);
-      p.text("PRETZEL  1.00", F_HELV, 26, 100, 125, 0x111111, 184);
-      p.text("KNISH  1.50", F_HELV, 26, 100, 85, 0x111111, 184);
-      p.text("SODA  .75", F_HELV, 26, 100, 45, 0xc21d1d, 184);
+      p.all(0x231518);
+      p.frame(0xff9826,5,8);
+      p.text("NIGHT SET",F_IMPACT,36,100,158,0xffd69a,168);
+      p.text("CHILLI DOG",F_COND,24,100,118,0xfff1de,162);
+      p.text("+ ICED TONIC",F_COND,24,100,87,0xfff1de,162);
+      p.text("$3",F_IMPACT,39,100,43,0xff7048,118);
     });
     tWork = A.add(200, 200, [](Paint &p) {
       p.poly(0x111111, {{100, 0}, {200, 100}, {100, 200}, {0, 100}});
@@ -666,10 +667,13 @@
       }
     });
     tHot = A.add(420, 130, [](Paint &p) {
-      p.all(0xf5c518);
-      p.fill(0xc21d1d, 0, 0, 420, 24);
-      p.fill(0xc21d1d, 0, 106, 420, 24);
-      p.text("HOT DOGS  PRETZELS", F_COND, 58, 210, 66, 0xc21d1d, 396);
+      p.all(0x191416);
+      p.fill(0xff4616,0,9,420,5);
+      p.text("COIL",F_IMPACT,91,157,72,0xfff3d9,192);
+      p.text("CHAR",F_HELV,30,313,89,0xff8138,115);
+      p.text("GRILL",F_HELV,30,313,57,0xff8138,115);
+      for(float x:{24.f,392.f})
+        for(int k=0;k<3;++k)p.line(0xff5d2f,x-6,29+k*28,x+5,49+k*28,7);
     });
     tCabDoor = A.add(420, 130, [](Paint &p) {
       p.text("HCA TAXI", F_HELV, 62, 24, 90, 0x111111, 300, -1);
@@ -1121,54 +1125,39 @@
     solid(SOL_BOX, c + r * .5f, {2.05f, 0, .12f}, yaw, 0, 2.6f, 2.6f, SF_METAL, true);
     solid(SOL_BOX, c + f * 2.f, {.08f, 0, .62f}, yaw, 0, 2.6f, 2.6f, SF_METAL, true);
   }
-  static void cartWheel(MB &m, vec3 h, float q) {  // pressed steel disc with holes and a red hub cap, on the outer face of a tyre; q is the side
-    vec3 d{0, 0, q * .006f};
-    m.st = S(0xd0d4d6, M_METAL, .35f, 0, .5f);
-    m.cyl(h, h + d, .185f, .18f, 24);
-    m.st = S(0x18181a, M_RUBBER, .8f);
-    for (int i = 0; i < 6; i++) {
-      float a = TAU * i / 6;
-      vec3 o{cosf(a) * .115f, sinf(a) * .115f, 0};
-      m.cyl(h + o, h + o + d * 1.4f, .036f, .036f, 10);
+  // Recessed caster rims. Guard reaches over the tread instead of
+  // intersecting the backlit fascia at the top of the wheel.
+  static void cartWheel(MB &m,vec3 h,float q) {
+    vec3 out{0,0,q};
+    const auto steel=S(0x89969f,M_METAL,.33f,0,.81f), graphite=S(0x2d3740,M_METAL,.39f,0,.67f);
+    m.st=S(0x202428,M_RUBBER,.84f);
+    m.cyl(h,h+out*.013f,.234f,.216f,24);
+    m.st=steel;
+    m.cyl(h+out*.012f,h+out*.026f,.179f,.167f,24);
+    m.st=graphite;
+    m.cyl(h+out*.026f,h+out*.031f,.149f,.143f,24);
+    m.cyl(h+out*.031f,h+out*.055f,.093f,.079f,16);
+    m.st=steel;
+    m.cyl(h+out*.054f,h+out*.066f,.047f,.038f,12);
+    for(int i=0;i<6;i++) {
+      vec3 o{cosf(i*PI/3),sinf(i*PI/3),0};
+      vec3 p=h+o*.119f+out*.031f;
+      m.st=S(0x101419,M_METAL,.46f,0,.48f);
+      m.cyl(p,p+out*.003f,.019f,.017f,8);
+      p=h+o*.064f+out*.055f;
+      m.st=steel;
+      m.cyl(p,p+out*.008f,.009f,.009f,6);
     }
-    m.st = S(0xc21d1d, M_PLAIN, .35f);
-    m.cyl(h, h + d * 5, .052f, .04f, 12);
+    m.st=graphite;
+    auto edge=[&](float a){return h+vec3{.267f*sinf(a),.267f*cosf(a),0};};
+    for(int i=-5;i<5;i++){
+      vec3 a=edge(i*.205f),b=edge((i+1)*.205f);
+      m.quad(a-out*.054f,a+out*.045f,b+out*.045f,b-out*.054f);
+      m.quad(b-out*.054f,b+out*.045f,a+out*.045f,a-out*.054f);
+      m.cyl(a+out*.046f,b+out*.046f,.008f,.008f,5,false);
+    }
   }
-  void hotdog(float x, float z, float yaw) {
-    MB m = mb();
-    m.X = mAt({x, CURB, z}, yaw);
-    m.st = S(0xaab0b4, M_PLAIN, .28f, 0, .75f);
-    m.roundBox({0, .75f, 0}, {.85f, .38f, .42f}, .03f);
-    m.box({0, 1.16f, 0}, {.9f, .03f, .47f});
-    m.box({-.3f, 1.26f, .1f}, {.3f, .08f, .2f});
-    m.st = S(0x18181a, M_RUBBER, .8f);
-    for (float s : {-.45f, .45f})
-      for (float q : {-.44f, .44f}) m.cyl({s, .26f, q - .035f}, {s, .26f, q + .035f}, .26f, .26f, 24);
-    for (float s : {-.45f, .45f})
-      for (float q : {-1.f, 1.f}) cartWheel(m, {s, .26f, q * .474f}, q);
-    for (float s : {-1.f, 1.f}) sign(xform(m.X, {-.75f * s, .5f, .425f * s}), xdir(m.X, {1.5f * s, 0, 0}), {0, .46f, 0}, tHot);
-    sign(xform(m.X, {.86f, .5f, .3f}), xdir(m.X, {0, 0, -.6f}), {0, .6f, 0}, tMenu);
-    m.st = S(0xb0b4b8, M_METAL, .3f, 0, .9f);
-    m.cyl({.4f, 1.15f, 0}, {.4f, 2.7f, 0}, .022f, .022f, 8);
-    for (int i = 0; i < 12; i++) {
-      float a = TAU * i / 12, b = TAU * (i + 1) / 12;
-      m.st = S(i & 1 ? 0xf5c518 : 0x2456a8, M_CLOTH);
-      vec3 t{.4f, 2.75f, 0}, p{.4f + cosf(a) * 1.15f, 2.3f, sinf(a) * 1.15f}, q{.4f + cosf(b) * 1.15f, 2.3f, sinf(b) * 1.15f};
-      vec3 n = norm(cross(q - t, p - t));
-      uint32_t k = m.vert(t, n, {0, 0});
-      m.vert(p, n, {1, 0});
-      m.vert(q, n, {0, 1});
-      m.tri(k, k + 1, k + 2);
-      vec3 dn{0, -.14f, 0};
-      m.quad(p + dn, q + dn, q, p);
-    }
-    for (int i = 0; i < 6; i++) {
-      m.st = S(i & 1 ? 0xc21d1d : 0xe8c020, M_PLAIN, .3f);
-      m.cyl({.35f + i * .08f, 1.19f, -.25f}, {.35f + i * .08f, 1.37f, -.25f}, .028f, .018f, 8);
-    }
-    solid(SOL_BOX, {x, 0, z}, {.9f, 0, .48f}, yaw, 0, 1.3f, 1.3f, SF_METAL, true);
-    emit.push_back({3, xform(m.X, {-.3f, 1.35f, .1f})});
-  }
+#include "world/StreetFood.inc"
   void dumpster(float x, float z, float yaw, unsigned c, int tag) {  // low two-yard container, both long rims can be ground
     const float by = ground(x, z, 2).y, H = 1.0f;
     MB m = mb();

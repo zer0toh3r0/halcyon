@@ -1,3 +1,13 @@
+#include "Watch.inc"
+struct Outfit;
+namespace Chrome {
+struct WearState {
+  uint8_t parts=0,power=0,installing=0;
+  float spring=0,shield=0,reflex=0,surgery=-1;
+};
+static WearState wardrobe();
+static void wear(MB,const Skel&,const Look&,const Outfit&);
+}
 struct Outfit {
   int lod, detail;
   bool nearHead;
@@ -5,11 +15,16 @@ struct Outfit {
   const Mesh *shoes = nullptr, *hand[2] = {}, *hat = nullptr, *glasses = nullptr;
   int only = 0;  // 1 legs, 2 trunk and what is worn on it, 3 and 4 an arm each, 5 head: so that several helpers can work on one person. 0: all of him
   uint8_t cut = 0;  // GB_ bits of the groups that have been torn off and must not be built into this body
+  Chrome::WearState hardware{};
+  int assignment=0; // Snapshot of the issued kit before a draw job is handed off.
   bool loose = false;  // a severed arm is drawn at its own shoulder, not welded back through the empty chest
 };
 static Outfit outfitFor(const Skel &s, const Look &L, int lod) {
   const vec3 head = s.j[J_HEAD] + norm(s.j[J_NECK] - s.j[J_CHEST]) * HEAD_UP;
-  const bool close_ = lod < 2 && len(head - gLens) * gLensZoom < 3.4f;
+  // A full speaking portrait keeps movable lips and eyelids during a wide
+  // dialogue shot. Preserve the lower-cost face for distant crowd work.
+  const bool castClose=lod==0&&(watchLook(L)||(L.lcRole==C_DEX&&NW::active()));
+  const bool close_ = lod < 2 && len(head - gLens) * gLensZoom < (castClose?7.4f:npcBenchmark(L)||lod!=0 ? 3.4f : 4.65f);
   const int Q = L.hero || close_ ? 2 : lod ? 0 : 1;
   const Bust *face = nullptr;
   if (lod == 1 && !gFacesNow && len(head - gLens) * gLensZoom > 10) {  // in the middle distance he goes without a face for the few pictures until a helper has made it
@@ -17,7 +32,7 @@ static Outfit outfitFor(const Skel &s, const Look &L, int lod) {
     if (!face) lod = 2;
   }
   if (lod < 2 && !face) face = &bustOf(L, close_);
-  if (lod == 0 && !close_ && len(head - gLens) * gLensZoom < 6.5f) expectFace(L, 1);
+  if (lod == 0 && !close_ && len(head - gLens) * gLensZoom < (npcBenchmark(L)?6.5f:8.f)) expectFace(L, 1);
   if (lod == 2 && len(head - gLens) * gLensZoom < 46) expectFace(L, 0);  // on foot, at a wheel or on a saddle: soon his head will be wanted
   // Keep the normal face requests above. A sudden camera turn must find the same heads ready.
   if (lod < 2 && gActorView.active) {
@@ -27,8 +42,14 @@ static Outfit outfitFor(const Skel &s, const Look &L, int lod) {
       if (const Bust *mid = gShelf.find(L, 0, gFacesNow)) face = mid;
     }
   }
+  // The distant street head has its own silhouette mesh. A body downgraded
+  // above must not also enqueue a cached portrait into the reflection pass.
+  if (lod >= 2 && !npcBenchmark(L)) face = nullptr;
   Outfit kit{lod, Q, close_, face};
-  if (lod < 2) {
+  if(L.lcRole==C_DEX && NW::active())kit.assignment=NW::uniform();
+  if(L.lcRole==C_TRASK && NW::active())kit.assignment=NW::rank();
+  if(L.lcRole==C_DEX && !kit.assignment && lod<2)kit.hardware=Chrome::wardrobe();
+  if (lod < 2 && npcBenchmark(L)) {
     kit.shoes = &shoeMesh(L.shoeT, Q);
     if (!close_) for (int i = 0; i < 2; i++) kit.hand[i] = &handMesh(i, std::min(Q, 1));
     if (L.hatT) kit.hat = &hatMesh(L.hatT, Q);
@@ -42,7 +63,11 @@ static Outfit outfitFor(const Skel &s, const Look &L, int lod) {
 // All geometry belongs to the current draw job, including the fingers.
 template<class Point>
 static void lcPanel(MB &m,int n,int k,const Point &point,Finish outside,float sense,vec2 span,const Finish *inside=nullptr) {
-  vec3 p[21][33];
+  // Both subdivisions may reach 32 for close-up piping. Bound the fixed
+  // scratch pad on both axes irrespective of the selected garment.
+  n = std::max(1, std::min(n, 32));
+  k = std::max(1, std::min(k, 32));
+  vec3 p[33][33];
   for(int i=0;i<=n;++i)for(int j=0;j<=k;++j)
     p[i][j]=point(i/(float)n,j/(float)k);
   for(int lining=0;lining<=(inside?1:0);++lining){
@@ -75,6 +100,7 @@ static void lcCord(MB &m,int n,const Point &point,float r,Finish fin,int sides=6
   }
 }
 
+#include "chrome/Underweave.inc"
 static void lcWear(MB &m,const vec3 *j,const Look &l,const Outfit &kit,bool crown,bool armL,bool armR,bool legL,bool legR) {
   const int role=l.lcRole,Q=kit.detail;
   const mat4 was=m.X;
@@ -267,6 +293,8 @@ static void lcWear(MB &m,const vec3 *j,const Look &l,const Outfit &kit,bool crow
   }
   m.X=was;m.st=prev;
 }
+#include "NeonPortrait.inc"
+#include "Atelier.inc"
 static bool (*gLend)(const MB &m, const Skel &s, const Look &L, int lod, const Mood &mood) = nullptr;
 static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood &mood = Mood(),
                        const Outfit *prepared = nullptr, mat4 *later = nullptr) {  // lod 0 near, 1 middle, 2 far
@@ -285,6 +313,20 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   sk.gather = 1, sk.elbow = 0, sk.lap = sk.upper = sk.side = sk.trunks = sk.disc = 0;
   sk.level0 = .10f, sk.level1 = .45f, sk.sink = .0030f, sk.dive0 = -1.02f, sk.dive1 = -.46f, sk.weld = .05f;
   sk.rooted = sk.keep = sk.stitch = sk.bent = false;
+  if (watchLook(L)||(L.lcRole==C_DEX && kit.assignment>0)) {
+    const Look issued=L.lcRole==C_DEX?watchIssue(L,kit.assignment):L;
+    sk.seed=(npcKey(issued)%63)*.17f;sk.joins=0;sk.fine=1;
+    Atelier::dress(m,sk,j,issued,kit,mood,later);
+    return;
+  }
+  if (!npcBenchmark(L)||paddockLook(L)) {
+    sk.seed=(npcKey(L)%63)*.17f;
+    sk.joins = 0;
+    sk.fine = 1;
+    Atelier::dress(m, sk, j, L, kit, mood, later);
+    return;
+  }
+  // Named cast only. Their original costume, face and silhouette remain intact.
   lod = kit.lod;
   const bool close_ = kit.nearHead;
   const int Q = kit.detail, sg = Q == 2 ? 40 : Q ? 18 : 8, tt = L.topT;
@@ -308,12 +350,14 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
        hf = norm(cross(up, hr)), sf = norm(cross(nu, sr)), pv = j[J_PELVIS], ch = j[J_CHEST], hd = j[J_HEAD];
   if (L.lcRole >= 0) {
     if (lod < 2) lcWear(m,j,L,kit,crown,armL,armR,legL,legR);
+    if(L.lcRole==C_DEX && lod<2 && !kit.loose && kit.hardware.parts)
+      Chrome::wear(m,s,L,kit);
   } else
   if (lod<2) {
     const unsigned key=faceHash(L);
     const bool unit=L.ndCrew>=0&&L.ndCrew<6;
     const unsigned accent=unit?GANG_COL[L.ndCrew]:L.hero?0x00edff:(L.wear&WR_BADGE)?0x388bff:ndColour(key>>4);
-    const Finish led=S(accent,M_GLOW,.31f,.067f), shell=S(0x2a2b2c,M_METAL,.29f,0,.68f);
+    const Finish led=S(L.streetRole?L.trim:rgb(accent),M_GLOW,.31f,.067f), shell=S(0x2a2b2c,M_METAL,.29f,0,.68f);
     mat4 was=m.X;
     if (crown&&(L.hero||unit||(L.glasses&&key%3==0))) {
       vec3 fx=norm(j[J_LOOK]-hd),uy=norm(projPlane(norm(hd-j[J_NECK]),fx));
@@ -328,7 +372,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
       m.box({.110f,.01f,0},{.002f,.004f,.069f});
       for(float z:{-1.f,1.f}) m.box({-.011f,.006f,z*.098f},{.013f,.004f,.003f});
     }
-    if (body && !kit.loose && (unit||L.hero||key%4==0)) {
+    if (body && !kit.loose && (unit||L.hero||(!L.streetRole&&key%4==0))) {
       m.X=frame(sf,nu,sr,ch);
       if (unit||L.hero||key%8==0) {
         float z0=-.137f*bk;
@@ -425,7 +469,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
 
   if (lod > 1) {  // a small figure: six tubes, a head and whatever has a strong outline
     const bool bare_ = L.skirt || (L.wear & WR_SHORTS);
-    vec3 torsoCol = L.wear & WR_VEST ? vec3{.80f, .30f, .04f} : T;
+    vec3 torsoCol = L.wear & WR_VEST ? (L.streetRole ? L.trim : vec3{.80f, .30f, .04f}) : T;
     const float lo = tt == 0 ? 1.06f : tt == 5 ? 1.24f : 1.13f, hem = tt == 3 ? -.10f : tt == 4 ? -.16f : L.skirt ? -.02f : -.09f;
     if (legs) {
       g[n++] = ring(-.16f, .8f, 0, L.pants);
@@ -905,6 +949,8 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
                  lining=S(dex?0x792937:0x4d2860,M_GARB,.37f,0,6.5f/16),
                  steel=S(0x849196,M_METAL,.31f,0,.72f), gold=S(0xd79d56,M_METAL,.28f,.01f,.69f),
                  trim=S(ac,M_GLOW,.31f,.062f), ink=S(0x18161e,M_PLAIN,.33f), graphite=S(0x343a44,M_METAL,.41f,0,.39f);
+    const bool armored=dex&&((kit.hardware.parts|kit.hardware.installing)&(1<<Chrome::WEAVE));
+    if(armored) Chrome::cuirass(m,lay,kit.hardware,norm(cross(up,sr)));
     if((dex||sable) && !L.lcSeated) {
       // Neither a static tube nor a simulation survivor. Wind and folds are
       // deterministic functions of the sampled pose and play back in replays.
@@ -1001,16 +1047,21 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
         tile(.25f,.036f,.023f,.009f,0,.026f,trim);
       }
       if(dex){
-        // Two steel tags on a foreshortened ball chain over the underlayer.
-        for(float o:{-1.f,1.f}) {
-          lcCord(m,14,[&](float t){
-            float u=.25f+.051f*o*(1.f-t);
-            return lay(u,.491f-.160f*t,.012f+.007f*sinf(t*PI));
-          },.0019f,steel);
+        const auto covered=kit.hardware.parts|kit.hardware.installing;
+        if(!(covered&(1<<Chrome::WEAVE))){
+          // Two steel tags on a foreshortened ball chain over the underlayer.
+          for(float o:{-1.f,1.f}) {
+            lcCord(m,14,[&](float t){
+              float u=.25f+.051f*o*(1.f-t);
+              return lay(u,.491f-.160f*t,.012f+.007f*sinf(t*PI));
+            },.0019f,steel);
+          }
+          tile(.241f,.308f,.022f,.051f,.008f,.016f,graphite);
+          tile(.257f,.303f,.022f,.054f,-.008f,.020f,steel);
+          for(int z=0;z<3;z++)tile(.257f,.311f-z*.008f,.013f,.003f,-.004f,.024f,z==2?trim:ink);
         }
-        tile(.241f,.308f,.022f,.051f,.008f,.016f,graphite);
-        tile(.257f,.303f,.022f,.054f,-.008f,.020f,steel);
-        for(int z=0;z<3;z++)tile(.257f,.311f-z*.008f,.013f,.003f,-.004f,.024f,z==2?trim:ink);
+        // The cooling cassette replaces the embroidered dial on this panel.
+        const bool coolant=covered&(1<<Chrome::SINK);
         // A broken speedometer embroidered between the shoulder blades.
         // The needle is offset from the crest so that it reads in the chase cam.
         tile(.75f,.258f,.207f,.192f,0,.005f,leather);
@@ -1021,20 +1072,24 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
           }
           strip(.75f+o*.131f,.394f,.75f+o*.056f,.394f,.013f,.004f,trim);
         }
-        auto dial=[&](float t,float r){
-          const float a=-.78f+(PI+1.56f)*t;
-          return lay(.75f+r*cosf(a),.253f+r*sinf(a),.014f);
-        };
-        lcCord(m,24,[&](float t){return dial(t,.057f);},.0043f,steel);
-        for(int i=0;i<=10;i++)lcCord(m,2,[&](float t){return dial(i*.1f,.041f+t*.010f);},.0019f,i<3?gold:trim);
-        strip(.735f,.232f,.801f,.296f,.021f,.0033f,trim,5);
-        strip(.73f,.185f,.77f,.185f,.016f,.0037f,gold,4);
+        if(!coolant){
+          auto dial=[&](float t,float r){
+            const float a=-.78f+(PI+1.56f)*t;
+            return lay(.75f+r*cosf(a),.253f+r*sinf(a),.014f);
+          };
+          lcCord(m,24,[&](float t){return dial(t,.057f);},.0043f,steel);
+          for(int i=0;i<=10;i++)lcCord(m,2,[&](float t){return dial(i*.1f,.041f+t*.010f);},.0019f,i<3?gold:trim);
+          strip(.735f,.232f,.801f,.296f,.021f,.0033f,trim,5);
+          strip(.73f,.185f,.77f,.185f,.016f,.0037f,gold,4);
+        }
         for(int z=0;z<5;++z)tile(.15f+z*.008f,.302f,.005f,.016f,0,.015f,z<2?trim:steel);
+        if(!armored){
         // Chest harness on the off shoulder.
         strip(.333f,.453f,.387f,.111f,.016f,.010f,leather,17);
         strip(.335f,.453f,.389f,.111f,.024f,.0018f,gold,17);
         tile(.36f,.279f,.037f,.041f,.005f,.028f,graphite);
         tile(.36f,.279f,.024f,.017f,.005f,.032f,trim);
+        }
       }
       if(sable) {
         // Satin half-cape anchored below the violet neck ring.
@@ -1534,10 +1589,11 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
       static const float VV[] = {-.070f, -.069f, -.055f, -.035f, -.015f, .005f, .03f, .06f, .10f, .14f, .18f, .22f, .26f, .30f, .34f, .38f, .41f, .44f, .4495f, .4505f};
       float up_[20];
       for (int i = 0; i < 20; i++) up_[i] = i == 0 || i == 19 ? .001f : .0065f;
-      if (Q) around(VV, up_, 20, {.80f, .27f, .03f});
+      const vec3 safety = L.streetRole ? L.trim : vec3{.80f, .27f, .03f};
+      if (Q) around(VV, up_, 20, safety);
       else {
         const float v[] = {-.07f, .03f, .18f, .32f, .45f}, u_[] = {.008f, .008f, .008f, .008f, .008f};
-        around(v, u_, 5, {.80f, .27f, .03f});
+        around(v, u_, 5, safety);
       }
       const float bv[] = {.0245f, .025f, .042f, .059f, .0595f}, bu[] = {.0060f, .0112f, .0112f, .0112f, .0060f};
       around(bv, bu, 5, {.62f, .64f, .62f});

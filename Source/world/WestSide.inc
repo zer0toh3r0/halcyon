@@ -1262,6 +1262,7 @@
       for (float x : {b.x0 + 30, b.x0 + 104}) manhole(x, b.z1 + 2.6f, (b.n & 1) != 0);
   }
   
+  #include "Overflight.inc"
   static void ndSkyline(MB &b,vec3 eye,float seconds) {
     if(eye.y < -2 || eye.y>210)return;
     const auto old=b.X; const auto was=b.st;
@@ -1269,27 +1270,7 @@
       float distance=len(at-eye);
       if(distance>258)return;
       at.y+=.24f*sinf(seconds*1.35f+id);
-      b.X=mAt(at,yaw);
-      unsigned col=ndColour(id*7+1);
-      b.st=S(0x151b34,M_METAL,.26f,0,.68f);
-      b.box({0,0,0},{1.78f,.28f,.83f});
-      b.st=S(0x14162b,M_METAL,.1f,0,.95f);
-      b.box({-.22f,.33f,0},{1.14f,.22f,.70f});
-      b.st=S(0xa6eaff,M_GLOW,.3f,.33f); b.box({1.79f,.06f,0},{.03f,.05f,.71f});
-      b.st=S(0xff1453,M_GLOW,.3f,.52f); b.box({-1.79f,.06f,0},{.03f,.05f,.67f});
-      for(float z:{-1.f,1.f}) {
-        b.st=S(col,M_GLOW,.31f,.43f);
-        b.box({-.14f,0,z*.84f},{1.36f,.063f,.026f});
-        if(distance>118)continue;
-        b.st=S(0x29354b,M_METAL,.3f,0,.82f);
-        for(float x:{-1.14f,1.14f}) {
-          vec3 q{x,-.11f,z*.91f};
-          b.st=S(0x263552,M_METAL,.32f,0,.74f);
-          b.cyl(q-vec3{0,.21f,0},q+vec3{0,.20f,0},.36f,.44f,10);
-          b.st=S(col,M_GLOW,.32f,.54f);
-          b.cyl(q-vec3{0,.245f,0},q-vec3{0,.205f,0},.27f,.27f,10);
-        }
-      }
+      overhead(b,at,yaw,id,distance,seconds);
     };
     for(int lane=0;lane<AV_N;lane++) {
       if(fabsf(avX(lane)-eye.x)>265)continue;

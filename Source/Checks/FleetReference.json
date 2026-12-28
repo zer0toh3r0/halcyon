@@ -1,0 +1,32 @@
+{
+  "cars": [
+    "22      63529 vertices     260262 indices  76556f033f1f6ca4",
+    "23      57258 vertices     234096 indices  bd7d68fcbe89c251",
+    "24      60340 vertices     215268 indices  079bc71f23c3ca20",
+    "25      42732 vertices     144180 indices  3e1186566fa81927",
+    "26      71122 vertices     283590 indices  464b9d513bae1549",
+    "27      66352 vertices     258036 indices  13baa028fdcdbf14",
+    "28      69444 vertices     245892 indices  5caa6d8e068f41dc",
+    "29      76601 vertices     319902 indices  8ce77ccdc0ad9a13",
+    "30      54326 vertices     178932 indices  c0205ef4c09b68bc",
+    "31      52845 vertices     186756 indices  df0ac29624ab7f63",
+    "32      82352 vertices     347754 indices  fbaea3ecb3079c23",
+    "33      66888 vertices     265776 indices  848a79165ab087d0",
+    "34      64923 vertices     259332 indices  63de5366266157f7",
+    "35      81069 vertices     319998 indices  43f335f60c62881c",
+    "36      76801 vertices     306786 indices  093804d3a01d9164",
+    "37      79211 vertices     320640 indices  fc598fed2c7d9188",
+    "38      84414 vertices     345780 indices  861df5d3e6ed3894",
+    "39      84745 vertices     339264 indices  ca6fd043a5027cea"
+  ],
+  "bikes": [
+    "18      47379 vertices     162024 indices  85894c1c1f1ba3b1",
+    "19      47746 vertices     170478 indices  9ae9d89a8952364b",
+    "20      30574 vertices     109548 indices  64e752c214408639",
+    "21      30503 vertices      87300 indices  93014356076b1a4c",
+    "40      40070 vertices     134568 indices  8281abe8de12cfa0",
+    "41      42737 vertices     136350 indices  be2f4b3fc590cede",
+    "42      35125 vertices     120630 indices  5e032459d485cb6a",
+    "43      26737 vertices      81930 indices  f37012b622409091"
+  ]
+}

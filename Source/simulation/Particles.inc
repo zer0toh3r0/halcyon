@@ -60,7 +60,7 @@ struct Fx {
 
   // ---- effects other systems ask for ----
   // Each request goes into a log with its moment and its own random seed, so that the cinematic replay shows the same sparks again.
-  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_CHIPS, A_WRECK, A_PLUME, A_TRAIL, A_BACK, A_STREAM };
+  enum Ask { A_BURST, A_SMOKE, A_FIRE, A_SPARKS, A_SHARDS, A_SPLASH, A_BOOM, A_FLASH, A_TYRE, A_DUST, A_EXHAUST, A_WAKE, A_CHIPS, A_WRECK, A_PLUME, A_TRAIL, A_BACK, A_STREAM, A_SHEAR };
   struct Call {
     float t;
     int what, n, kind;
@@ -108,7 +108,41 @@ struct Fx {
   void contrail(vec3 p, vec3 d, bool lit) { ask(A_TRAIL, p, d, lit); }
   void backblast(vec3 p, vec3 d) { ask(A_BACK, p, d); }
   void stream(vec3 p, vec3 v, vec3 col, int kind, float k) { ask(A_STREAM, p, v, k, 0, 0, 0, col, 0, 0, kind); }  // what a saw throws
-  // City gore: one compact red cloud per impact, thrown droplets, and a pool that stays on the road.
+  // Moving impacts leave a swept, tapered footprint. Marks are world-space
+  // history, not part of particle resimulation. Never consume a gameplay seed.
+  void impactFan(vec3 p,vec3 dir,float speed,bool augmented) {
+    if(past || speed<4 || len2(flat(dir))<.01f)return;
+    const vec3 axis=norm(flat(dir)),across={-axis.z,0,axis.x};
+    const float energy=sat((speed-4)/18);
+    ask(A_SHEAR,p,axis,energy,augmented?1.f:0.f);
+    Rng q(0x59d9a1u+uint32_t(asked)*313u);
+    const float floorY=W.ground(p.x,p.z,p.y+.35f).y;
+    if(marks.empty())marks.resize(MARKS);
+    auto streak=[&](vec3 at,vec3 heading,float length,float width,float strength){
+      const float y=W.ground(at.x,at.z,floorY+.38f).y;
+      if(fabsf(y-floorY)>.33f)return;
+      at.y=y+.013f;
+      Mark m{};
+      const vec3 t=norm(heading);
+      m.a=at-t*length;m.b=at+t*length;
+      m.sa=vec3{-t.z,0,t.x}*width;m.sb=m.sa*q.r(.28f,.83f);
+      m.ka=strength;m.kb=strength*q.r(.57f,.87f);
+      m.t=gTime;m.kind=7;m.disc=true;
+      marks[marked++%MARKS]=m;
+    };
+    float reach=1.35f+energy*3.25f;
+    for(int branch=-1;branch<=1;branch++) {
+      const vec3 f=axis+across*(branch*q.r(.31f,.68f));
+      for(int j=0;j<6;j++){
+        float a=(j+q.r(.05f,.91f))/6.f;
+        vec3 c=p+f*(a*a*reach)+across*q.r(-.13f,.13f);
+        float w=q.r(.04f,.135f)*(1.33f-a);
+        streak(c,f+across*q.r(-.17f,.17f),w*(1.55f+energy),w,q.r(.68f,1.f));
+      }
+    }
+  }
+  // Gate secondary calls from the same ragdoll. Let the moving drops carry
+  // the shape. Dense red fog hides the articulated break and wheel contact.
   void blood(vec3 p, vec3 d, float k) {
     static float bloodT = -1e9f;
     static vec3 bloodP;
@@ -116,10 +150,10 @@ struct Fx {
     bloodT = gTime;
     bloodP = p;
     const float s = clampf(k, .2f, 12.f), q = sqrtf(s);
-    const vec3 red{.34f, .012f, .010f};
+    const vec3 red{.29f, .006f, .009f};
     d = len(d) > .01f ? norm(d) : vec3{0, 1, 0};
-    burst(p + d * .08f, d * .75f, (int)(4 + 2.2f * s), 1.7f + .22f * s, red * 1.05f, .52f, .24f + .06f * q, VAPOUR, -.20f, 1.4f + .22f * s);
-    burst(p, d * .25f, (int)(3 + 1.2f * s), 2.8f + .18f * s, red, .40f, .19f + .05f * q, VAPOUR, -.10f, 1.0f + .15f * s);
+    burst(p + d * .08f, d * .75f, (int)(4 + 1.25f * s), 1.7f + .17f * s, red, .34f, .105f + .037f * q, VAPOUR, .45f, .42f + .048f * s);
+    burst(p, d * .25f, (int)(3 + .68f * s), 2.8f + .18f * s, red, .28f, .07f + .029f * q, VAPOUR, .70f, .52f + .052f * s);
     burst(p, d * (2.0f + .25f * s) + vec3{0, .9f, 0}, (int)(4 + 3 * s), 3.6f + .20f * s, red * 1.08f, 1.f, .012f + .003f * q, DROP, 9.8f, .75f + .06f * s);
     burst(p, norm(d + vec3{0, .6f, 0}) * 1.4f + vec3{0, .5f, 0}, (int)(2 + 2 * s), 2.6f, red, 1.f, .017f + .0045f * q, DROP, 9.8f, 1.0f);
   }
@@ -194,6 +228,24 @@ struct Fx {
     vec3 p = q.a, v = q.b;
     float k = q.x;
     switch (q.what) {
+      case A_SHEAR: {
+        // One replay event generates two opposing fans with correlated velocity,
+        // thick leading drops and a finer, quicker spray on the trailing edge.
+        const vec3 side={-v.z,0,v.x},up={0,1,0};
+        const int count=6+int(k*6);
+        for(int i=0;i<count;i++){
+          const float t=r.r(0,1), sideSpeed=(i&1?1.f:-1.f)*r.r(1.2f,4.7f);
+          const vec3 lead=p+side*(sideSpeed*.032f)+up*r.r(-.15f,.23f);
+          const vec3 flow=v*(i%4?t*(4.4f+5.9f*k):-r.r(.6f,3.8f))+side*sideSpeed+up*r.r(.9f,4.35f+k);
+          for(int j=0;j<7;j++){
+            float s=(1.f-j*.119f)*r.r(.012f,.026f);
+            add(lead+r.dir()*.056f,flow*(1.f-.071f*j)+r.dir()*(.32f+.12f*j),r.r(.38f,.76f),
+                s,s*.48f,vec3{.37f,.006f,.009f}*r.r(.42f,1.3f),1,DROP,9.81f,.46f);
+          }
+          if(q.y>0 && i<5)add(lead,flow*.78f,.15f,.008f,.002f,{1.f,.51f,.2f},.84f,SPARK,8.f);
+        }
+        break;
+      }
       case A_BURST:
         spray(p, v, q.n, q.x, q.c, q.y, q.z, q.kind, q.u, q.w);
         break;
@@ -741,7 +793,32 @@ struct Fx {
       ta = t;
     }
   }
+  // One fire response can be active. Publish a snapshot at the same time as
+  // the camera so the particle worker never sees a half-updated hose.
+  struct Spray { vec3 p{},v{}; float duration=0; } nozzleSpray, frameSpray;
   void streams(const View &v, vec3 f) {
+    const Spray &h=frameSpray;
+    if(h.duration>.001f){
+      vec3 side=norm(cross(h.v,{0,1,0})),up=norm(cross(side,h.v));
+      jet(v,f,h.p,h.v,h.duration,.022f,.051f,.45f,.233f,12);
+      // The centre stays cohesive. Individual flecks peel away with a
+      // distribution of launch angles, so the edges thin into spray.
+      const float q[4][2]={{-1,-1},{1,-1},{1,1},{-1,1}};
+      for(int i=0;i<144;i++){
+        float w=.5f+.5f*sinf(i*13.85f),a=i*2.4f;
+        float t=fmodf(gTime+i*.183344f+.018f*sinf(i*4.571f),.48f);
+        if(t>h.duration)continue;
+        vec3 radial=side*cosf(a)+up*sinf(a);
+        vec3 vel=h.v+radial*(.14f+1.12f*w*w*w);
+        vec3 c=h.p+radial*(.008f+.023f*w)+vel*t+vec3{0,-4.9f*t*t,0};
+        float d=dot(c-v.eye,f);
+        if(d<.2f)continue;
+        vec3 tail=norm(projPlane(vel+vec3{0,-9.8f*t,0},f));
+        vec3 l=tail*(.102f-.061f*w),r=cross(f,tail)*std::max(.011f-.005f*w,d*.00085f);
+        vec3 k[4]={c-l-r,c+l-r,c+l+r,c-l+r};
+        quad(d,k,q,{.78f,.89f,.97f},.84f-.39f*w,DROP,a,.011f);
+      }
+    }
     for (auto &e : W.emit) {
       vec3 d = e.p - v.eye;
       float L = len(d);
@@ -806,6 +883,8 @@ struct Fx {
       float k = 1 - g.t / g.life;
       R.light(g.p, g.c * (k * (.85f + .15f * sinf(gTime * 31 + g.p.x))), g.r);
     }
+    frameSpray=nozzleSpray;
+    nozzleSpray.duration=0;
     lens = v;
     gTeam.send([](void *who, int) { ((Fx *)who)->layQuads(((Fx *)who)->lens); }, this, 0, R.partsLeft);
   }
@@ -830,7 +909,7 @@ struct Fx {
       if (age < 0 || age > last || gTime > m.end || dot(c, c) > 95 * 95 || dot(c, f) < -4) continue;
       float k = std::min(1.f, 1.6f * (1 - age / last)), d = m.disc;
       static const vec3 col[8] = {{.030f, .030f, .034f}, {.15f, .11f, .07f}, {.9f, .95f, 1}, {.022f, .020f, .018f}, {}, {.50f, .46f, .41f}, {.012f, .011f, .010f},
-                                   {.34f, .014f, .011f}};
+                                   {.245f, .006f, .009f}};
       const bool bits = m.kind == 4;
       if (bits && dot(c, c) > 45 * 45) continue;
       float lift = len(c) * .0006f;

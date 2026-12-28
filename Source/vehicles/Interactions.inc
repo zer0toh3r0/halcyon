@@ -4,6 +4,14 @@ static float bodyTop(int kind, float x) {  // height of the outside at x along t
   const VehSpec &s = VEH[kind];
   float u = x / s.half.x, hi = s.cy + s.half.y, lo = s.cy + s.half.y * .27f;
   if (s.cls != VC_CAR) return s.cy + s.half.y * .3f;
+  if(packCar(kind)){
+    static constexpr float roof[][LX]={
+#include "vehicles/ImpactProfiles.inc"
+    };
+    float q=sat(u*.5f+.5f)*(LX-1);int i=std::min(LX-2,int(q));
+    auto p=roof[kind-VK_PEBBLE];
+    return s.cy-s.half.y+2*s.half.y*lerpM(p[i],p[i+1],q-i);
+  }
   if (kind == VK_BUS) return hi;
   if (kind == VK_TRUCK) return u > .92f ? lo : hi;
   if (kind == VK_VAN) return lerpM(hi, lo, smooth(.62f, .84f, u));

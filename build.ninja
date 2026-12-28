@@ -29,7 +29,12 @@ build build/engine/Windows.o: cxx Source/engine/Windows.cpp
 build build/physics/Physics.o: cxx Source/physics/Physics.cpp
 build build/archive/Archive.o: cxx Source/archive/Archive.cpp
 build build/audio/Tape.o: cxx Source/audio/Tape.cpp
-build build/audio/Effects.o: cxx Source/audio/Effects.cpp
+rule clinic_pcm
+  command = python Source/tools/patch_bank.py $out
+  description = Validate and embed PATCH stereo and implant effects
+build build/ClinicData.inc: clinic_pcm Source/tools/patch_bank.py Source/audio/patch/Cues.json Source/audio/patch/Hardware.wav Source/audio/patch/Optic.wav Source/audio/patch/Razor.wav Source/audio/patch/Heel.wav Source/audio/patch/Weave.wav Source/audio/patch/Cooler.wav
+build build/audio/Effects.o: cxx Source/audio/Effects.cpp | build/ClinicData.inc
+  flags = $flags -Ibuild
 build build/audio/Radio.o: cxx Source/audio/Radio.cpp
 build build/audio/PhoneSynth.o: cxx Source/audio/PhoneSynth.cpp
 build build/audio/Voices.o: cxx Source/audio/Voices.cpp
@@ -46,17 +51,20 @@ build build/vehicles/Utility.o: cxx Source/vehicles/Utility.cpp
 build build/vehicles/Commercial.o: cxx Source/vehicles/Commercial.cpp
 build build/vehicles/Wheels.o: cxx Source/vehicles/Wheels.cpp
 build build/vehicles/Assembly.o: cxx Source/vehicles/Assembly.cpp
+build build/underline/Parts.o: cxx Source/underline/Parts.cpp
+build build/world/DroneModels.o: cxx Source/world/DroneModels.cpp
+build build/hcpd/MachineModel.o: cxx Source/hcpd/MachineModel.cpp
 build build/halcyon/Halcyon.o: cxx Source/halcyon/Halcyon.cpp
 build build/gridlock.o: cxx gridlock.cpp
 
-build build/game.exe: link build/engine/Windows.o build/physics/Physics.o build/archive/Archive.o build/audio/Tape.o build/audio/Effects.o build/audio/Radio.o build/audio/PhoneSynth.o build/audio/Voices.o build/audio/Mixer.o build/weapons/Reports.o build/weapons/Response.o build/missions/Race.o build/vehicles/Panels.o build/vehicles/Cabin.o build/vehicles/Tuners.o build/vehicles/Coachwork.o build/vehicles/Taxi.o build/vehicles/Sedans.o build/vehicles/Sports.o build/vehicles/Utility.o build/vehicles/Commercial.o build/vehicles/Wheels.o build/vehicles/Assembly.o build/halcyon/Halcyon.o build/gridlock.o
+build build/game.exe: link build/engine/Windows.o build/physics/Physics.o build/archive/Archive.o build/audio/Tape.o build/audio/Effects.o build/audio/Radio.o build/audio/PhoneSynth.o build/audio/Voices.o build/audio/Mixer.o build/weapons/Reports.o build/weapons/Response.o build/missions/Race.o build/vehicles/Panels.o build/vehicles/Cabin.o build/vehicles/Tuners.o build/vehicles/Coachwork.o build/vehicles/Taxi.o build/vehicles/Sedans.o build/vehicles/Sports.o build/vehicles/Utility.o build/vehicles/Commercial.o build/vehicles/Wheels.o build/vehicles/Assembly.o build/underline/Parts.o build/world/DroneModels.o build/hcpd/MachineModel.o build/halcyon/Halcyon.o build/gridlock.o
   window = -mwindows
-build gridlock.exe: pack build/game.exe Source/District.bin Source/Dialogue.bin | Source/tools/pack.py
+build gridlock.exe: pack build/game.exe Source/District.bin Source/Dialogue.bin | Source/tools/pack.py Source/Underline.bin Source/HCPD.bin Source/Career.bin
 
 build build/Checks.o: cxx Source/Checks/Checks.cpp
   flags = $flags -O0
-build build/check-code.exe: link build/Checks.o build/engine/Windows.o build/physics/Physics.o build/audio/Tape.o build/audio/Effects.o build/audio/Radio.o build/audio/PhoneSynth.o build/audio/Voices.o build/audio/Mixer.o build/weapons/Reports.o build/weapons/Response.o build/missions/Race.o build/vehicles/Panels.o build/vehicles/Cabin.o build/vehicles/Tuners.o build/vehicles/Coachwork.o build/vehicles/Taxi.o build/vehicles/Sedans.o build/vehicles/Sports.o build/vehicles/Utility.o build/vehicles/Commercial.o build/vehicles/Wheels.o build/vehicles/Assembly.o
-build build/checks.exe: pack build/check-code.exe Source/District.bin Source/Dialogue.bin | Source/tools/pack.py
+build build/check-code.exe: link build/Checks.o build/engine/Windows.o build/physics/Physics.o build/audio/Tape.o build/audio/Effects.o build/audio/Radio.o build/audio/PhoneSynth.o build/audio/Voices.o build/audio/Mixer.o build/weapons/Reports.o build/weapons/Response.o build/missions/Race.o build/vehicles/Panels.o build/vehicles/Cabin.o build/vehicles/Tuners.o build/vehicles/Coachwork.o build/vehicles/Taxi.o build/vehicles/Sedans.o build/vehicles/Sports.o build/vehicles/Utility.o build/vehicles/Commercial.o build/vehicles/Wheels.o build/vehicles/Assembly.o build/underline/Parts.o build/world/DroneModels.o build/hcpd/MachineModel.o
+build build/checks.exe: pack build/check-code.exe Source/District.bin Source/Dialogue.bin | Source/tools/pack.py Source/Underline.bin Source/HCPD.bin Source/Career.bin
 
 rule verify
   command = python Source/Checks/CheckAudio.py --built
@@ -65,3 +73,4 @@ rule verify
 build check: verify gridlock.exe build/checks.exe | Source/Checks/CheckAudio.py
 
 default gridlock.exe
+

@@ -325,6 +325,8 @@ static const Jump JUMPS[] = {
 };
 static const int JUMP_N = sizeof JUMPS / sizeof *JUMPS;
 
+#include "simulation/NightMarket.inc"
+
 struct Places {
   GpuMesh mesh[PU_N], booth, door, stall, board, easel, ramp, crew;
   float back[PICK_N] = {};
@@ -673,7 +675,7 @@ struct Places {
     snd.play(SX_CASH, .7f);
     if (why) gDash.say("$" + commas(d), why, 0x7af08a, 2.4f);
   }
-  bool spend(long d) {
+  bool spend(long d,bool registerSound=true) {
     if (hero.cash < d) {
       gDash.hint(fmt("That is $%s. You have $%s.", commas(d).c_str(), commas(hero.cash).c_str()), 2.5f);
       snd.play(SX_CLICK, .6f, 0, .7f);
@@ -681,7 +683,7 @@ struct Places {
     }
     hero.cash -= d;
     spent += d;
-    snd.play(SX_CASH, .6f);
+    if(registerSound)snd.play(SX_CASH, .6f);
     return true;
   }
   void dip(std::function<void()> f) {
@@ -803,7 +805,7 @@ struct Places {
         snd.play(SX_RELOAD, .6f, 0, .8f);
         break;
       case PU_BRIBE:
-        hero.heat = std::max(0.f, ceilf(hero.heat - .01f) - 1);
+        police.bribe();
         snd.play(SX_STAR, .7f, 0, .8f);
         gDash.say("LOOK, SQUIRREL!", "One star forgets you", 0xffd84a, 2);
         break;
@@ -929,22 +931,8 @@ struct Places {
         }
       }
     }
-    if (up && hero.veh < 0 && (hero.hp < .99f || len(flat(hero.v)) < 1)) {
-      int near_ = -1;
-      for (auto &tl : W.tile)
-        if (tl->state == Tile::LIVE && tl->dist(hero.p) < 3)
-          for (int i = 0; i < tl->nprop; i++) {
-            const Prop &q = W.props[tl->prop0 + i];
-            if ((q.kind == PR_HOTDOG || q.kind == PR_CART) && !q.broken && near2(q.p, hero.p, 2.3f, 1.5f)) near_ = i;
-          }
-      if (near_ >= 0) {
-        gDash.hint(full(PU_FOOD) ? "Hot dog: you are not hungry" : "E: hot dog, $3. Breakfast, lunch, first aid.", .2f);
-        if (gKeys.act && !full(PU_FOOD) && spend(3)) {
-          gKeys.act = false;
-          take(PU_FOOD);
-        }
-      }
-    }
+    NightMarket::step(up && !busy() && hero.veh<0 && hero.mode==PM_FOOT && hero.aim<.15f,
+                      [&](long cost){return spend(cost,false);});
     breakage(dt);
     flying(dt);
   }

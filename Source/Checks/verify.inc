@@ -548,10 +548,12 @@ static int checkRacing(bool span){
 }
 
 #include "Vehicles.inc"
+#include "Bikes.inc"
 #include "WeaponMix.inc"
 #include "WeaponRun.inc"
 int main(int argc,char**argv){
  if(argc>1&&!strcmp(argv[1],"cars"))return checkCars();
+ if(argc>1&&!strcmp(argv[1],"bikes"))return checkBikes();
  if(argc>1&&!strcmp(argv[1],"extra"))return checkExtras();
  if(!HAL::VO::init())return 92;
  HAL::quickFloats();

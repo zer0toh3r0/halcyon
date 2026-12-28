@@ -43,6 +43,7 @@ int Police::person(int role, vec3 p, float yaw, int weapon, int un) {
       n.hostile = true;
       n.look = roleLook(RL_COP, r);
       if (role == AR_SWAT) {
+        n.look.skinID=SK_RIOT;
         n.look.hatT = 7;
         n.look.hat = n.look.top = rgb(0x14161a);
         n.look.pants = rgb(0x181a1f);
@@ -227,6 +228,16 @@ bool Police::lineFree(vec3 o, vec3 to, int self) {
     if (t < .3f || t > L - .4f) continue;
     e -= d * t;
     if (e.x * e.x + e.z * e.z < .2f && fabsf(e.y) < 1.1f) return false;
+  }
+  // Protect the independent insertion pool as well as ordinary beat
+  // officers. At the muzzle the firing officer is behind the first sample.
+  if(tier>=4)for(const auto &n:team){
+    if(!n.on||n.out)continue;
+    vec3 e=n.p+vec3{0,1.f-n.crouch*.25f,0}-o;
+    float t=dot(e,d);
+    if(t<.3f||t>L-.4f)continue;
+    e-=d*t;
+    if(e.x*e.x+e.z*e.z<.18f&&fabsf(e.y)<1.02f)return false;
   }
   int c = -1;
   float t = carsRay(o, d, L, &c);
@@ -737,7 +748,8 @@ void Police::act(int k, float dt) {
       n.crouch = damp(n.crouch, 0, 5, dt);
       n.hold = 0;
       if (law && n.job == Actor::HUNT) n.job = Actor::BEAT;
-      if (law && n.unit >= 0 && len(flat(n.post - n.p)) > 1.2f && !hero.busted)
+      if(law && n.precinct>=0&&!hero.busted)patrol(n,d,dt);
+      else if (law && n.unit >= 0 && len(flat(n.post - n.p)) > 1.2f && !hero.busted)
         go(n, n.post, 1.7f, dt);
       else if (!law || n.unit >= 0 || hero.busted) {
         go(n, n.p, 0, dt);
@@ -834,15 +846,44 @@ void Police::bust() {
 
 // ---- what the law knows ----
 int Police::witness(vec3 p) {  // 0: nobody saw it, 1: passers-by, 2: the police
-  if (heli.on && !heli.down && len(heli.p - p) < 90) return 2;
+  if (heli.on && !heli.down && heli.stage!=Chopper::EXTRACT && len(heli.p-p)<65 && W.clear(heli.p,p+vec3{0,1.3f,0})) return 2;
   for (auto &n : a)
     if (n.on && !n.out && n.role != AR_THUG && len(n.p - p) < 55 && W.clear(eye(n), p + vec3{0, 1.2f, 0})) return 2;
   for (auto &c : cars.v)
     if (c.on && c.kind == VK_POLICE && c.driver > 0 && len(c.p - p) < 70 && W.clear(c.p + vec3{0, 1.3f, 0}, p + vec3{0, 1.2f, 0})) return 2;
   return life.witness(p, 34) > 0;
 }
+void Police::raise(float stars,int least){
+  if(suppressed()||hero.dead||hero.busted||stars<=0)return;
+  if(cap<5.f){
+    // Retain the timing and minimum requested by scripted neighborhood jobs.
+    hero.heat=std::max(hero.heat,std::min(cap,std::max(hero.heat+stars/(1+.45f*hero.heat),least-.7f)));
+    incidentTime=0;return;
+  }
+  // Stronger consequences upgrade the same incident rather than charging
+  // once per pellet, victim, wreck, facade panel and secondary explosion.
+  // Never bank points by waiting. A new report is required for every rise.
+  if(incidentTime<=0||hero.heat<=0||hero.heat<incidentBase){
+    incidentBase=hero.heat;
+    incidentTime=2.6f;
+  }
+  // Free-roam heat bands. After three stars, allow 10 more points
+  // for the tactical response, then 25 more for Black Glass.
+  constexpr float threshold[]={0,3,10,20,45,65};
+  int tier=std::clamp(int(incidentBase),0,4);
+  float points=threshold[tier]+(incidentBase-tier)*(threshold[tier+1]-threshold[tier]);
+  float weight=least>=5?2.75f:least>=4?2.35f:least>=3?1.78f:least>=2?1.15f:.30f;
+  // Serious violence can escalate all the way. Minor property damage and
+  // firing without hitting anyone can draw a pursuit, never heavy support.
+  float cost=std::min(2.75f,weight*std::clamp(stars/.65f,.68f,1.30f));
+  points=std::min(least<=1?9.5f:threshold[5],points+cost);
+  int k=0;
+  while(k<4&&points>=threshold[k+1])++k;
+  const float updated=k+(points-threshold[k])/(threshold[k+1]-threshold[k]);
+  hero.heat=std::max(hero.heat,std::min(cap,updated));
+}
 void Police::crime(float stars, int least, vec3 p, bool certain) {
-  if (cap <= 0) return;
+  if (cap <= 0 || Raceway::active()) return;
   const int w = certain ? 2 : witness(p);
   if (w == 0 || hero.dead || hero.busted) return;
   if (w == 1) {
@@ -865,7 +906,10 @@ void Police::spotted() {
   known = hero.riding() && hero.veh >= 0 ? cars.v[hero.veh].gen + 1 : 0;
 }
 void Police::clear() {
+  if((hero.heat>0||tier>0)&&!suppressed()&&!hero.dead&&!hero.busted)hcpdCall(0);
+  standDown(0);tier=0;
   hero.heat = shown = 0;
+  incidentTime=incidentBase=0;
   evade = unseen = 0;
   calls.clear();
   for (float &t : crimeT) t = 0;
@@ -918,19 +962,8 @@ void Police::hear() {
       }
     } else if (e.type == EV_SHOT && me) {
       armed = 10;
-      // Street gunfire triggers dispatch immediately. A police witness
-      // upgrades the report. One burst counts once, independently of hits.
-      if (once(1, 1.5f)) crime(.45f, witness(e.p) == 2 ? 2 : 1, e.p, true);
-      if (heli.on && !heli.down) {
-        vec3 d = heli.p - e.p;
-        float t = dot(d, player.aimDir);
-        if (t > 0 && len(d - player.aimDir * t) < 2.6f) {
-          heli.hp -= hero.weapon == WP_SMG ? .035f : .07f;
-          fx.sparks(heli.p, player.aimDir * -2.f, 4);
-          snd.play(SX_RICO, .3f);
-          crime(.2f, 4, e.p, true);
-        }
-      }
+      // Dispatch immediately. Actual hits can upgrade this report.
+      if (once(1, 1.5f)) crime(.45f, cap<5 && witness(e.p)==2 ? 2 : 1, e.p, true);
     } else if (e.type == EV_JACK && me) {
       crime(.9f, 1, e.p);
       if (c && c->kind == VK_POLICE) crime(.5f, 2, e.p, true);
@@ -954,6 +987,7 @@ void Police::hear() {
     // A car explosion already emitted EV_WRECKED. Only charge it once.
     if (e.type == EV_EXPLODE && me && e.who < 0) crime(.9f, witness(e.p) == 2 ? 4 : 3, e.p, true);
     if (e.type == EV_COLLAPSE && me) crime(1.3f, 5, e.p, true);
+    if (e.type == EV_EXPLODE) shock(e.p,e.by,e.mag);
     if (e.type == EV_EXPLODE)
       for (int k = 0; k < LAW_N; k++)
         if (a[k].on) {
@@ -968,7 +1002,7 @@ void Police::hear() {
 // Only respond to a fresh position, once per pursuit. Sight, combat and
 // escape still use the ordinary officer AI.
 void Police::footResponse() {
-  if (cap < 5 || unseen >= 1.2f || len(flat(hero.v)) > 8 || fabsf(hero.p.y) > 2.f) return;
+  if (cap < 5 || suppressed() || unseen >= 1.2f || len(flat(hero.v)) > 8 || fabsf(hero.p.y) > 2.f) return;
   const vec3 target = hero.p + vec3{0, 1.1f, 0};
   for (const Actor &n : a)
     if (n.on && !n.out && n.role != AR_THUG && n.job != Actor::BOARD &&
@@ -995,6 +1029,7 @@ void Police::footResponse() {
   }
 }
 void Police::watch(float dt) {
+  incidentTime=std::max(0.f,incidentTime-dt);
   for (float &t : crimeT) t = std::max(0.f, t - dt);
   armed = hero.weapon >= WP_PISTOL && (player.aiming || player.rev > .4f) ? std::max(armed, 4.f) : std::max(0.f, armed - dt);
   fought = std::max(0.f, fought - dt);
@@ -1029,25 +1064,12 @@ void Police::watch(float dt) {
     quick = 2 * st - 1;
     spawnT = std::min(spawnT, 1.f);
     snd.play(SX_STAR, .7f);
-    static const char *up[] = {"",
-                               "All units, disturbance reported. Officers on foot respond.",
-                               "Suspect is running. Send patrol cars.",
-                               "Officers need assistance! Set up roadblocks.",
-                               "Air support is on the way. Armored units, move in.",
-                               "Every available unit. Stop him at any cost."};
-    if (talkT <= 0) {
-      gDash.talk("DISPATCH", up[st]);
-      talkT = 4;
-    }
+    if(!suppressed())hcpdCall(st);
     if (static int told = 0; was == 0 && told < 3) {
       told++;
       gDash.hint("Lose the police: get out of sight, then out of the circle on the map");
     }
     if (st >= 3) blockT = std::min(blockT, 5.f);
-    if (st == 4)
-      heliT = std::max(heliT, 28.f);
-    else if (st > 4)
-      heliT = std::min(heliT, 5.f);
   }
   shown = hero.heat;
   // out of sight he is looked for in a circle that grows; when he has been gone long enough, or has another car, they give up
@@ -1062,7 +1084,7 @@ void Police::watch(float dt) {
   if (gDash.search) {
     evade += dt / (6 + 1.5f * st) * (len(flat(hero.p - last)) > R ? 1.7f : .8f) * (odd ? 1.8f : 1.f);
     if (evade >= 1) {
-      if (talkT <= 0) gDash.talk("DISPATCH", "We lost him. All units, resume patrol.");
+      // clear() closes the same channel used by the responding precinct.
       talkT = 6;
       clear();
     }
@@ -1091,6 +1113,7 @@ int Police::unit(int kind, vec3 p, float yaw, int crew, int task) {
   n.gen = v.gen;
   n.crew = crew;
   n.task = task;
+  n.station=hq;
   n.fire = r.r(1, 3);
   n.weapon = kind == VK_POLICE ? WP_PISTOL : WP_SMG;
   u[i] = n;
@@ -1242,6 +1265,7 @@ bool Police::adopt() {  // a cruiser on its rounds joins in
           n.car = c.id;
           n.gen = c.gen;
           n.task = Squad::CHASE;
+          n.station=hq;
           n.fire = 2;
           q = n;
           c.mode = VM_SIM;
@@ -1379,7 +1403,7 @@ void Police::drive(int i, float dt) {
   float top = 26;
   m.pilot.way = Pilot::GO;
   m.pilot.prey = -1;
-  if (m.law && st == 0 && m.task == Squad::CHASE && m.foe < 0) {
+  if (m.law && (level()<2 || (c.kind!=VK_POLICE&&level()<4)) && m.task == Squad::CHASE && m.foe < 0) {
     m.task = Squad::LEAVE;
     c.siren = false;
     m.t = 0;
@@ -1409,7 +1433,7 @@ void Police::drive(int i, float dt) {
     return;
   }
   if (m.task == Squad::PATROL || m.task == Squad::LEAVE) {
-    if (st > 0 && m.law && (len(c.p - hero.p) < 60 || unseen < 1)) {
+    if (m.law && level()>=(c.kind==VK_POLICE?2:4) && (len(c.p - hero.p) < 60 || unseen < 1)) {
       m.task = Squad::CHASE;
       c.siren = true;
       m.pilot.reset();
@@ -1439,7 +1463,7 @@ void Police::drive(int i, float dt) {
     return;
   }
   if (m.task == Squad::ANSWER) {  // somebody has rung up: there with the siren, out for a look round, and off again
-    if (st > 0) {
+    if (level()>=2) {
       m.task = Squad::CHASE;
       m.pilot.reset();
       return;
@@ -1487,7 +1511,7 @@ void Police::drive(int i, float dt) {
   }
   if (m.foe >= 0) {
     const Vehicle &f = cars.v[m.foe];
-    if (!f.on || (m.law && st > 0)) {
+    if (!f.on || (m.law && level()>=2)) {
       m.foe = -1;
       return;
     }
@@ -1542,14 +1566,41 @@ void Police::drive(int i, float dt) {
     m.pilot.prey = hero.veh;
     m.pilot.side = i & 1 ? 1.f : -1.f;
     const float g = fmodf(m.t, 9);
-    m.pilot.way = m.law && st <= 2        ? (m.rank == 0 && g > 6.5f ? Pilot::RAM
-                                             : m.rank == 1           ? Pilot::BESIDE
-                                                                     : Pilot::BEHIND)
-                  : m.rank == 0           ? (g > 3 ? Pilot::RAM : Pilot::BEHIND)
+    if(!m.law)m.pilot.way = m.rank == 0           ? (g > 3 ? Pilot::RAM : Pilot::BEHIND)
                   : m.rank == 1           ? (g < 6 ? Pilot::BESIDE : Pilot::RAM)
                   : m.rank == 2 && st > 4 ? Pilot::AHEAD
                   : g < 4.5f              ? Pilot::RAM
                                           : Pilot::BEHIND;
+    if(m.law) {
+      // Only a lead cruiser on a similar heading can make a rear quarter
+      // contact. A second cruiser holds beside or ahead of the driver.
+      m.pitT=std::max(0.f,m.pitT-dt);
+      const auto &target=cars.v[hero.veh];
+      bool aligned=dot(c.fwd(),target.fwd())>.76f;
+      const auto relative=target.local(c.p);
+      if(m.rank==0 && aligned && d<15 && relative.x<0 && hv>7 && hv<29 && m.pitT<=0) {
+        m.pitT=8.5f;hcpdCall(8);
+        m.pitSide=target.local(c.p).z>0?1.f:-1.f;
+      }
+      if(m.pitT>6.25f)m.pilot.side=m.pitSide;
+      if(!aligned || hv>30 || d>22)m.pilot.way=Pilot::BEHIND;
+      else if(m.rank==0) {
+        m.pilot.way=m.pitT>7.6f?Pilot::BESIDE:m.pitT>6.25f?Pilot::RAM:Pilot::BEHIND;
+        // Aim for the outside of the rear wing. The pilot already
+        // predicts the target's forward travel. Offset the contact point
+        // away from the cabin and ease off once the noses draw level.
+        if(m.pilot.way==Pilot::RAM){
+          if(relative.x>-.36f||fabsf(relative.z)>4.2f)m.pilot.way=Pilot::BEHIND;
+          else goal+=target.fwd()*(target.s().axR-.28f)+target.right()*(m.pitSide*.84f);
+        }
+        top=std::min(top,hv+(m.pilot.way==Pilot::RAM?3.7f:5.25f));
+      }else if(m.rank==1)m.pilot.way=g<5.7f?Pilot::BESIDE:Pilot::AHEAD;
+      else if(m.rank==2)m.pilot.way=Pilot::AHEAD;
+      else m.pilot.way=Pilot::BEHIND;
+      for(const auto &s:strip)if(s.half>0&&len2(s.p-c.p)<20*20){
+        m.pilot.way=Pilot::BEHIND;top=std::min(top,std::max(9.f,hv*.75f));break;
+      }
+    }
     m.still = 0;
     // whoever sits beside the driver shoots from the window
     if (m.crew > 1 && m.weapon >= WP_PISTOL && st >= 3 && d < 24 && (m.fire -= dt) <= 0 && shooters < st - 1 && !hero.dead && hero.mode != PM_RAGDOLL) {
@@ -1594,10 +1645,11 @@ void Police::drive(int i, float dt) {
 }
 
 // Cruisers across the road where he is heading, barriers in the gaps, a spike strip on the open lane.
-// left: metres of road between him and the roadblock. It is built where he cannot see it: round a corner or far down the avenue. The radio tells him, so he can
-// turn off, look for the gap or put his foot down.
+// Allow an earlier legal turn. On a straight arterial, the 260 m visibility
+// cutoff is beyond the 150 m live physics radius. Stage at the far streaming
+// edge with >5 seconds of warning and an empty road, or outside sight.
 void Police::barricade(float left) {
-  if (room() < 3) return;
+  if (!responseTable[level()].blocks || room()<3 || !hero.riding() || len(flat(hero.v))<5) return;
   float s;
   int w = streets.nearest(hero.p, s);
   if (w < 0) return;
@@ -1609,20 +1661,17 @@ void Police::barricade(float left) {
   }
   int leg = 2 * w + (dot(d, f) < 0);
   if (leg & 1) s = streets.way[w].len - s;
+  bool detour=false;
   for (int k = 0; k < 8; k++) {
     const Streets::Way &q = streets.way[leg >> 1];
     float to = s + left;
-    if (to < q.len - q.hw - 9 && to > 16) {
-      s = to;
+    const float lead=std::max(21.f,q.hw+12.f),tail=std::max(17.f,q.hw+7.f);
+    if (detour && to < q.len && q.len > lead+tail) {
+      s = clampf(to,lead,std::min(lead+14.f,q.len-tail));
       left = 0;
       break;
     }
-    if (to < q.len && q.len > 45) {
-      s = std::max(17.f, q.len - q.hw - 14);
-      left = 0;
-      break;
-    }
-    left = std::max(6.f, left - (q.len - s));
+    left = std::max(18.f, left - (q.len - s));
     vec3 e, u0;
     streets.at(leg, q.len, &e);
     int b = -1;
@@ -1630,6 +1679,7 @@ void Police::barricade(float left) {
     for (int n : streets.out[streets.end(leg)]) {
       streets.at(n, 0, &u0);
       float x = dot(flat(e), flat(u0));
+      if(x>-.72f && x<.6f && streets.way[n>>1].law[n&1])detour=true;
       if (x > bd) {
         bd = x;
         b = n;
@@ -1639,22 +1689,23 @@ void Police::barricade(float left) {
     leg = b;
     s = 0;
   }
-  if (left > 0) return;
+  if (left > 0 || !detour) return;
   vec3 p = streets.at(leg, s, &d);
   d = norm(flat(d));
   const Streets::Way &q = streets.way[leg >> 1];
-  if (!tileReady(p) || !::HAL::unseen(p, 75) || len(p - hero.p) < 70 || q.hw < 4) return;
+  const float distance=len(p-hero.p);
+  if (!tileReady(p) || distance < std::max(78.f,len(hero.v)*3.25f) || q.hw < 4) return;
+  const bool far=distance>std::max(144.f,len(hero.v)*5.f);
+  if(!far&&!::HAL::unseen(p,75))return;
   vec3 rt{-d.z, 0, d.x};
   const bool split = q.split;
   const float lo = split ? 1.5f : -q.hw, W_ = q.hw - lo;
   for (float o = lo + 1; o < q.hw; o += 1.5f)
-    if (!::HAL::unseen(p + rt * o, 75)) return;  // all of it out of his sight, not only the middle
-  for (auto &c : cars.v)
-    if (c.on && len(c.p - p) < 11 + W_ * .3f) {
-      if (c.mission || c.driver == DR_PLAYER || !::HAL::unseen(c.p, 60)) return;
-      cars.remove(c.id);
-    }
-  traffic.sweep(p, 11 + W_ * .3f);
+    if (!tileReady(p+rt*o)||(!far&&!::HAL::unseen(p + rt * o, 75))) return;
+  // Do not erase traffic or a player's parked car to clear the site.
+  const float radius=11 + W_ * .3f;
+  for (const auto &c : cars.v)if(c.on&&len(c.p-p)<radius)return;
+  for (const auto &c : traffic.ag)if(c.on&&len(c.p-p)<radius)return;
   const float gap = W_ > 13 ? 4.6f : 3.4f, at = lo + (r.chance(.5f) ? .22f : .78f) * W_;
   std::vector<float> x;
   for (float o = at - gap * .5f - 2.5f; o > lo + .9f; o -= 5.5f) x.push_back(o);
@@ -1663,7 +1714,7 @@ void Police::barricade(float left) {
   int n = 0;
   for (float o : x) {
     if (n >= 4) break;
-    int i = unit(hero.stars() >= 5 && n == 0 ? VK_VAN : VK_POLICE, p + rt * o + d * (n & 1 ? .8f : -.5f),
+    int i = unit(VK_POLICE, p + rt * o + d * (n & 1 ? .8f : -.5f),
                  atan2f(rt.z, rt.x) + r.r(.10f, .26f) * (n & 1 ? 1 : -1) + (r.chance(.5f) ? PI : 0), n < 2 ? 2 : 1, Squad::BLOCK);
     if (i >= 0) {
       n++;
@@ -1671,13 +1722,7 @@ void Police::barricade(float left) {
     }
   }
   if (!n) return;
-  {
-    const size_t w = (size_t)(leg >> 1);
-    const int far = std::max(1, (int)(len(p - hero.p) / ST_P + .5f));
-    static const char *N[] = {"", "one block", "two blocks", "three blocks", "four blocks", "five blocks"};
-    gDash.talk("DISPATCH", fmt("Roadblock is up%s%s, %s ahead of him.", w < gMap.road.size() ? " on " : "", w < gMap.road.size() ? gMap.road[w].name : "",
-                               N[std::min(far, 5)]));
-  }
+  hcpdCall(9);
   for (auto &m : a)
     if (m.on && m.job == Actor::POST && m.t < DT && len(m.p - p) < 14) {
       m.p += d * 2.2f;
@@ -1818,14 +1863,15 @@ void Police::answer(const Life::Call &call) {
   gDash.talk("DISPATCH", r.chance(.5f) ? "We have a caller. Nearest car, please respond." : "Caller reports a disturbance. One unit, check it out.");
 }
 void Police::dispatch(float dt) {
-  const int st = hero.stars();
+  const int st = level();
+  if(Raceway::active())return;
   spawnT -= dt;
   heliT -= dt;
   if ((beatT -= dt) <= 0) {
     beatT = 1.2f;
     int n = 0;
     for (auto &q : a) n += q.on && !q.out && q.role != AR_THUG && q.unit < 0 && len(q.p - hero.p) < 110;
-    if (n < (st < 2 ? 2 : 0) && !hero.busted) {
+    if (n < (st < 2 ? 3 : 0) && !hero.busted) {
       vec3 c = hero.p + turned({1, 0, 0}, r.r(-PI, PI)) * r.r(45, 85);
       if (const Block *b = gMap.blockAt(c.x, c.z)) {
         vec3 q{r.chance(.5f) ? b->x0 + 2.4f : b->x1 - 2.4f, CURB, clampf(c.z, b->z0 + 4, b->z1 - 4)};
@@ -1870,22 +1916,23 @@ void Police::dispatch(float dt) {
     std::sort(q.begin(), q.end());
     for (size_t i = 0; i < q.size(); i++) u[q[i].second].rank = (int)i;
   }
-  if (st == 0) return;
+  if (st < 2) return;
   blockT -= dt * (unseen < 1.5f);
-  static const int cars_[] = {0, 1, 2, 3, 4, 7}, suvs[] = {0, 0, 0, 0, 1, 2}, vans[] = {0, 0, 0, 0, 0, 2};
-  int n = unseen > 5 ? std::max(0, cars_[st] - 3) : 0, big = 0, van = 0;
-  for (auto &q : u)
-    if (q.on && q.law && q.task == Squad::CHASE) {
-      n += q.crew > 0 || insiders((int)(&q - u)) > 0;
-      big += cars.v[q.car].kind == VK_SUV;
-      van += cars.v[q.car].kind == VK_VAN;
-    }
+  const auto &request=responseTable[st];
+  int regular=0,heavy=0;
+  for(auto &q:u)if(q.on&&q.law&&q.task==Squad::CHASE&&q.foe<0&&
+      (q.crew>0||insiders(int(&q-u))>0)){
+    if(cars.v[q.car].kind==VK_POLICE)++regular;
+    else ++heavy;
+  }
+  int n=regular+heavy;
+  bool needArmour=heavy<request.armour && (regular>0 || phaseT>2);
   if (spawnT <= 0) {
     spawnT = .5f;
-    if (n < cars_[st]) {
+    if (unseen<4.f && (needArmour || regular<request.cruisers)) {
       vec3 p;
       float yaw;
-      if (adopt())
+      if (!needArmour && adopt())
         spawnT = 1.5f;
       else if (room() > (n == 0 ? 0 : 1)) {
         const float hv = hero.riding() ? len(hero.v) : 0;
@@ -1894,11 +1941,15 @@ void Police::dispatch(float dt) {
         // inbound lane before the pedestrian can disappear into a search.
         // Never place it in view, or use a hidden player's current location.
         vec3 goal;
-        const bool inbound = n == 0 && hv < 8 && unseen < 1.2f && responseLane(last, 2, p, yaw, goal, true);
+        const bool inbound=stationLane(p,yaw) || ((n==0||needArmour)&&hv<8&&unseen<1.2f&&responseLane(last,2,p,yaw,goal,true));
         if (!inbound && !spot(side < 0 ? 44 : 75, side < 0 ? 95 : 145, side, p, yaw)) return;
-        int k = van < vans[st] ? VK_VAN : big < suvs[st] ? VK_SUV : VK_POLICE;
+        int k = needArmour ? (heavy?VK_SUV:VK_VAN) : VK_POLICE;
         int i = unit(k, p, yaw, k == VK_VAN ? 4 : 2, Squad::CHASE);
-        if (i >= 0 && side < 0) {
+        if (i>=0 && needArmour) {
+          cars.v[u[i].car].locked=true;
+          hcpdCall(16);
+        }
+        if (i >= 0 && !inbound && side < 0) {
           Vehicle &c = cars.v[u[i].car];
           c.v = c.fwd() * std::min(hv + 3, 32.f);
           for (float &w : c.wv) w = len(c.v) / c.s().wheelR;
@@ -1908,128 +1959,21 @@ void Police::dispatch(float dt) {
       }
     }
   }
-  if (st >= 3 && blockT <= 0 && hero.riding() && len(hero.v) > 9) {
+  if (request.blocks && unseen<1.5f && blockT <= 0 && hero.riding() && len(hero.v) > 9) {
     blockT = .8f;
-    for (float left : {std::min(170.f, 95 + len(hero.v) * 2.2f), 268.f, 330.f})
+    for (float left : {std::min(170.f, 95 + len(hero.v) * 2.2f), 152.f, 178.f, 208.f, 268.f})
       if (blockT < 1) barricade(left);
   }
-  if (st >= 4 && !heli.on && heliT <= 0) {
-    heli = Chopper();
-    heli.on = true;
-    vec3 e = turned({1, 0, 0}, r.r(-PI, PI)) * 190.f;
-    heli.p = hero.p + e;
-    float s;
-    int w = streets.nearest(heli.p, s);
-    if (w >= 0) heli.p = streets.at(2 * w, s);
-    heli.p.y = hero.p.y + 60;
-    heli.beam = heli.via = hero.p;
-    gDash.talk("AIR 4", "Air Four on station. We have eyes on him.");
-  }
 }
-
-// ---- the helicopter ----
-// It keeps above the streets, because the houses are taller than it dares to climb, and hangs back about twenty metres with its light on him.
-void Police::fly(float dt) {
-  Chopper &c = heli;
-  c.t += dt;
-  c.rotor = fmodf(c.rotor + dt * 31, TAU);
-  const float D = len(c.p - hero.p);
-  if (c.down) {
-    c.v.y -= 7 * dt;
-    c.v = damp(c.v, vec3{0, c.v.y, 0}, .5f, dt);
-    c.yaw += 5.5f * dt;
-    c.p += c.v * dt;
-    c.q = qmul(qaxis({0, 1, 0}, -c.yaw), qmul(qaxis({0, 0, 1}, -.35f), qaxis({1, 0, 0}, .3f)));
-    if (fmodf(c.t, .05f) < dt) fx.smoke(c.p + vec3{0, 1.6f, 0}, {0, 2, 0}, 1.4f, .9f, 2.2f);
-    if (c.p.y < W.ground(c.p.x, c.p.z, c.p.y + 1).y + .8f || W.ray(c.p + vec3{0, 1, 0}, norm(c.v), 2.5f) < 2.5f) {
-      fx.explode(c.p, 1.7f);
-      noiseAt(SX_BOOM, c.p, 1.1f);
-      gEvents.push(EV_EXPLODE, c.p, 1, -1, 0);
-      c.on = false;
-      heliT = 70;
-    }
-    return;
-  }
-  if (c.hp <= 0) {
-    c.down = true;
-    c.t = 0;
-    fx.explode(c.p + vec3{0, 1.5f, 0}, .6f);
-    gDash.talk("AIR 4", "We're hit! Going down, going down!");
-    gDash.say("HELICOPTER DOWN", "The city would like a word about the bill.", 0xffb52e, 3);
-    return;
-  }
-  const bool dry = hero.stars() == 4 && c.t > 40, away = hero.stars() < 4 || hero.dead || hero.busted || dry;
-  if (dry && c.t - dt <= 40) gDash.talk("AIR 4", "Air Four, low on fuel. Heading back to the pad.");
-  if (away && c.t > 3 && (c.p.y > hero.p.y + 150 || (D > 160 && !W.clear(hero.p + vec3{0, 2, 0}, c.p)))) {
-    c.on = false;
-    heliT = dry ? 70 : 8;
-    return;
-  }
-  const vec3 who = unseen < 1.2f ? hero.p : last;
-  if ((c.think -= dt) <= 0) {
-    c.think = .4f;
-    float s = 0;
-    int w = streets.nearest(who, s);
-    vec3 d{1, 0, 0}, t = w >= 0 ? streets.at(2 * w, s, &d) : who;
-    const bool open = w < 0 || len(flat(t - who)) > 45 || !halLand(who.x,who.z) || (w < (int)gMap.road.size() && gMap.road[w].kind == RK_BRIDGE);
-    vec3 back = norm(flat(c.p - who) + vec3{.01f, 0, 0});
-    if (open)
-      c.via = who + back * 24.f + vec3{-d.z, 0, d.x} * 20.f;
-    else {
-      if (dot(d, back) < 0) d = -d;
-      float go = std::min(22.f, streets.way[w].len * .4f);
-      t = t + d * go;
-      static std::vector<int> leg;
-      float s0, s1;
-      vec3 at{c.p.x, who.y, c.p.z};
-      c.via = t;
-      if (len(flat(at - t)) > 40 && streets.find(at, len(c.v) > 2 ? norm(flat(c.v)) : t - at, t, leg, s0, s1)) {
-        float ahead = 16 + len(c.v) * .8f, q = s0;
-        for (int l : leg) {
-          float L = l == leg.back() ? s1 : streets.way[l >> 1].len;
-          if (q + ahead < L || l == leg.back()) {
-            c.via = streets.at(l, std::min(q + ahead, L));
-            break;
-          }
-          ahead -= L - q;
-          q = 0;
-        }
-      }
-    }
-    if (!away && D < 130 && len(c.beam - hero.p) < 11 && W.clear(c.p, hero.p + vec3{0, 1.3f, 0})) spotted();
-  }
-  vec3 to = c.via;
-  to.y = away ? c.p.y + 30 : std::max(who.y, to.y) + 27 + 2 * sinf(c.t * .5f);
-  vec3 v0 = c.v;
-  c.v = damp(c.v, slower((to - c.p) * .95f, 47), 1.7f, dt);
-  c.v.y = clampf(c.v.y, -9, 9);
-  c.p += c.v * dt;
-  vec3 e = flat(who - c.p), ac = (c.v - v0) / dt;
-  c.yaw = lerpAng(c.yaw, len(c.v) > 16 ? atan2f(c.v.z, c.v.x) : atan2f(e.z, e.x), 1 - expf(-1.8f * dt));
-  vec3 f = yawDir(c.yaw), rt{-f.z, 0, f.x};
-  static float pt = 0, rl = 0;
-  pt = damp(pt, clampf(dot(c.v, f) * .008f + dot(ac, f) * .025f, -.35f, .4f), 4, dt);
-  rl = damp(rl, clampf(dot(c.v, rt) * .010f + dot(ac, rt) * .03f, -.35f, .35f), 4, dt);
-  c.q = qmul(qaxis({0, 1, 0}, -c.yaw), qmul(qaxis({0, 0, 1}, -pt), qaxis({1, 0, 0}, rl)));
-  vec3 aim = unseen < 1.2f ? hero.p + hero.v * .25f : last + vec3{cosf(c.t * .9f), 0, sinf(c.t * 1.3f)} * std::min(30.f, gDash.searchR * .4f);
-  aim.y = hero.p.y;
-  vec3 m = aim - c.beam;
-  c.beam += slower(m * (3.5f * dt), (hero.stars() > 4 ? 26 : 21) * dt);
-  if (hero.stars() >= 5 && D < 75 && unseen < 1 && !hero.dead && !hero.busted && hero.mode != PM_RAGDOLL && (c.fire -= dt) <= 0) {
-    c.fire = fmodf(c.t, 6) < 1.6f ? .16f : 1.1f;
-    vec3 o = c.p + rt * (dot(e, rt) > 0 ? 1.3f : -1.3f) + vec3{0, 1, 0}, to2 = mark(r.chance(.3f)) + r.dir() * r.r(.3f, 1.9f);
-    if (W.clear(o, to2)) {
-      vec3 k = norm(to2 - o);
-      fx.flash(o + k * .4f, k);
-      noiseAt(SX_SHOT, c.p, 1, .8f);
-      player.bullet(o, k, 100, .2f, DR_COP, -1);
-    }
-  }
-}
+#include "hcpd/Patrol.inc"
+#include "hcpd/Support.inc"
+#include "hcpd/Insertion.inc"
+#include "hcpd/Enforcement.inc"
 
 // ---- tyres ----
 void Police::puncture(int car, int w) {
   Vehicle &c = cars.v[car];
+  if(raceChassis(c))return;
   if (holesGen[car] != c.gen) {
     holesGen[car] = c.gen;
     holes[car] = 0;
@@ -2099,15 +2043,16 @@ void Police::step(float dt) {
   streets.init();
   tick++;
   shooters = melee = 0;
-  hear();
-  watch(dt);
+  if(!Raceway::active()) {hear();watch(dt);}
+  else if(wanted()||!calls.empty()||shown>0)clear();
+  incident(dt);
   dispatch(dt);
   for (int i = 0; i < UNITS; i++)
     if (u[i].on) drive(i, dt);
   for (int k = 0; k < LAW_N; k++)
     if (a[k].on) act(k, dt);
   tyres(dt);
-  if (heli.on) fly(dt);
+  if(!suppressed())support(dt);
   if (hero.hp < hp0 - 1e-4f) hurtT = 0;
   hurtT += dt;
   hp0 = hero.hp;
@@ -2115,9 +2060,14 @@ void Police::step(float dt) {
   const bool red = fmodf(gTime, .7f) < .35f;
   if (hero.heat > 0) {
     for (auto &m : u)
-      if (m.on && m.law && (m.crew > 0 || m.task == Squad::BLOCK) && m.task != Squad::PATROL && len(cars.v[m.car].p - hero.p) < 340)
+      if (m.on && m.law && (m.crew > 0 || m.task == Squad::BLOCK) && m.task != Squad::PATROL && m.task!=Squad::LEAVE && len(cars.v[m.car].p - hero.p) < 340)
         gDash.blip(cars.v[m.car].p, red ? 0xff4038 : 0x4a8cff, BI_COP);
-    if (heli.on) gDash.blip(heli.p, red ? 0xffffff : 0x4a8cff, BI_COP);
+    if(heli.on&&!heli.down)gDash.blip(heli.p,red?0xffffff:0x4a8cff,BI_COP,false,"HCPD / Kestrel");
+    for(auto &s:strip)if(s.half>0)gDash.blip(s.p,0xffcb50,BI_COP,false,"Roadblock / spikes");
+    for(int i=0;i<12;i++)if(team[i].on&&!team[i].out&&team[i].rope<=0){
+      const char *role=i==11?"Black Glass / Lead":i==10?"Black Glass / Coil":i>=8?"Black Glass / Arc":"Tactical";
+      gDash.blip(team[i].p,i>=8?0xff455d:0x90dfff,i>=8?BI_COP:BI_DOT,false,role);
+    }
   }
   for (auto &n : a) {
     if (!n.on || n.out) continue;
@@ -2181,6 +2131,7 @@ void Police::write(Snap &s) const {
       o.q = qmul(o.q, qmul(qaxis({1, 0, 0}, roll * .018f / q.track), qaxis({0, 0, 1}, nose * .036f / (q.axF - q.axR))));
     }  // a corner that sits on its rim
   LawS &l = s.law;
+  snapshot(l);
   l.heli = heli.on;
   l.p = heli.p;
   l.q = heli.q;
@@ -2191,61 +2142,7 @@ void Police::write(Snap &s) const {
   for (auto &m : u)
     if (m.on && m.law && n < 6 && cars.v[m.car].on && cars.v[m.car].gen == m.gen && cars.v[m.car].kind != VK_POLICE) l.armour[n++] = (int16_t)m.car;
 }
-static void chopperMesh(Mesh &o, Mesh &blades, Mesh &strip) {
-  MB m(&o);
-  const vec3 navy = rgb(0x16233f), white = rgb(0xdadde2);
-  auto ring = [&](float x, float y, float h, float w, vec3 c) { return Ring{{x, y, 0}, {0, h, 0}, {0, 0, w}, c, M_CARPAINT, .28f}; };
-  const Ring body[] = {ring(2.75f, 1.02f, .10f, .12f, navy), ring(2.5f, 1.06f, .36f, .42f, navy),   ring(1.9f, 1.18f, .62f, .74f, navy),
-                       ring(1.0f, 1.32f, .84f, .94f, navy),  ring(.1f, 1.42f, .95f, 1.0f, navy),    ring(-.9f, 1.5f, .90f, .96f, navy),
-                       ring(-1.7f, 1.68f, .62f, .66f, navy), ring(-2.4f, 1.92f, .34f, .32f, white), ring(-3.1f, 1.98f, .29f, .27f, white),
-                       ring(-3.3f, 2.0f, .28f, .26f, navy),  ring(-4.6f, 2.1f, .22f, .20f, navy),   ring(-6.4f, 2.28f, .15f, .13f, navy)};
-  m.loft(body, 12, 18, true, .82f);
-  m.st = S(0x0a0f16, M_CARPAINT, .06f);
-  m.ball({1.45f, 1.52f, 0}, {1.12f, .66f, .82f}, 18, 10);
-  for (float z : {-1.f, 1.f}) {
-    m.quad({.75f, 1.35f, z * 1.012f}, {-.75f, 1.42f, z * 1.02f}, {-.75f, 1.98f, z * .86f}, {.75f, 1.95f, z * .84f});
-    m.quad({.75f, 1.95f, z * .84f}, {-.75f, 1.98f, z * .86f}, {-.75f, 1.42f, z * 1.02f}, {.75f, 1.35f, z * 1.012f});
-  }
-  m.st = S(navy, M_CARPAINT, .3f);
-  m.box({-.35f, 2.42f, 0}, {.85f, .24f, .36f});
-  m.st = S(0x24272c, M_METAL, .4f, 0, .6f);
-  m.cyl({0, 2.5f, 0}, {0, 3.02f, 0}, .10f, .08f, 10);
-  m.ball({0, 3.02f, 0}, {.2f, .1f, .2f}, 10, 6);
-  m.cyl({-1.0f, 2.45f, .28f}, {-1.6f, 2.5f, .34f}, .12f, .14f, 10);
-  m.st = S(0x2a2d33, M_METAL, .45f, 0, .5f);
-  for (float z : {-1.08f, 1.08f}) {
-    m.tube({{-1.75f, .06f, z}, {1.55f, .06f, z}, {2.0f, .14f, z}, {2.25f, .34f, z}}, .045f, 8);
-    for (float x : {-.95f, .85f}) m.cyl({x, .06f, z}, {x, .72f, z * .55f}, .04f, .05f, 8, false);
-  }
-  m.st = S(navy, M_CARPAINT, .3f);
-  m.box({-6.25f, 2.9f, 0}, {.32f, .72f, .035f});
-  m.box({-6.05f, 1.86f, 0}, {.22f, .34f, .03f});
-  m.box({-5.2f, 2.2f, 0}, {.22f, .025f, 1.05f});
-  m.st = S(0x1a1c20, M_METAL, .4f, 0, .5f);
-  for (int i = 0; i < 6; i++) {
-    float t = i * PI / 3;
-    m.box({-6.3f + cosf(t) * .45f, 2.75f + sinf(t) * .45f, .2f}, {.06f + .38f * fabsf(cosf(t)), .06f + .38f * fabsf(sinf(t)), .01f});
-  }
-  m.st = S(0x15171b, M_METAL, .4f, 0, .5f);
-  m.cyl({1.9f, .48f, 0}, {2.15f, .36f, 0}, .17f, .2f, 14);
-  m.st = S(0xfff4d8, M_GLOW, .5f, 5);
-  m.cyl({2.15f, .36f, 0}, {2.16f, .355f, 0}, .17f, .17f, 14);
-  for (float z : {-1.f, 1.f}) {
-    m.st = S(0xffffff, M_SIGN, .45f);
-    vec3 a{-.35f - .8f * z, 1.02f, z * 1.03f}, b{-.35f + .8f * z, 1.02f, z * 1.03f}, up{0, .36f, -z * .012f};
-    m.quadUV(a, b, b + up, a + up, LawSigns::side);
-    vec3 c{-4.0f - .5f * z, 2.0f, z * .235f}, d{-4.0f + .5f * z, 2.0f, z * .235f};
-    m.quadUV(c, d, d + vec3{0, .24f, 0}, c + vec3{0, .24f, 0}, LawSigns::tail);
-  }
-  MB r(&blades);
-  r.st = S(0x17191d, M_METAL, .5f, 0, .4f);
-  for (int i = 0; i < 4; i++) {
-    r.X = mQuat(qaxis({0, 1, 0}, i * PI / 2));
-    r.box({2.7f, 0, 0}, {2.35f, .018f, .13f});
-    r.st = S(i & 1 ? 0xd8b020 : 0x17191d, M_METAL, .5f, 0, .4f);
-    r.box({4.95f, 0, 0}, {.12f, .019f, .132f});
-    r.st = S(0x17191d, M_METAL, .5f, 0, .4f);
-  }
+static void roadTeeth(Mesh &strip) {
   MB s(&strip);
   s.st = S(0x202226, M_RUBBER, .8f);
   s.box({0, .012f, 0}, {.5f, .012f, .16f});
@@ -2253,13 +2150,16 @@ static void chopperMesh(Mesh &o, Mesh &blades, Mesh &strip) {
   for (int i = 0; i < 16; i++)
     for (float z : {-.09f, .09f}) s.cyl({-.47f + i * .0627f, .02f, z}, {-.47f + i * .0627f, .085f, z}, .004f, .0005f, 5, false);
 }
+#include "hcpd/Machines.inc"
+#include "hcpd/Uniform.inc"
+#include "hcpd/Transport.inc"
 void Police::draw(MB &b, const Snap &s, const View &v) {
-  static GpuMesh body, blades, spikes, side[2];
-  if (!body.n) {
-    Mesh o, r, k;
-    chopperMesh(o, r, k);
-    body.upload(o);
-    blades.upload(r);
+  HCM::draw(b,s,v);
+  WatchKit::squad(b,s,v);
+  for(auto &o:s.veh_)if(o.kind==VK_POLICE&&o.driver>0)WatchFleet::unit(o,v);
+  static GpuMesh spikes, side[2];
+  if (!spikes.n) {
+    Mesh k;roadTeeth(k);
     spikes.upload(k);
     for (int van = 0; van < 2; van++) {  // lettering for the armoured trucks, in body axes and fine enough to buckle with the door it is on
       Mesh t;
@@ -2290,9 +2190,15 @@ void Police::draw(MB &b, const Snap &s, const View &v) {
     vec3 d = n.p + vec3{0, 1, 0} - v.eye;
     float L = len(d);
     if (L > 130 || (dot(d, f) < -3 && L > 14)) continue;
-    const Look &k = faces[n.id & 63];
+    Look k=faces[n.id & 63];
+    const bool field=k.skinID==RL_COP||k.skinID==SK_RIOT;
+    if(field){
+      k.glasses=false;k.hatT=k.skinID==SK_RIOT?0:n.id%3==0?6:9;
+      k.hairT=k.skinID==SK_RIOT?3:0;k.belly*=.28f;k.shoeT=2;k.hat=rgb(0x1d2b45);
+    }
     Skel q = npcSkel(n, k, s);
-    drawPerson(b, q, k, lodFor(L * coarse), moodOf(n));
+    drawPerson(b, q, k, field&&L<9?0:lodFor(L * coarse), moodOf(n));
+    if(field)WatchKit::outfit(b,q,k,n,L);
     fx.feet(q, L);
     if (L < 60) player.drawItem(q, n.item, n.pose == PK_AIM ? yawDir(n.yaw) * cosf(n.a) + vec3{0, sinf(n.a), 0} : vec3{0, 0, 0});
   }
@@ -2303,6 +2209,7 @@ void Police::draw(MB &b, const Snap &s, const View &v) {
   for (int i : s.law.armour)
     if (i >= 0 && s.veh_[i].kind >= 0 && s.veh_[i].burn < .5f) {  // the armoured trucks: lettering and a light bar bolted on
       const VehS &o = s.veh_[i];
+      WatchFleet::unit(o,v);
       const VehSpec &sp = VEH[o.kind];
       float D = len(o.p - v.eye);
       if (D > 220) continue;
@@ -2331,16 +2238,7 @@ void Police::draw(MB &b, const Snap &s, const View &v) {
         R.light(o.p + qrot(o.q, vec3{x, top + .4f, fl < .5f ? -.4f : .4f}), (fl < .5f ? vec3{1, .08f, .06f} : vec3{.10f, .22f, 1}) * lerpM(1.2f, 5.f, night),
                 17);
     }
-  if (s.law.heli) {
-    const LawS &l = s.law;
-    mat4 X = mTrans(l.p) * mQuat(l.q);
-    R.inst(&body, X);
-    R.inst(&blades, X * mTrans({0, 3.04f, 0}) * mQuat(qaxis({0, 1, 0}, l.rotor)));
-    vec3 o = l.p + qrot(l.q, {2.1f, .4f, 0}), d = norm(l.beam - o);
-    float day = 1 - night, bl = fmodf(s.t, 1.1f);
-    R.light(o, vec3{1, .96f, .86f} * (night * 21 + day * 4), len(l.beam - o) * 1.5f + 12, d, .9925f);
-    if (bl < .09f) R.light(l.p + vec3{0, -.2f, 0}, {5, .3f, .2f}, 14);
-  }
+
 }
 // ---- street crews: what they wear and how they are numbered ----
 static Look gangLook(int g, int role, Rng &r) {
@@ -2355,7 +2253,7 @@ static Look gangLook(int g, int role, Rng &r) {
     l.bagC = rgb(0x1c1d21);
     l.glasses = true;
     l.wear = 0;
-    l.ndCrew=g;
+    l.ndCrew=g; l.skinID=uint8_t(SK_UNIT+role);
     l.top=lerpM(rgb(0x101125),rgb(GANG_COL[g]),role==0?.58f:.19f);
     l.top2=rgb(GANG_COL[g])*.85f; l.trim=rgb(GANG_COL[g]); l.hat=lerpM(l.top,rgb(0x141329),.6f);
     l.sole=rgb(GANG_COL[g]); l.pants=rgb(g==3?0x25183d:0x15192c);
@@ -2380,7 +2278,7 @@ static Look gangLook(int g, int role, Rng &r) {
     l.shoe = rgb(0x131315);
     l.hairT = r.chance(.45f) ? 1 : r.chance(.5f) ? 4 : 5;
     l.age = -.2f;
-    l.ndCrew=g;
+    l.ndCrew=g; l.skinID=uint8_t(SK_UNIT+role);
     l.top=lerpM(rgb(0x101125),rgb(GANG_COL[g]),role==0?.58f:.19f);
     l.top2=rgb(GANG_COL[g])*.85f; l.trim=rgb(GANG_COL[g]); l.hat=lerpM(l.top,rgb(0x141329),.6f);
     l.sole=rgb(GANG_COL[g]); l.pants=rgb(g==3?0x25183d:0x15192c);
@@ -2456,7 +2354,7 @@ static Look gangLook(int g, int role, Rng &r) {
       l.shoe = rgb(0x222224);
       break;
   }
-  l.ndCrew=g;
+  l.ndCrew=g; l.skinID=uint8_t(SK_UNIT+role);
   l.top=lerpM(rgb(0x101125),rgb(GANG_COL[g]),role==0?.58f:.19f);
   l.top2=rgb(GANG_COL[g])*.85f; l.trim=rgb(GANG_COL[g]); l.hat=lerpM(l.top,rgb(0x141329),.6f);
   l.sole=rgb(GANG_COL[g]); l.pants=rgb(g==3?0x25183d:0x15192c);

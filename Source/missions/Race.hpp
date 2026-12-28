@@ -27,6 +27,7 @@ struct Race {
   int at = 1, laps = 1, home = 0, place = 1;
   float t = 0, count = 3.6f, R = 10, liftT = 8;
   bool over = false;
+  bool registeredGrid = false;  // A board course follows surveyed straight legs.
   struct Mark {
     vec3 p, d;
     int at;
@@ -50,7 +51,6 @@ struct RaceSession {
   Vehicle *mine() const;
   Vehicle *veh(int slot) const;
   void goal(vec3 p, const char *label, float radius);
-  void nextGate(vec3 p, float radius);
   bool roadClear(vec3 p);
   void play(int sound, float volume, float pan=0, float pitch=1);
   void mend(Vehicle &vehicle);

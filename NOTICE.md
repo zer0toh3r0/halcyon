@@ -1,5 +1,7 @@
 # GRIDLOCK ’02 · License, credits and exceptions
 
+Nightwatch Career adds seven original fictional officers, procedural character models and equipment, station interiors, camera staging and the Chief’s Interceptor. The new English performances were generated with OpenAI Sound. See the [cast and audio manifest](Source/career/VOICE.md) for credits and usage terms. The source models use the game's existing art and rendering code. The gallery contains captures of this build.
+
 GRIDLOCK ’02 is in the public domain under the [Unlicense](LICENSE). You can copy it, change it, sell it and build your own game on it, without asking and without naming anyone. A few parts belong to others and have terms of their own:
 
 | Part | Who | Terms |
@@ -10,6 +12,14 @@ GRIDLOCK ’02 is in the public domain under the [Unlicense](LICENSE). You can c
 | Jolt Physics in `gridlock.cpp` | [Jorrit Rouwe](https://github.com/jrouwe/JoltPhysics), Copyright 2021 | **MIT.** Keep its notice, which stands at the top of that part of the file |
 | Code from the Linux and Windows ports in `gridlock.cpp` | [Miguel Andrade](https://github.com/OminousIndustries/gridlock-02/pull/1) and [Exvin2](https://github.com/OminousIndustries/gridlock-02/pull/3) | **Not stated by its authors**, see below |
 | Runtime libraries inside the [downloads](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/latest) | GCC, MinGW-w64 | Their own terms, in `THIRD-PARTY-NOTICES.txt` |
+
+## Nightwatch
+
+The local game supplies the procedural geometry, movement, renderer and audio framework. The new Halcyon department, insignia, officers, armor, equipment, vehicle kits, machines, precincts, radio script and sound design were created for this edition. The five radio performances are AI-generated with OpenAI Sound. See [the Nightwatch asset manifest](Source/hcpd/ASSETS.md) for recording, processing and source details.
+
+## The Underline
+
+See [the racing asset inventory](Source/underline/ASSETS.md) for the new procedural models, script, AI dialogue performances and recording credits. The table above describes the upstream game and fork.
 
 ## What the Unlicense does not cover here
 
@@ -28,3 +38,7 @@ The original came without a license file on 22 December 2026. When asked, the au
 On Discord, asked about porting or borrowing, Bijan Bowen replied “yeeee” and “do whatever”. The screenshot below is the original attachment [shared by the fork maintainer in issue #9](https://github.com/OminousIndustries/gridlock-02/issues/9#issuecomment-7978980017). The [Unlicense](https://github.com/OminousIndustries/gridlock-02/blob/main/LICENSE) made it official the same day.
 
 [![Bijan Bowen shares GRIDLOCK ’02 on Discord. Asked about porting or borrowing, he replies “yeeee” and “do whatever”.](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/d8f7ee80f09c5948854f40b23a1bf8d86a8b3184/docs/bijan-bowen-discord.png)](https://github.com/user-attachments/assets/84290230-f429-4c30-ad25-a30f57ff99d6)
+
+## City Identity additions
+
+The new architecture, landmarks, tram, market fixtures, signs, street kits, two coach bodies and vehicle liveries are original procedural work for this project under the project [Unlicense](LICENSE). See [CITY.md](CITY.md) for the module inventory. No third-party game geometry, textures, logos, sound recordings or new fonts were imported. The existing game and toolchain notices above still apply. The image comparisons are captures from these local builds.

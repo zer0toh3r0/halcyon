@@ -1,4 +1,7 @@
 // ---- driving -----------------------------------------------------------------
+// Resolved against the active race slots in RaceWorld.inc. Never stored on
+// the vehicle: quitting, finishing or reusing its slot cancels it immediately.
+static bool raceChassis(const Vehicle &c);
 static float surfaceGrip(int sf) {
   switch (sf) {
     case SF_GRASS:
@@ -47,7 +50,7 @@ static void driveCar(Shell &b, float dt) {
     brk = std::max(brk, thr);
     thr = 0;
   }
-  c.thr = damp(c.thr, fabsf(thr), 12, dt);
+  c.thr = damp(c.thr, fabsf(thr), c.tune.motor==1?17:c.tune.motor?10:12, dt);
   c.v.y -= CAR_G * dt;
   c.shiftT = std::max(0.f, c.shiftT - dt);
   // steering: as much lock as the tyres can use at this speed, quicker back to the middle, and into a slide by itself
@@ -76,7 +79,7 @@ static void driveCar(Shell &b, float dt) {
   if (!rev && c.shiftT <= 0) {
     if (x > .95f && c.gear < f.gears && a > vg * .7f) {
       c.gear++;
-      c.shiftT = .17f;
+      c.shiftT = c.tune.gears==1?.09f:c.tune.gears?.12f:.17f;
     } else if (c.gear > 1 && a < gearTop(s, f, c.gear - 1) * (thr > .8f ? .72f : .5f))
       c.gear--;
   }
@@ -86,9 +89,11 @@ static void driveCar(Shell &b, float dt) {
   if (thr != 0 && c.shiftT <= 0 && x < 1.03f) {
     float q = std::max(x, .3f);
     push = s.power * f.pull * 1000 * (.72f + .9f * q - .75f * q * q) / (.87f * vg) * thr * fine * (rev ? .55f : 1);
+    if(c.tune.boost)push*=lerpM(c.tune.boost==2?.845f:.95f,1.022f,smooth(.20f,.75f,x));
+    if(c.tune.motor==2)push*=1.f+.06f*(1.f-smooth(.25f,.76f,x));
     if (f.cam > 0) push *= lerpM(.94f, 1.09f, smooth(f.cam - 200, f.cam + 250, c.rpm));  // VTEC
   }
-  float idle = c.kind == VK_BUS || c.kind == VK_TRUCK ? 620 : 850,
+  float idle = coachBus(c.kind) || workTruck(c.kind) ? 620 : 850,
         rpm = dead ? 0 : idle + (f.red - idle) * std::max(std::min(x, 1.08f), c.thr * .34f * (x < .35f));
   c.rpm = damp(c.rpm, rpm, c.shiftT > 0 ? 9 : 16, dt);
   c.engine = !dead && c.driver != DR_NONE ? true : dead ? false : c.engine;
@@ -97,13 +102,13 @@ static void driveCar(Shell &b, float dt) {
   float comp[4], N0[4], N[4];
   Ground g[4];
   int down = 0;
-  bool bent = c.dent >= 0;
+  bool bent = c.dent >= 0 && !raceChassis(c);
   for (int w = 0; w < 4; w++) {
     N0[w] = m * CAR_G * (w < 2 ? -s.axR : s.axF) / wb * .5f;
     comp[w] = -1;
     c.contact[w] = false;
     if (c.broken >> (VP_WHEEL_FL + w) & 1 || b.Y.y < .3f) continue;
-    hub[w] = b.world(wheelHub(c.kind, w, 0, bent ? c.d : nullptr));
+    hub[w] = b.world(wheelHub(c.kind, w, 0, bent ? c.d : nullptr)+vec3{0,0,(w&1?1.f:-1.f)*UL::offset(c.kind,c.tune)});
     g[w] = underWheel(hub[w], b.X, axleOf(c.kind, w > 1).R, hub[w].y + T * b.Y.y + .08f);
     if (g[w].y < terrainY(hub[w].x, hub[w].z) - .5f) continue;
     if (!debris.low.empty() && g[w].y < hub[w].y)
@@ -111,7 +116,7 @@ static void driveCar(Shell &b, float dt) {
     comp[w] = (g[w].y + axleOf(c.kind, w > 1).R - hub[w].y) / std::max(.35f, b.Y.y);
   }
   const float tc = c.in.hand ? 1.6f : f.spin;
-  float wet = 1 - .26f * gEnv.wet, slide = 0, slam = 6;
+  float wet = 1 - (c.tune.tyres==2?.16f:c.tune.tyres?.31f:.26f) * gEnv.wet, slide = 0, slam = 6;
   vec3 slamP;
   vec3 X = b.X, Z = b.Z;
   const int first = lround(gTime * 120.) & 1;
@@ -131,6 +136,11 @@ static void driveCar(Shell &b, float dt) {
     vec3 gp{hub[w].x, g[w].y, hub[w].z}, n = g[w].n, vc = b.vel(gp);
     float vd = -dot(vc, n) / std::max(.4f, dot(b.Y, n)), cd = 2 * sqrtf(k * N0[w] / CAR_G) * (vd > 0 ? .30f : .46f), o = std::max(0.f, comp[w ^ 1]),
           load = k * z + cd * vd + k * .16f * (z - o);
+    if(c.tune.stance){
+      // Change response around the same static load, keeping travel and
+      // contact reproduction in sync with the replay and wheel transforms.
+      load+=(c.tune.stance==1?.23f:-.085f)*(k*(z-SUSP_REST*T)+cd*vd);
+    }
     if (z > T * .9f) load += k * 7 * (z - T * .9f);
     N[w] = clampf(load, 0, N0[w] * 6);
     if (z > T * .85f && c.susp[w] < .8f && vd > slam) slam = vd, slamP = hub[w] - b.O;

@@ -85,6 +85,7 @@ struct Renderer {
     vec4 tint;
     int def, thin, show;
     vec4 blood;
+    uint32_t coat=0;
   };
   std::vector<Inst> insts;
   // Who draws a thing: the camera with its mirror, the maps of the sun, those of the lamps. What stands still for good is not in the queue for them, see standing.
@@ -105,8 +106,8 @@ struct Renderer {
   }
   // Queue a mesh for this frame. tint.rgb multiplies car paint (tint.w > 0 turns it on); def is a row of the deformation texture, or -1.
   // blood: x is how much blood is on the car (0..1), yzw the last splash in its body frame.
-  void inst(const GpuMesh *m, const mat4 &x, vec4 tint = {1, 1, 1, 0}, int def = -1, vec4 blood = {0, 0, 0, 0}) {
-    insts.push_back({m, x, tint, def, thin, show, blood});
+  void inst(const GpuMesh *m, const mat4 &x, vec4 tint = {1, 1, 1, 0}, int def = -1, vec4 blood = {0, 0, 0, 0}, uint32_t coat = 0) {
+    insts.push_back({m, x, tint, def, thin, show, blood, coat});
   }
   // Immutable rows after the dent lattices hold both blade paths, one row per angle, shared by every car of a kind.
   static constexpr int SWEEP = sweepSteps;
@@ -1714,6 +1715,7 @@ struct Renderer {
             v.tint[3] = q.tint.w;
             v.def = (float)(q.def + 1);
             v.was = (float)k;
+            v.coat = q.coat;
             v.blood[0] = q.blood.x;
             v.blood[1] = q.blood.y;
             v.blood[2] = q.blood.z;
@@ -1803,7 +1805,13 @@ struct Renderer {
   // Lays down the depth of the main view before its colours, so that the costly shaders run little more than once a pixel: the still things that see() has found, small
   // parts and leaves only nearby, and of the others those that hide more than they cost. Both programs place a corner alike to the last bit; the small offset is for a
   // driver that does not. turn: the number of the picture as the scene shader gets it, by which leaves and fences thin out; 0: smooth edges, which are left to it.
-  void lay(const mat4 &vp, vec3 eye, float turn, const std::vector<Batch> &b) {
+  // VS_SCENE is shared with the shadow maps and cube captures. Bind both
+  // uniforms together so those passes never inherit the player's projection.
+  static void sceneView(Prog &p, const mat4 &vp, const mat4 *projection = nullptr) {
+    p.m("uVP", vp);
+    p.v2("uClipDepth", projection ? -projection->m[10] : 0.f, projection ? projection->m[14] : 0.f);
+  }
+  void lay(const mat4 &vp, const mat4 &projection, vec3 eye, float turn, const std::vector<Batch> &b) {
     static std::vector<Batch> big;
     big.clear();
     for (auto &q : b) {
@@ -1823,7 +1831,7 @@ struct Renderer {
     for (int k = 0; k < (turn > 0 ? 3 : 2); k++) {  // closed bodies, what is seen from both sides, what has holes
       Prog &p = k == 2 ? keep : depth;
       p.use();
-      p.m("uVP", vp);
+      sceneView(p, vp, &projection);
       p.f("uGust", gTime);
       if (k == 2) p.f("uTurn", turn);
       solidSides(from[k], false);
@@ -2028,7 +2036,7 @@ struct Renderer {
         if (shade && things->empty() && (cut ? runs[FM_CUT].empty() : runs[FM_BASE].empty() && runs[FM_WALL].empty() && runs[FM_RICH].empty() && runs[FM_DEEP].empty())) continue;
         Prog &p = cut ? depthCut : depth;
         p.use();
-        p.m("uVP", vp);
+        sceneView(p, vp);
         p.f("uGust", gTime);
         for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_DEEP, (int)FM_CUT})
           if ((f == FM_CUT) == (cut == 1)) {
@@ -2155,7 +2163,7 @@ struct Renderer {
         for (int m : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_GROUND, (int)FM_DEEP}) {
           Prog &q = low[m];
           common(q, p.at, (float)Probe::SIDE, (float)Probe::SIDE);
-          q.m("uVP", vp);
+          sceneView(q, vp);
           q.f("uPlane", -10000);
           q.f("uGust", gTime);
           solidSides(m, false);
@@ -2439,7 +2447,7 @@ struct Renderer {
       for (int cut = 0; cut < 2; cut++) {
         Prog &p = cut ? depthCut : depth;
         p.use();
-        p.m("uVP", q.M);
+        sceneView(p, q.M);
         p.f("uGust", gTime);
         for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_DEEP, (int)FM_CUT})
           if ((f == FM_CUT) == (cut == 1)) {
@@ -2602,6 +2610,14 @@ struct Renderer {
   int quality = ADAPTIVE, applied = -1;
   bool software = false;
   bool sorts = false;  // Apple's own chips leave out hidden pixels by themselves
+  // A small treatment room does not need to inherit the last busy street's
+  // adaptive rung. Bound work by the output budget, never downscale Native.
+  float detailScale(float street,int w,int h) const {
+    if(quality==NATIVE)return 1.f;
+    if(software)return street;
+    float budget=quality==PERFORMANCE?1920.f*1080:2560.f*1440;
+    return std::max(street,std::min(1.f,sqrtf(budget/(float(w)*h))));
+  }
   void capabilities() {
     const char *gpu = (const char *)glGetString(GL_RENDERER);
     software = gpu && (strstr(gpu, "llvmpipe") || strstr(gpu, "softpipe") || strstr(gpu, "Software Rasterizer") || strstr(gpu, "SWR"));
@@ -2982,7 +2998,7 @@ struct Renderer {
         }
         Prog &p = pr[f];
         common(p, cam, w, h);
-        p.m("uVP", vp);
+        sceneView(p, vp, &P);
         p.f("uPlane", mirror ? plane : -10000.f);
         p.f("uGust", gTime);
         if (pr == scene) motion(p);
@@ -3010,7 +3026,7 @@ struct Renderer {
       for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_GROUND}) {
         Prog &p = low[f];
         common(p, carEye, size, size);
-        p.m("uVP", cv);
+        sceneView(p, cv);
         p.f("uPlane", -18000);
         p.f("uGust", gTime);
         solidSides(f, false);
@@ -3105,7 +3121,7 @@ struct Renderer {
     };
     glEnable(GL_MULTISAMPLE);
     seeMain(view, all, v.eye, px, false);
-    if (!sorts) lay(VP, v.eye, multi ? 0.f : turn64 + 1, inMain);
+    if (!sorts) lay(VP, P, v.eye, multi ? 0.f : turn64 + 1, inMain);
     opaque(scene, VP, v.eye, fw, fh, inMain);
     for (auto &q : fades)
       partly((int)(q.k * 4 + .5f) * 2, q.rest, [&] {
@@ -3144,7 +3160,7 @@ struct Renderer {
     glDepthMask(GL_FALSE);
     seeMain(view, glassy, v.eye, px, true);
     common(scene[FM_PANE], v.eye, fw, fh);
-    scene[FM_PANE].m("uVP", VP);
+    sceneView(scene[FM_PANE], VP, &P);
     motion(scene[FM_PANE]);
     reflection.bind(scene[FM_PANE]);
     play(FM_PANE);
@@ -3289,10 +3305,11 @@ struct Renderer {
       full(now);
       moved(taa, now);
       taa.f("uFresh", fresh ? 1.f : 0.f);
+      taa.f("uClearLens", v.clearLens ? 1.f : 0.f);
       tri();
       shown = now.tex;
       pastOk = true;
-      if (!lite && streaks && !fresh && passed > .001f && passed < .07f) {
+      if (!v.clearLens && !lite && streaks && !fresh && passed > .001f && passed < .07f) {
         full(tileT);
         moved(tile, tileT);
         tri();
@@ -3371,7 +3388,8 @@ struct Renderer {
     post.f("uSharp", multi ? 0.f : lite ? .67f : .71f);
     static const float tone = getenv("GRIDLOCK_TONE") ? (float)atof(getenv("GRIDLOCK_TONE")) : 1.f;
     post.f("uTone", tone);
-    post.f("uFilm", film ? 1.f : 0.f);
+    post.f("uClearLens", v.clearLens ? 1.f : 0.f);
+    post.f("uFilm", film ? (v.clearLens ? .58f : 1.f) : 0.f);
     tri();
     clockStop();
   }

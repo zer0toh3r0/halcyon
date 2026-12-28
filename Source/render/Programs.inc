@@ -789,6 +789,7 @@ struct InstV {
   float m[12];
   float tint[4];
   float def, was;  // was: its number in the queue, by which the main view finds its placing a picture ago
+  uint32_t coat; // RGBA8 accent and paint/livery selector
   float blood[4];  // x: how much blood is on the car, yzw: the last splash in its body frame
 };  // one instance as the vertex shader reads it
 struct WasV {
@@ -1124,6 +1125,8 @@ struct GpuMesh {
     }
     glEnableVertexAttribArray(14);
     glVertexAttribDivisor(14, 1);
+    glEnableVertexAttribArray(15);
+    glVertexAttribDivisor(15, 1);
     ivbAt = 0;
   }
   // Points the vertex array that is bound at the instances from number `at` on. wvb: a buffer whose rows say where they were a picture ago; 0: nobody asks.
@@ -1135,6 +1138,7 @@ struct GpuMesh {
     glBindBuffer(GL_ARRAY_BUFFER, ivb);
     for (int a = 0; a < 4; a++) glVertexAttribPointer(5 + a, 4, GL_FLOAT, 0, sizeof(InstV), (void *)(p + a * 16));
     glVertexAttribPointer(9, 1, GL_FLOAT, 0, sizeof(InstV), (void *)(p + offsetof(InstV, def)));
+    glVertexAttribPointer(15, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(InstV), (void *)(p + offsetof(InstV, coat)));
     glVertexAttribPointer(14, 4, GL_FLOAT, 0, sizeof(InstV), (void *)(p + offsetof(InstV, blood)));
     if (wvb) glBindBuffer(GL_ARRAY_BUFFER, wvb);
     for (int a = 0; a < 3; a++) glVertexAttribPointer(10 + a, 4, GL_FLOAT, 0, wvb ? sizeof(WasV) : sizeof(InstV), (void *)(w + a * 16));
@@ -1209,6 +1213,7 @@ struct View {
   bool live = false;
   int shot = 0;  // another number than in the last picture: the camera has been put somewhere else, by however little
   bool streetEyes = false;
+  bool clearLens = false;  // Close detail inserts. Preserve AA and the light grade.
 };  // live: the camera behind the player. What moves in between it and keep, or the point low metres below, is drawn thin
 struct Puddle {
   float x, z, r, sq;

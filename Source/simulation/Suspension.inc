@@ -7,11 +7,12 @@ struct Hang {
   float t = 0;
   vec3 p, v;
   float a[VP_LAMP_L] = {}, w[VP_LAMP_L] = {};  // a, w: angle and speed of every hinge
-  static bool hatch(int k) { return k == VK_COMPACT || k == VK_SUV || k == VK_CIVIC; }
+  static bool hatch(int k) { return k == VK_COMPACT || k == VK_SUV || k == VK_CIVIC || k==VK_PEBBLE || k==VK_MICA || k==VK_WAYFARER || k==VK_BASTION || k==VK_REQUIEM || k==VK_REVUE; }
+  static bool dropGate(int k) {return k==VK_KEI || k==VK_BARGE || k==VK_DRAY || k==VK_MANTICORE;}
   static float rest(int k, int i) {
     return i == VP_HOOD                         ? .07f
            : i == VP_TRUNK                      ? (hatch(k)        ? .10f
-                                                   : k == VK_TRUCK ? .05f
+                                                   : workTruck(k) ? .05f
                                                    : k == VK_VAN   ? .45f
                                                                    : .62f)
            : i >= VP_DOOR_FL && i <= VP_DOOR_RR ? .34f
@@ -49,9 +50,13 @@ struct Hang {
           q = -11 * c - ac.y * c + .030f * ss * (.3f + z) + sinf(now * 37) * .10f * std::min(20.f, fabsf(s));
           lo = .06f;
           hi = 1.05f;
-        } else if (i == VP_TRUNK && (hatch(o.kind) || o.kind == VK_TRUCK)) {
+        } else if (i == VP_TRUNK && dropGate(o.kind)) {
+          // A bottom-hinged dropside falls away from the load, onto its stays.
+          q = (1.49f - x) * 12 + 1.15f * ac.x * c;
+          hi = 1.58f;
+        } else if (i == VP_TRUNK && (hatch(o.kind) || (o.kind == VK_TRUCK || o.kind==VK_TILLER))) {
           q = -11 * z + 1.3f * ac.x * c - .006f * ss * z;
-          if (o.kind == VK_TRUCK) hi = .22f;
+          if ((o.kind == VK_TRUCK || o.kind==VK_TILLER)) hi = .22f;
         } else if (i == VP_TRUNK && o.kind == VK_VAN)
           q = (rest(o.kind, i) - x) * 2 + 1.2f * ac.x * c;
         else if (i == VP_TRUNK) {
@@ -88,7 +93,7 @@ struct Hang {
     else if (i == VP_HOOD)
       r = qaxis({0, 0, 1}, a[i]);
     else if (i == VP_TRUNK)
-      r = k == VK_VAN ? qaxis({0, 1, 0}, -a[i]) : qaxis({0, 0, 1}, -a[i]);
+      r = k == VK_VAN ? qaxis({0, 1, 0}, -a[i]) : qaxis({0, 0, 1}, dropGate(k) ? a[i] : -a[i]);
     else if (i <= VP_DOOR_RR)
       r = qaxis({0, 1, 0}, i & 1 ? a[i] : -a[i]);
     else
@@ -116,6 +121,9 @@ static float inTheWay(vec3 p, quat q, vec3 mid, vec3 half, const View &v, bool l
     }
   return std::max(w, smooth(-.04f, .14f, -deep));
 }
+#include "vehicles/RescueRig.inc"
+#include "vehicles/Commission.inc"
+#include "underline/DisplayCars.inc"
 inline void Garage::draw(const Snap &s, const View &vw) {
   static Hang hang[VEH_MAX + 1];
   const CarArt &A = carArt;
@@ -158,13 +166,18 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     }
     Hang &hg = hang[std::min(at, VEH_MAX)];
     hg.step(o, s.t);
-    const mat4 X = mTrans(o.p) * mQuat(o.q);
+    const auto &setup=o.tune;
+    float stance=UL::drop(k,setup);
+    const uint32_t coat=UL::coatOf(setup,false,k);
+    const mat4 X = mTrans(o.p) * mQuat(o.q) * mTrans({0,stance,0});
     const uint32_t id = (o.gen * 2654435761u) >> 8;
     const vec3 fwd = qrot(o.q, {1, 0, 0}), up = qrot(o.q, {0, 1, 0}), rt = qrot(o.q, {0, 0, 1});
     const bool ahead = dot(o.p - vw.eye, look) > -sp.half.x - 1;
     // colour: sun-faded, dusty or freshly washed, and black once it has burned
     float dirt = (id & 255) / 255.f;
-    dirt *= dirt * (k == VK_LIMO || k == VK_SPORT || k == VK_POLICE || honda(k) ? .06f : .20f);
+    dirt *= dirt * (k == VK_LIMO || k == VK_SPORT || k == VK_POLICE || k == VK_BROUGHAM || honda(k) ? .06f :
+                   k==VK_KEI || (k==VK_VAN&&len(o.col-rgb(dispatchPaint[4]))<.009f) ? .36f : .20f);
+    if(setup.active())dirt=0;
     float char_ = sat(o.burn * 1.4f);
     vec3 c = lerpM(lerpM(o.col, vec3{.36f, .33f, .28f}, dirt), vec3{.030f, .026f, .024f}, char_ * .94f);
     vec4 tint{c.x, c.y, c.z, 1};
@@ -175,16 +188,17 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     R.show = Renderer::EYE;  // what lies flat on the body or inside it throws no shadow of its own
     auto lit = [&](int m, int def = -1) {
       if(engineRun && m==LT_TAIL)return;
-      if (A.lit[k][m].n) R.inst(&A.lit[k][m], X, {1, 1, 1, 0}, def);
+      bool main=setup.lamps&&(m==LT_HEAD_L||m==LT_HEAD_R);
+      if (A.lit[k][m].n) R.inst(&A.lit[k][m], X, main?UL::colour(UL::optics(setup)*UL::lumens(setup),-1):vec4{1,1,1,0}, def);
     };
     const vec3 *dn = o.dent >= 0 ? gDents.d[o.dent].d : nullptr;
     const int l = Z < (honda(k) ? 42 : 30) ? 0 : 1, row = dn && Z < 140 ? R.defRow(sp.half, sp.cy, dn) : -1;
-    const bool lampL = !(gone >> VP_LAMP_L & 1), lampR = !(gone >> VP_LAMP_R & 1), lid = !((gone | o.loose) >> VP_TRUNK & 1) || k == VK_TRUCK;
+    const bool lampL = !(gone >> VP_LAMP_L & 1), lampR = !(gone >> VP_LAMP_R & 1), lid = !((gone | o.loose) >> VP_TRUNK & 1) || workTruck(k) || pickupCab(k) || k == VK_BROUGHAM;
     if (L & VL_HEAD) {
       if (lampL) lit(LT_HEAD_L, row);
       if (lampR) lit(LT_HEAD_R, row);
       if (lid) lit(LT_TAIL, row);
-      if (k == VK_BUS) lit(LT_ROOF, row);
+      if (coachBus(k)) lit(LT_ROOF, row);
     }
     if (L & VL_BRAKE && lid) lit(LT_BRAKE, row);
     if (L & VL_REVERSE && lid) lit(LT_REV, row);
@@ -203,21 +217,22 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     if (night > .15f && D < 130 && beams < 12 && L & VL_HEAD && (lampL || lampR)) {
       const auto &f = A.info[k];
       vec3 dir = norm(fwd - up * .075f), col = vec3{.84f, .94f, 1} * (night * 5.4f);
+      if(setup.lamps)col=UL::optics(setup)*(UL::lumens(setup)*night*5.2f);
       if (beams < 3 && lampL && lampR)
-        for (float q : {-1.f, 1.f}) R.light(o.p + qrot(o.q, vec3{f.head.x + .06f, f.head.y, f.head.z * q}), col * .62f, 34, norm(dir + rt * (q * .06f)), .90f);
+        for (float q : {-1.f, 1.f}) R.light(o.p + qrot(o.q, vec3{f.head.x + .06f, f.head.y, f.head.z * q}), col * .62f, 34, norm(dir + rt * (q * .06f)), setup.lamps?UL::beam(setup):.90f);
       else
         R.light(o.p + qrot(o.q, vec3{f.head.x + .06f, f.head.y,
                                      lampL && lampR ? 0
                                      : lampL        ? -f.head.z
                                                     : f.head.z}),
-                col * (lampL && lampR ? 1 : .6f), 34, dir, .88f);
+                col * (lampL && lampR ? 1 : .6f), 34, dir, setup.lamps?UL::beam(setup):.88f);
       if (beams < 7)
         R.light(o.p + qrot(o.q, vec3{f.tail.x - .25f, f.tail.y, 0}), vec3{1, .05f, .03f} * (night * (L & VL_BRAKE ? 1.7f : .5f)), L & VL_BRAKE ? 5.f : 3.2f);
       beams++;
     }
     if (L & VL_FIRE && D < 160)
       R.light(o.p + up * (sp.cy + .5f) + fwd * (sp.half.x * .4f), vec3{1, .42f, .10f} * (2.6f + .7f * sinf(s.t * 23 + id) + .5f * sinf(s.t * 37)), 13);
-    if (k == VK_BUS && L & VL_HEAD && night > .15f && D < 60)
+    if (coachBus(k) && L & VL_HEAD && night > .15f && D < 60)
       for (float x : {-3.2f, 1.6f}) R.light(o.p + qrot(o.q, vec3{x, 2.35f, 0}), vec3{.86f, 1, .88f} * (night * 1.3f), 4.2f);
     if (char_ > .85f && Z < 90) {  // a wreck that has burned out
       R.show = Renderer::SEEN;
@@ -233,28 +248,39 @@ inline void Garage::draw(const Snap &s, const View &vw) {
                      mQuat(qmul(qaxis({1, 0, 0}, i & 1 ? .08f : -.08f), i & 1 ? quat() : qaxis({0, 1, 0}, PI))));
       continue;
     }
-    const int lv = id >> 4 & 3;
-    const GpuMesh *sign = k == VK_VAN && (id >> 9 & 3) == 0 ? nullptr : A.livery[k][lv].n ? &A.livery[k][lv] : nullptr;
+    R.show = Renderer::SEEN;
+    RescueRig::draw(o,X,row,Z,s.t);
+    R.show = Renderer::EYE;
+    int lv = id >> 4 & 3;
+    int fleet=-1;
+    if(k==VK_VAN){
+      for(int i=0;i<(int)std::size(dispatchPaint);i++)
+        if(len(o.col-rgb(dispatchPaint[i]))<.009f){fleet=i;break;}
+      if(fleet>=0)lv=std::min(3,fleet);
+      if(fleet==4&&Z<86)R.inst(&A.serviceRig,X,tint,row);
+    }
+    const GpuMesh *sign = k == VK_VAN && fleet<0 && (id >> 9 & 3) == 0 ? nullptr : A.livery[k][lv].n ? &A.livery[k][lv] : nullptr;
     if (k == VK_MUSCLE && (gone | o.loose) >> VP_HOOD & 1) sign = nullptr;
-    if(engineRun)sign=nullptr;
+    if(engineRun||setup.livery)sign=nullptr;
     if (sign && Z < 260) {
       vec3 sc = k == VK_MUSCLE ? lerpM(lv ? vec3{.05f, .05f, .055f} : vec3{.85f, .85f, .83f}, {.03f, .026f, .024f}, char_) : c;
       if (k == VK_MUSCLE && lv == (o.col.x + o.col.y + o.col.z < 1.2f)) sc = vec3{.9f, .9f, .9f} - sc;
       R.inst(sign, X, {sc.x, sc.y, sc.z, 1}, row);
     }
     R.show = Renderer::SEEN;
+    if(setup.active())UL::bodyAddons(o,X,Z,s.t,tint,row);
     if (!engineRun && Z > 140) {
-      R.inst(&A.far[k], X, tint, -1, bl);
+      R.inst(&A.far[k], X, tint, -1, bl, coat);
       continue;
     }
 
     // body: whole, or piece by piece
     const uint32_t PARTS = 0xff | 1u << VP_LAMP_L | 1u << VP_LAMP_R, PANES = 15u << VP_GLASS_F;
     const CarArt::Lod &g = A.lod[k][l];
-    const int odd = l == 0 && k <= VK_SUV && k != VK_CAB && (id >> 12 & 31) == 0 ? VP_DOOR_FL + (id >> 17 & 3) : -1;
+    const int odd = !setup.active() && l == 0 && k <= VK_SUV && k != VK_CAB && (id >> 12 & 31) == 0 ? VP_DOOR_FL + (id >> 17 & 3) : -1;
     const bool apart = engineRun || (gone | o.loose) & PARTS || odd >= 0 || fabsf(o.door) > .01f || (k == VK_NSX && L & VL_HEAD && Z < 60);  // odd: one door from the scrapyard in another colour
     if (l && Z > 60 && !apart && !(gone >> VP_WHEEL_FL & 15)) {
-      R.inst(&A.mids[k], X, tint, row, bl);
+      R.inst(&A.mids[k], X, tint, row, bl, coat);
       continue;
     }
     // Farther from the player the shadow of the plain version will do, in one draw with the wheels; beyond fifty metres nobody misses a door in it.
@@ -275,7 +301,18 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       }
       return o.loose >> i & 1 ? X * hg.pose(o, i) : X;
     };
-    if(Z<60 && signatureRide(o)){
+    const bool commission=k==VK_POLICE && at<VEH_MAX && NW::active() && NW::chiefCar(at);
+    if(commission)NWCoach::issue(X,place,Z,row,gone);
+    if((k==VK_CIRRUS || k==VK_VANTA)&&!setup.wing){
+      auto &foil=A.club[k][l][VP_TRUNK];
+      if(foil.n && !(gone>>VP_TRUNK&1)){
+        const vec3 pivot=k==VK_CIRRUS?vec3{-2.153f,.835f,0}:vec3{-2.314f,.963f,0};
+        const float speed=len(hg.v), raise=smooth(12.f,34.f,speed);
+        const float brake=(L&VL_BRAKE)?smooth(7.f,21.f,speed):0.f;
+        const float pitch=-(raise*(k==VK_CIRRUS?.36f:.25f)+brake*.27f);
+        R.inst(&foil,place(VP_TRUNK)*mTrans(pivot)*mQuat(qaxis({0,0,1},pitch))*mTrans(-pivot),tint,row,bl);
+      }
+    }else if(!setup.active()&&Z<60 && signatureRide(o)){
       for(int i=0;i<=VP_N;i++){
         const auto &part=A.club[k][l][i];
         if(part.n && (i==VP_N || !(gone>>i&1)))R.inst(&part,i==VP_N?X:place(i),tint,row,bl);
@@ -287,11 +324,11 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       if (row < 0) shell = -2;  // pick() adds one. Zero still skips all deformation on rigid meshes.
     }
     if (!apart)
-      R.inst(&g.whole, X, tint, shell, bl);
+      R.inst(&g.whole, X, tint, shell, bl, coat);
     else {
-      R.inst(engineRun?&A.engineTruck[l]:&g.body, X, tint, shell, bl);
+      R.inst(engineRun?&A.engineTruck[l]:&g.body, X, tint, shell, bl, coat);
       for (int i = 0; i < VP_N; i++)
-        if ((!engineRun || i!=VP_TRUNK) && g.part[i].n && !(gone >> i & 1)) R.inst(&g.part[i], place(i), i == odd ? vec4{.23f, .22f, .21f, 1} : tint, row, bl);
+        if ((!engineRun || i!=VP_TRUNK) && g.part[i].n && !(gone >> i & 1)) R.inst(&g.part[i], place(i), i == odd ? vec4{.23f, .22f, .21f, 1} : tint, row, bl, coat);
       if (l == 0 && A.guts[k].n && ((gone | o.loose) >> VP_HOOD & 1 || (gone | o.loose) >> VP_TRUNK & 1 || !lampL || !lampR)) R.inst(&A.guts[k], X, tint, row, bl);
     }
     // glass: whole, cracked or knocked out; a door takes its window along
@@ -318,6 +355,8 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       if (gone >> (VP_WHEEL_FL + i) & 1) continue;
       R.show = solid;
       vec3 h = CarArt::hub(k, i, o.susp[i]);
+      h.y-=stance;
+      h.z+=(i&1?1.f:-1.f)*UL::offset(k,setup);
       float camber = 0, toe = i < 2 ? -o.steer : 0;
       if (dn) {
         vec3 m = latticeAt(sp, dn, h), t = latticeAt(sp, dn, h + vec3{0, .25f, 0}), b = latticeAt(sp, dn, h - vec3{0, .25f, 0}),
@@ -327,19 +366,18 @@ inline void Garage::draw(const Snap &s, const View &vw) {
         camber = clampf((t.z - b.z) * 1.2f, -.35f, .35f);
         toe += clampf((m.z - q.z) * 1.5f, -.3f, .3f);
       }
-      if (i > 1 && (k == VK_TRUCK || k == VK_BUS) && Z < 60)
+      if (i > 1 && (workTruck(k) || coachBus(k)) && Z < 60)
         R.inst(&A.wheel[k][ws][1], X * mTrans(h + vec3{0, 0, (i & 1 ? -1.f : 1.f) * (sp.wheelW + .03f)}) * mQuat(qaxis({0, 0, 1}, -o.spinR)));  // twin tyres
       if (o.loose >> (VP_WHEEL_FL + i) & 1) camber += .10f * sinf(i < 2 ? o.spinF : o.spinR) + (i & 1 ? .14f : -.14f);
-      R.inst(&A.wheel[k][honda(k) ? int(i > 1) : ws][Z > (honda(k) ? 40 : 20)     ? 1
-                             : spd > (honda(k) ? 24 : 13) ? 2
-                                                          : 0],
-             X * mTrans(h) *
-                 mQuat(qmul(qmul(qaxis({0, 1, 0}, toe), qaxis({1, 0, 0}, camber)),
-                            qmul(qaxis({0, 0, 1}, -(i < 2 ? o.spinF : o.spinR)), i & 1 ? quat() : qaxis({0, 1, 0}, PI)))));
+      int wheelLod=Z>(honda(k)?40:20)?1:spd>(honda(k)?24:13)?2:0;
+      const mat4 bearing=X*mTrans(h)*mQuat(qmul(qmul(qaxis({0,1,0},toe),qaxis({1,0,0},camber)),
+        qmul(qaxis({0,0,1},-(i<2?o.spinF:o.spinR)),i&1?quat():qaxis({0,1,0},PI))));
+      UL::wheel(o,i,bearing,ws,wheelLod);
+      if(commission && Z<51)NWCoach::fairing(bearing,wheelLod);
       R.show = Renderer::EYE;
-      if (A.stop[k][i > 1].n && Z < 18) {  // calipers sit towards the middle of the car on either side
+      if ((setup.brakes||setup.rims||A.stop[k][i > 1].n) && Z < 18) {  // calipers sit towards the middle of the car on either side
         const float fl = (i < 2) == ((i & 1) == 1) ? 0 : PI;
-        R.inst(&A.stop[k][i > 1], X * mTrans(h) * mQuat(qmul(qmul(qaxis({0, 1, 0}, toe), qaxis({1, 0, 0}, camber)), qmul(i & 1 ? quat() : qaxis({0, 1, 0}, PI), qaxis({0, 0, 1}, fl)))));
+        UL::brakes(o,i,X * mTrans(h) * mQuat(qmul(qmul(qaxis({0, 1, 0}, toe), qaxis({1, 0, 0}, camber)), qmul(i & 1 ? quat() : qaxis({0, 1, 0}, PI), qaxis({0, 0, 1}, fl)))));
       }
     }
     if (l || !ahead) continue;
@@ -354,7 +392,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       for (int q = 0; q < 2; q++) {
         int on_ = f.plateOn[q];
         if (on_ >= 0 && gone >> on_ & 1) continue;
-        if (!q && k != VK_BUS && (id >> 20 & 15) == 0) continue;
+        if (!q && !coachBus(k) && (id >> 20 & 15) == 0) continue;
         mat4 P = f.plate[q];
         if (P.m[15] == 0) continue;  // none fitted
         if (dn) P = mTrans(latticeAt(sp, dn, {P.m[12], P.m[13], P.m[14]})) * P;
@@ -364,6 +402,16 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     if (Z > 40) continue;
     if (o.driver >= 0) {
       bool me = o.driver == DR_PLAYER;
+      const int faction=roadCrew(o);
+      const int unit=me?-1:faction;
+      auto passenger=[&](unsigned pick){
+        return faction>=0?&A.escort[1][faction][pick%3]:&A.sitter[1][pick%(CarArt::CREW-1)];
+      };
+      auto seated=[&](vec3 at,bool rider,bool rear=false){
+        float drop=rear&&!coachBus(k)&&!workTruck(k)?.095f:0;
+        at.y=std::min(at.y,f.roofY-drop-A.seatTop[int(rider)]-.02f);
+        return in(at);
+      };
       vec3 hd = o.p + qrot(o.q, sp.seat + vec3{0, .7f, 0});
       if (me && !(s.flags & SNF_HIDE)) {
       } else if (len(hd - vw.eye) < .5f) {
@@ -372,30 +420,31 @@ inline void Garage::draw(const Snap &s, const View &vw) {
         const int pale = R.thin;  // whoever sits in it stays solid when the car gives way to the lens
         R.thin = 0;
         const Skel sk = driverSkel(o);
-        const Look who = CarArt::crewLook(o.gen, o.driver);
+        Look who = unit>=0?crewSeat(unit,o.gen):CarArt::crewLook(o.gen, o.driver);
+        if(!me&&unit<0)Bay::streetRacer(o,who);
         const MB all(const_cast<Mesh *>(gShelf.world));
         if (!gLend || !gLend(all, sk, who, me || Z < 7 ? 0 : 1, Mood())) drawPerson(cm, sk, who, me || Z < 7 ? 0 : 1);
         R.thin = pale;
       } else
-        R.inst(&A.sitter[0][o.driver == DR_COP ? CarArt::CREW - 1 : id % (CarArt::CREW - 1)], in({sp.seat.x, std::min(sp.seat.y, f.roofY - .71f), sp.seat.z}));
-      if (k == VK_POLICE && id >> 5 & 1) R.inst(&A.sitter[1][CarArt::CREW - 1], in({sp.seat.x, sp.seat.y, -sp.seat.z}));
-      if (k == VK_CAB && !me && !(L & VL_TAXI)) R.inst(&A.sitter[1][(id >> 3) % (CarArt::CREW - 1)], in({-.84f, .60f, id >> 6 & 1 ? .40f : -.40f}));
-      if (k == VK_BUS)
+        R.inst(unit>=0?&A.escort[0][unit][crewSeat(unit,o.gen).style%3]:&A.sitter[0][o.driver == DR_COP ? CarArt::CREW - 1 : id % (CarArt::CREW - 1)], seated(sp.seat,false));
+      if (k == VK_POLICE && (id >> 5 & 1) && !(NW::active() && NW::fieldVehicle()==at)) R.inst(&A.sitter[1][CarArt::CREW - 1], seated({sp.seat.x, sp.seat.y, -sp.seat.z},true));
+      if (k == VK_CAB && !me && !(L & VL_TAXI)) R.inst(&A.sitter[1][(id >> 3) % (CarArt::CREW - 1)], seated({-.84f, .60f, id >> 6 & 1 ? .40f : -.40f},true,true));
+      if (coachBus(k))
         for (int q = 0; q < 14; q++)
           if (id >> q & 1) {
             bool back = q > 9;
             R.inst(&A.sitter[1][(id + q * 5) % (CarArt::CREW - 1)],
                    in({back ? -3.95f - .75f * (q & 1) : 3.0f - .80f * (q / 2), back ? 1.38f : 1.0f, (q & 1 ? .74f : -.74f) + (q % 3 - 1) * .2f}));
           }
-      if (o.crew > 0 && k != VK_BUS) {
+      if (o.crew > 0 && !coachBus(k)) {
         const float sy = std::min(sp.seat.y, f.roofY - .71f);
         if (o.driver == DR_PLAYER)  // the player's two crew ride in the back
           for (int q = 0; q < o.crew && q < 2; q++)
-            R.inst(&A.sitter[1][(id + q * 3 + 1) % (CarArt::CREW - 1)], in({sp.seat.x - .92f, sy, q ? .44f : -.44f}));
+            R.inst(passenger(id+q*7+1), seated({sp.seat.x - .92f, sy, q ? .44f : -.44f},true,true));
         else  // a gang car: one up front beside the driver, two in the back
           for (int q = 0; q < o.crew && q < 3; q++) {
             const vec3 at = q == 0 ? vec3{sp.seat.x, sy, -sp.seat.z} : vec3{sp.seat.x - .92f, sy, q == 1 ? -.44f : .44f};
-            R.inst(&A.sitter[1][(id + q * 3 + 2) % (CarArt::CREW - 1)], in(at));
+            R.inst(passenger(id+q*7+2), seated(at,true,q!=0));
           }
       }
     }
@@ -415,7 +464,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     }
     if (R.thin = 0; vw.live && len(d.p - vw.eye) < 16) {
       const GpuMesh *m = d.mesh < PR_COUNT                                       ? &W.propMesh[d.mesh]
-                         : d.mesh >= 100 && (d.mesh - 100) / VP_N < VK_SPORTBIKE ? &A.lod[(d.mesh - 100) / VP_N][0].part[(d.mesh - 100) % VP_N]
+                         : d.mesh >= 100 && roadCar((d.mesh - 100) / VP_N) ? &A.lod[(d.mesh - 100) / VP_N][0].part[(d.mesh - 100) % VP_N]
                                                                                  : nullptr;
       if (m && m->n && len(m->h) > .35f) R.thin = (int)(3 * inTheWay(d.p, d.q, m->c, m->h, vw, true, [&](float) { return m->c.y + m->h.y; }) + .5f);
     }
@@ -424,7 +473,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       continue;
     }
     int k = (d.mesh - 100) / VP_N, i = (d.mesh - 100) % VP_N;
-    if (k >= VK_SPORTBIKE) continue;
+    if (!roadCar(k)) continue;
     vec4 t{d.col.x, d.col.y, d.col.z, 1};
     const int row = d.dent >= 0 && len(d.p - vw.eye) < 45 ? R.defRow(VEH[k].half, VEH[k].cy, gDents.d[d.dent].d) : -1;
     if (i >= VP_WHEEL_FL && i <= VP_WHEEL_RR) {

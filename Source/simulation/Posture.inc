@@ -14,7 +14,7 @@ static Posture mixPose(const Posture &a, const Posture &b, float t) {
 
 // Joints of someone riding o. effort 0..1 leans the rider into it: pedalling hard, tucking down.
 static Skel bikeSkel(const VehS &o, const Look &L, float effort) {
-  const int k = bikeIdx(o.kind);
+  const int k = bikeFamily(o.kind) - VK_SPORTBIKE;
   const bool bmx = k == 3;
   const BikeRig g(o);
   const float *e = o.ex, w = smooth(0, 1, e[BX_POSE]), crouch = e[BX_CROUCH], back = e[BX_BACK];
@@ -35,6 +35,11 @@ static Skel bikeSkel(const VehS &o, const Look &L, float effort) {
                                  {{-.200f, .960f, 0}, .95f, {.95f, .25f, .30f}, 0}};
   Posture P = mixPose(SIT[k], UP[k], sat(e[BX_RISE]));
   P = mixPose(P, TUCK[k], std::max(e[BX_TUCK], bmx ? effort * .3f : effort * .6f));
+  if (o.kind >= VK_NEEDLE) {
+    // Match the pocket in each saddle. Hands and feet already follow the rig.
+    static constexpr vec3 shift[] = {{.012f,-.010f,0}, {-.014f,-.007f,0}, {.020f,-.022f,0}, {.020f,-.014f,0}};
+    P.hip += shift[k] * (1 - sat(e[BX_RISE]));
+  }
   P.hip.y -= crouch * (bmx ? .17f : .06f);
   P.hip.x -= crouch * .05f;
   P.back += crouch * (bmx ? .30f : .10f);
@@ -202,7 +207,7 @@ static vec3 carSeat(const VehSpec &s, int seat) {
   }
   return a;
 }
-static bool closedCab(int kind) { return kind == VK_TRUCK || kind == VK_BUS || kind == VK_VAN; }  // upright seats and flat, bus-like wheels
+static bool closedCab(int kind) { return workTruck(kind) || coachBus(kind) || kind == VK_VAN || kind==VK_TILLER; }  // upright seats and flat, bus-like wheels
 struct WheelPose {
   vec3 c, n;
   float r;
@@ -211,7 +216,7 @@ static WheelPose steeringWheel(int kind) {
   const VehSpec &s = VEH[kind];
   bool up = closedCab(kind);
   return {s.seat + vec3{up ? .40f : .46f, up ? .30f : .34f, 0}, norm(up ? vec3{-.62f, .78f, 0} : vec3{-.92f, .39f, 0}),
-          kind == VK_BUS || kind == VK_TRUCK ? .235f : .185f};
+          coachBus(kind) || workTruck(kind) ? .235f : .185f};
 }
 static Skel carSkel(const VehS &o, const Look &L, float effort, int seat) {
   const VehSpec &s = VEH[o.kind];
@@ -224,7 +229,13 @@ static Skel carSkel(const VehS &o, const Look &L, float effort, int seat) {
   back += effort * .10f;
   vec3 fw = R.dir({1, 0, 0}), up = R.dir({0, 1, 0}), rt = R.dir({0, 0, 1});
   auto dv = [&](vec3 a) { return fw * a.x + up * a.y + rt * a.z; };
-  b.pelvis = R.at(h + vec3{0, .09f, 0});
+  // Both front seats share the cabin height. The previous passenger pose
+  // added nine cm above the cushion, even in a low pursuit coupe.
+  float top=carArt.info[o.kind].roofY-(seat>1&&!cab?.075f:0.f);
+  float limit=top-.260f-.285f-.36f*cosf(back);
+  h.y=std::min(h.y,limit);
+  if(o.dent>=0)h+=latticeAt(s,gDents.d[o.dent].d,h);
+  b.pelvis = R.at(h);
   b.spine = norm(dv({sinf(back), cosf(back), clampf(o.steer, -.5f, .5f) * .12f}));
   b.up = up;
   b.hipR = b.shR = rt;
@@ -267,7 +278,7 @@ static Skel riderSkel(const VehS &o, const Look &L, float effort) { return VEH[o
   if (VEH[o.kind].cls == VC_CAR) return carSkel(o, L, 0, seat);
   BikeFrame R{o.p, o.q};
   BodyIn b;
-  int k = bikeIdx(o.kind);
+  int k = bikeFamily(o.kind) - VK_SPORTBIKE;
   static const vec3 HIP[] = {{-.62f, 1.03f, 0}, {-.66f, .83f, 0}, {-.60f, .87f, 0}, {-.62f, .70f, 0}},
                     PEG[] = {{-.52f, .56f, .20f}, {-.36f, .36f, .24f}, {-.16f, .28f, .20f}, {-.46f, .28f, .17f}};
   vec3 h = HIP[k], fw = R.dir({1, 0, 0}), up = R.dir({0, 1, 0}), rt = R.dir({0, 0, 1});
@@ -333,9 +344,14 @@ static void drawHelmet(const Skel &s, vec3 col, bool far) {
   R.inst(&helmetArt.shell[far], mTrans(s.j[J_HEAD] + up * .010f) * mQuat(qbasis(norm(projPlane(f, up) + up * .02f), up)), {col.x, col.y, col.z, 1});
 }
 // Who is at the controls of a vehicle: the same person for as long as it exists.
+namespace Bay { static bool streetRacer(const VehS&,Look&); }
 static Look driverLook(const VehS &o) {
+  Look booked;
+  if(Bay::streetRacer(o,booked))return booked;
+  const int gang=roadCrew(o);
   Rng r((int)(o.gen * 7919u % 1000003u));
   Look l = randomLook(r);
+  l.skinID=o.driver==DR_COP?uint8_t(RL_COP):uint8_t(SK_ROAD);
   if (o.driver == DR_COP) {
     l.topT = 2;
     l.top = rgb(0x16203a);
@@ -351,23 +367,23 @@ static Look driverLook(const VehS &o) {
   l.hold = 0;
   l.skirt = false;
   if (l.bag == 2 || l.bag == 3) l.bag = 0;
-  if (o.kind == VK_BMX) {
+  if (pedalBike(o.kind)) {
     l.bag = 4;
     l.bagC = rgb(r.chance(.5f) ? 0xd8a01c : 0xc8361e);
     if (l.topT > 2) l.topT = 1;
     l.hatT = r.chance(.6f) ? 2 : 1;
   }
-  if (o.kind == VK_SPORTBIKE || o.kind == VK_CHOPPER) {
+  if (bikeFamily(o.kind) == VK_SPORTBIKE || bikeFamily(o.kind) == VK_CHOPPER) {
     l.topT = 2;
     l.open = false;
-    l.top = o.kind == VK_CHOPPER ? rgb(0x1c1a1a) : o.col * .55f + vec3{.05f, .05f, .05f};
+    l.top = bikeFamily(o.kind) == VK_CHOPPER ? rgb(0x1c1a1a) : o.col * .55f + vec3{.05f, .05f, .05f};
     l.top2 = rgb(0x26262a);
     l.bag = 0;
     l.shoeT = 2;
     l.shoe = rgb(0x17171a);
     l.phones = false;
   }
-  return l;
+  return gang>=0?crewColours(l,gang):l;
 }
 // Draws everybody on two wheels except the player. b is the frame's dynamic mesh.
 static void drawRiders(MB &b, const Snap &s, const View &v) {
@@ -378,15 +394,17 @@ static void drawRiders(MB &b, const Snap &s, const View &v) {
     vec3 d = o.p - v.eye;
     float L = len(d);
     if (L > 110 * std::min(2.f, 1.05f / v.fov) || (L > 5 && dot(d, f) < -2)) continue;
-    bool lid = o.kind != VK_BMX;
+    bool lid = !pedalBike(o.kind);
     Look l = driverLook(o);
     Skel k = riderSkel(o, l, lid ? 0 : .5f);
     if (lid) {
+      // The separate motorcycle helmet owns this silhouette.
+      if(!(o.gen%5==0 && bikeFamily(o.kind)==VK_CHOPPER))l.cut=CT_BUZZ;
       l.hatT = 0;
       l.hairT = 3;
     }
     drawPerson(b, k, l, lodFor(L));
-    if (lid && !(o.gen % 5 == 0 && o.kind == VK_CHOPPER))
-      drawHelmet(k, o.kind == VK_SCOOTER ? rgb(o.gen & 1 ? 0xeeeae0 : 0xc8362a) : o.kind == VK_CHOPPER ? rgb(0x18181a) : o.col, L > 14);
+    if (lid && !(o.gen % 5 == 0 && bikeFamily(o.kind) == VK_CHOPPER))
+      drawHelmet(k, bikeFamily(o.kind) == VK_SCOOTER ? rgb(o.gen & 1 ? 0xeeeae0 : 0xc8362a) : bikeFamily(o.kind) == VK_CHOPPER ? rgb(0x18181a) : o.col, L > 14);
   }
 }

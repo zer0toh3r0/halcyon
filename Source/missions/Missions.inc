@@ -1,4 +1,5 @@
 
+namespace UL {static Tune buildAt(size_t); static bool remote(); static bool hasSpace(); static void uncall();}
 struct Def {
   const char *name;
   int who;
@@ -504,6 +505,7 @@ struct Missions {
     fetch(owns.size() - 1);
   }  // his from now on, and outside home
   void fetch(size_t i) {
+    UL::uncall();
     pick = i;
     garage = owns[i].first;
     garageCol = owns[i].second;
@@ -773,6 +775,7 @@ struct Missions {
   }
 };
 static Missions missions;
+static bool vantaInGarage(){for(auto &u:missions.owns)if(u.first==VK_VANTA)return true;return false;}
 static bool gStory = true;  // gStory: the first call comes by itself
 // ---- the twelve jobs, stage by stage ----
 // Each case runs every tick while its stage lasts; `fresh` is true on the first one.
@@ -2524,8 +2527,24 @@ void Missions::step(float dt) {
       call.erase(call.begin());
     }
   }
+  // Register a pack find at the existing home garage using the same ownership
+  // record, bay and swap action as a purchased car. No new save field.
+  if(auto *u=mine();u && u->kind>=VK_PEBBLE && cur<0 && !u->wrecked && !u->mission &&
+     len(u->p-HX_Garage.p)<9 && len(u->v)<.75f && hero.heat<=0) {
+    auto entry=std::find_if(owns.begin(),owns.end(),[&](auto &e){return e.first==u->kind;});
+    if(entry==owns.end() && owns.size()<140 && UL::hasSpace()){
+      gDash.hint(fmt("E: keep the %s in your garage",u->s().name),.2f);
+      if(gKeys.act){
+        gKeys.act=false;
+        auto byte=[](float c){return unsigned(sat(c)*255+.5f);};
+        park(u->kind,(byte(u->col.x)<<16)|(byte(u->col.y)<<8)|byte(u->col.z));
+        gift={u->id,u->gen};
+        gDash.say("GARAGE",fmt("%s registered",u->s().name),0x6affe1,3);
+      }
+    }
+  }
   // something fast at the barricade, with the keys in it: somebody's at first, later whatever he owns
-  if (!giftGone) {
+  if (!giftGone && !UL::remote()) {
     const vec3 &at_ = HX_Garage.p;
     const float D = len(flat(at_ - hero.p));
     Vehicle *g = gift.i >= 0 && cars.v[gift.i].on && cars.v[gift.i].gen == gift.gen ? &cars.v[gift.i] : nullptr;
@@ -2534,13 +2553,16 @@ void Missions::step(float dt) {
       giftGone = owns.empty();
       if (!owns.empty() && D > 130 && (!mine() || mine()->kind != garage)) gift = Slot();
       g = nullptr;
-    } else if (gift.i < 0 && D < 130 && Driver::loaded(at_)) {
+    } else if (gift.i < 0 && D < 130 && Driver::loaded(at_) &&
+               (garage!=VK_VANTA || (std::none_of(traffic.ag.begin(),traffic.ag.end(),[](auto &a){return a.on&&a.kind==VK_VANTA;}) &&
+                 std::none_of(std::begin(cars.v),std::end(cars.v),[](auto &u){return u.on&&u.kind==VK_VANTA;})))) {
       const bool big = garage == VK_BUS || garage == VK_LIMO;
       for (auto &c : cars.v)
         if (c.on && c.driver < 0 && c.id != hero.veh && !c.mission && len(c.p - at_) < VEH[garage].half.x + 2.5f) cars.remove(c.id);
       int i = cars.spawn(garage, onLand(at_), HX_Garage.yaw, VM_PARKED, rgb(garageCol));
       if (i >= 0) {
         cars.v[i].mission = true;
+        cars.v[i].tune=UL::buildAt(pick);
         gift = {i, cars.v[i].gen};
       }
     }
